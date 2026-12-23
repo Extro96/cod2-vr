@@ -272,7 +272,12 @@ static void UpdateWeaponOffset(void)
 static void LoadConfig(void)
 {
     char appdata[MAX_PATH];
-    if (GetEnvironmentVariableA("APPDATA", appdata, sizeof(appdata)))
+    const char *test = strstr(GetCommandLineA(), "+set vr_testini ");
+    if (test) {   // tests: other settings, the player's stay as they are
+        int n = 0;
+        for (test += 16; *test && *test != ' ' && n < MAX_PATH - 1; ) g_userIni[n++] = *test++;
+        g_userIni[n] = 0;
+    } else if (GetEnvironmentVariableA("APPDATA", appdata, sizeof(appdata)))
         _snprintf(g_userIni, sizeof(g_userIni), "%s\\CoD2-VR\\settings.ini", appdata);
     cfg.enabled     = GetInt("General", "Enabled", cfg.enabled);
     g_useEx         = GetInt("Proxy", "D3D9Ex", 1);
@@ -1863,6 +1868,24 @@ static void __cdecl hk_StretchPic(float x, float y, float w, float h, float s0, 
     orig_StretchPic(x, y, w, h, s0, t0, s1, t1, color, material);
 }
 
+// "+set vr_autostart 1" on the command line (tools/essai): the first "click to start the mission" screen is clicked by
+// itself. Once only: the menus opened later in the level are the player's.
+static void AutoStartFrame(void)
+{
+    static int state = -1;   // -1 unknown, 0 done or not asked, 1 waiting for the screen, 2 clicking
+    static DWORD next;
+    if (state < 0) state = strstr(GetCommandLineA(), "+set vr_autostart 1") != NULL;
+    if (!state || !InLevel()) return;
+    if (!(MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI)) {
+        if (state == 2 && g_lastWorld) { state = 0; Log("autostart: the mission is started"); }
+        return;
+    }
+    if (GetTickCount() < next) return;
+    next = GetTickCount() + 500;
+    state = 2;
+    Controls_ScreenPress();
+}
+
 static void __cdecl hk_BeginFrame(void)
 {
     orig_BeginFrame();
@@ -1873,6 +1896,7 @@ static void __cdecl hk_BeginFrame(void)
     g_pitchSampled = 0;
     g_frameNo++;
     if (!cfg.enabled) { g_mode = MODE_OFF; return; }
+    AutoStartFrame();
     if (g_targetsVR == 2) {
         FakeEyes();
         g_mode = MODE_VR;

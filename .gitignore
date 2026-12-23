@@ -25,3 +25,8 @@ docs-handoff/
 
 # Python caches
 __pycache__/
+proxy/out/
+deps/
+
+# local work data (disassembly, test home, captures): never commit
+.local/
