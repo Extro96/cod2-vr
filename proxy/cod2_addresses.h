@@ -251,6 +251,20 @@
 #define PS_OFS_adsFrac             0xb8         // float: how far the weapon is in aim down the sights, 0 .. 1 (what playerads() returns)
 #define PS_OFS_offhandWeapon       0xac
 #define PS_OFS_weapon              0xb0
+// The rounds (playerState, seen in PM_ReloadClip 0x4dd5b0 and PM_CheckForReload 0x4de370): ammo[128] +0x118 by the
+// weapon's ammoIndex (+0x1c8), ammoclip[128] +0x318 by its clipIndex (+0x1d0); weapons[] follows at +0x518 (netfields).
+// weaponstate +0xb4: 0 ready, 5..9 reloading. PM_StartReload (EAX = ps) is entered from two places only: the end of
+// PM_CheckForReload (button, empty clip) and the fire code of an empty gun.
+#define PS_OFS_ammo                0x118
+#define PS_OFS_ammoclip            0x318
+#define PS_OFS_weapons             0x518        // a bit a weapon
+#define PS_OFS_weaponslots         0x528        // bytes: [1] primary, [2] primaryb
+#define WEAPDEF_OFS_ammoIndex      0x1c8
+#define WEAPDEF_OFS_clipIndex      0x1d0
+#define WEAPDEF_OFS_clipSize       0x1d8
+#define ADDR_PM_StartReload        0x004dda60
+#define ADDR_PM_StartReload_jmp    0x004de497
+#define ADDR_PM_StartReload_call   0x004dec49
 #define ADDR_BG_GetViewmodelWeaponIndex 0x004dc6a0
 // The death screen: at the player's death the server sends "opendeadscreen <ui_deadquote>" (0x4e8f19, after the
 // death's "time_slow"); the cgame's server command handler (0x4a6ad0) sets cg.deadScreenTime 0xf7966c = cg.time

@@ -242,6 +242,27 @@ static HRESULT STDMETHODCALLTYPE hk_SetViewport(IDirect3DDevice9 *d, const D3DVI
     return hr;
 }
 
+typedef HRESULT (STDMETHODCALLTYPE *PFN_DIP)(IDirect3DDevice9 *, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
+static PFN_DIP o_DrawIndexedPrimitive;
+// The gun reloaded by hand has no inside: through the ejection port, slide back, one saw the world behind it. Its own
+// surfaces (told from the arms' by their number of vertices, Proxy_SetTwoSidedGun) are drawn from both sides, so that the
+// far wall of the slide closes the view. The arms keep their cull: a sleeve open near the eye must not show its inside.
+static const int *g_twoSided;   // vertex counts, 0 at the end; NULL = off
+
+static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
+{
+    const int *n = g_gunPass ? g_twoSided : NULL;
+    HRESULT hr;
+    while (n && *n && *n != (int)numV) n++;
+    if (!n || !*n || g_cullAsked == D3DCULL_NONE) return o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);
+    hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
+    return hr;
+}
+
+void Proxy_SetTwoSidedGun(const int *verts) { g_twoSided = verts; }
+
 void Proxy_SetMirrorGun(int on)
 {
     if (on == g_mirrorGun) return;
@@ -267,6 +288,7 @@ static void HookDevice(IDirect3DDevice9Ex *dev)
     Patch((void **)&v->Present, (void *)hk_DevPresent, (void **)&o_DevPresent);
     Patch((void **)&v->SetRenderState, (void *)hk_SetRenderState, (void **)&o_SetRenderState);
     Patch((void **)&v->SetViewport, (void *)hk_SetViewport, (void **)&o_SetViewport);
+    Patch((void **)&v->DrawIndexedPrimitive, (void *)hk_DrawIndexedPrimitive, (void **)&o_DrawIndexedPrimitive);
     // RB_SwapBuffers presents through the swap chain (GetSwapChain(0) -> Present)
     if (SUCCEEDED(IDirect3DDevice9Ex_GetSwapChain(dev, 0, &sc)) && sc) {
         Proxy_HookSwapChain(sc);

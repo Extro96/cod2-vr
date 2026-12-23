@@ -1,0 +1,34 @@
+// Manual reload (reload.c): the magazine is dropped, a new one taken at the waist and pushed into the gun, the slide let go.
+#pragma once
+#include "cod2_vr.h"
+#include "arms.h"
+
+typedef struct {
+    const float *org;           // the view weapon entity: origin and axes (world)
+    const float (*ax)[3];
+    int   offValid;             // the free hand's controller (world)
+    float offPos[3], offAxis[3][3];
+    float gunPos[3];            // the gun hand's controller (world)
+    float gunAxis[3][3];        // the gun hand's controller axes (world)
+    float worldScale;           // world units per metre
+    float eye[3];               // the player's eyes (world)
+    float offHand[3];           // cm: the wrist from the free controller ([Hands] OffHandX / Y / Z)
+    hand_pose_t hand;           // out: what the free hand does (arms.c)
+} reload_in_t;
+
+void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float));
+int  Reload_Install(void);              // the engine's own reload start is asked first (Reload_Blocks)
+void Reload_Frame(int offHand, int controllersActive);   // once per controller frame, before the buttons
+int  Reload_Button(int down);           // the reload button: 1 = taken (the game's +reload must not run)
+int  Reload_WantsOffHand(void);         // the free hand belongs to the reload: no holsters, handguard or gestures with it
+void Reload_OffGrip(int down, int atPouch);   // the free hand's grip this frame, while Reload_WantsOffHand
+void Reload_PoseWeapon(BYTE *dobj, reload_in_t *in);     // the magazine and slide bones, before the weapon is drawn
+int  Reload_SimOn(void);                // [ManualReload] Simulate: scripted hands (FakeHeadset tests)
+float Reload_SimTime(void);             // seconds into the scripted sequence, < 0 = not started
+void Reload_SimInput(vr_input_t *in, int dom);
+
+// cod2_vr.c
+float VR_TraceItem(const float start[3], const float end[3], float half, float normal[3]);   // a small box against what grenades hit: the clear fraction
+BYTE *VR_PlayerClient(void);            // the server's playerState of the player, NULL = no level
+void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in);
+extern const float g_simShots[10];      // when the pictures of the simulation are taken

@@ -25,6 +25,7 @@
 #include "cod2_addresses.h"
 #include "cod2_signature.h"
 #include "controls.h"
+#include "reload.h"
 #include "arms.h"
 
 #define DEG(x)  ((x) * (180.0f / 3.14159265f))
@@ -123,6 +124,7 @@ static FILE *g_log;
 static char  g_userIni[MAX_PATH];
 static int   g_testFire;        // [Debug] TestFire: FakeHeadset taps +attack every 3 s (checks the shot hook)
 static int   g_fakeHands;       // [Debug] FakeHands: FakeHeadset with scripted controllers (controls.c), each step in a picture and the log
+static int   g_eyeShots;        // [Debug] EyeShots: FakeHeadset saves the left eye every so many ms (as SimShot)
 static int   g_probeEyes;       // [Debug] ProbeEyes: FakeHeadset logs the left eye's pixels at the corners and the centre
 static int   g_hooked;          // the game and renderer are the known versions and hooked
 static DWORD g_gfx;             // gfx_d3d_x86_s.dll base
@@ -207,6 +209,7 @@ static void ReloadWeaponTuning(void)
 {
     cfg.wofsBase[0] = GetFloat("Controllers", "WeaponOffsetForward", 10.0f);
     cfg.wofsBase[1] = GetFloat("Controllers", "WeaponOffsetRight", 5.0f);
+    Reload_LoadConfig(GetInt, GetFloat);
     cfg.wofsBase[2] = GetFloat("Controllers", "WeaponOffsetUp", -7.0f);
     cfg.wPitch  = GetFloat("Controllers", "WeaponPitch", 0.0f);
     cfg.wYaw    = GetFloat("Controllers", "WeaponYaw", 0.0f);
@@ -347,6 +350,7 @@ static void LoadConfig(void)
     g_probeEyes      = GetInt("Debug", "ProbeEyes", 0);
     g_fakeHands      = cfg.fakeHmd ? GetInt("Debug", "FakeHands", 0) : 0;
     Controls_FakeHands(g_fakeHands);
+    g_eyeShots       = GetInt("Debug", "EyeShots", 0);
     cfg.heightOffset = GetFloat("VR", "HeightOffset", 0.0f);
     cfg.weaponInHand = GetInt("Controllers", "WeaponInHand", 1);
     cfg.converge     = GetFloat("Controllers", "ConvergeDistance", 15.0f);
@@ -1307,6 +1311,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     static int diags;
     float base[3];
     int inLeft;
+    reload_in_t r;
     if (g_mode != MODE_VR || !GunPose(&gun)) { Proxy_SetMirrorGun(0); return; }
     if (fabsf(Dot(rd->viewaxis[0], rd->viewaxis[0]) - 1.0f) > 0.05f) return;   // not a view (should not happen)
     inLeft = !Controls_DominantHand();
@@ -1354,6 +1359,26 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         }
         Proxy_SetMirrorGun(1);
     } else Proxy_SetMirrorGun(0);
+    {
+        // the magazine and the slide of a gun reloaded by hand (reload.c)
+        vr_pose_t off;
+        int w = ViewWeaponIndex();
+        memset(&r, 0, sizeof(r));
+        r.org = (const float *)org;
+        r.ax = (const float (*)[3])ax;
+        memcpy(r.gunPos, hand, sizeof(r.gunPos));
+        memcpy(r.gunAxis, hax, sizeof(r.gunAxis));
+        r.worldScale = cfg.worldScale;
+        TrackingToWorld(g_head.pos, base, body, r.eye);
+        memcpy(r.offHand, cfg.offHand, sizeof(r.offHand));
+        if (Controls_HandPose(Controls_DominantHand() ? 0 : 1, &off)) {
+            r.offValid = 1;
+            TrackingToWorld(off.pos, base, body, r.offPos);
+            for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, r.offAxis[k]);
+        }
+        if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 0, &r);
+        if (w > 0 && w < 256 && Controls_GrenadeHand() < 0) Reload_PoseWeapon(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), &r);
+    }
     if (cfg.armBones && !ArmsHidden()) {
         // the soldier's arms from the player's shoulders to the hands (arms.c)
         arms_in_t a;
@@ -1370,6 +1395,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             TrackingToWorld(off.pos, base, body, a.offPos);
             for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, a.offAxis[k]);
         }
+        a.hand = &r.hand;
         a.twoHanded = Controls_TwoHanded();
         memcpy(a.gunPos, hand, sizeof(a.gunPos));
         if (w > 0 && w <= MEM(int, ADDR_bg_numWeapons)) {
@@ -1414,6 +1440,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         last = now;
         if (w > 0 && w < 256) Arms_Pose(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, &a);
         if (a.cue) PinCue(a.cue, a.pin);
+        if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 1, &r);
     }
 }
 
@@ -2143,6 +2170,11 @@ static void FakeEyes(void)
         e->tanUp = 0.88f;
         e->tanDown = -1.20f;
     }
+    if (Reload_SimOn() && Reload_SimTime() > 3.0f && Reload_SimTime() < 3.98f) {   // the simulated reload: the ground looked at
+        static const float down[3][3] = { { 0.5f, 0, -0.866f }, { 0, 1, 0 }, { 0.866f, 0, 0.5f } };
+        memcpy(g_head.axis, down, sizeof(down));
+        for (k = 0; k < 2; k++) memcpy(g_eyes[k].axis, down, sizeof(down));
+    }
 }
 
 // re.DrawStretchPic(x, y, w, h, s0, t0, s1, t1, color, material): command 15. A picture covering
@@ -2270,7 +2302,11 @@ static void __cdecl hk_BeginFrame(void)
     if (g_targetsVR == 2) {
         FakeEyes();
         g_mode = MODE_VR;
-        if (g_fakeHands && g_lastWorld && InLevel() && !(MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI)) ControllersFrame();
+        if ((g_fakeHands && g_lastWorld || Reload_SimOn()) && InLevel() && !(MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI)) ControllersFrame();
+        else if (Reload_SimOn() && InLevel()) {   // the mission's start screen
+            static DWORD next;
+            if (GetTickCount() >= next) { next = GetTickCount() + 1500; Controls_ScreenPress(); }
+        }
         if (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) Controls_TestCursor(cfg.fakeCursor[0], cfg.fakeCursor[1]);
         if (g_testFire) {
             static DWORD next;
@@ -2745,6 +2781,14 @@ static float TraceBox(const float start[3], const float end[3], const float mins
     return MEM(float, tr);
 }
 
+float VR_TraceItem(const float start[3], const float end[3], float half, float normal[3])
+{
+    float mins[3], maxs[3];
+    int i;
+    for (i = 0; i < 3; i++) { mins[i] = -half; maxs[i] = half; }
+    return TraceBox(start, end, mins, maxs, 0, MASK_PHYSICS, normal, NULL, NULL);
+}
+
 static float WorldTrace(const float start[3], const float end[3], int passEnt, int mask, float normal[3], int *hit)
 {
     return TraceBox(start, end, NULL, NULL, passEnt, mask, normal, hit, NULL);
@@ -3036,6 +3080,7 @@ static BYTE *PlayerClient(void)
     }
     return cl;
 }
+BYTE *VR_PlayerClient(void) { return PlayerClient(); }
 
 // The game's player is put at o (feet), at rest.
 static void SetPlayerOrigin(const float o[3])
@@ -3533,6 +3578,25 @@ static void SaveFakeShot(void)
     g_shotStep = 0;
 }
 
+// Simulated reloads: the left eye saved as <test ini>.<n>.bmp at the moments that matter.
+// [Debug] EyeShots: the left eye and the HUD (<test ini>.<n>.hud.bmp) every so many ms, 24 times at most.
+static void SimShot(void)
+{
+    static int n;
+    static DWORD next;
+    char path[MAX_PATH + 24];
+    if (!g_worldThisFrame || !g_eyeSurf[0]) return;
+    if (g_eyeShots) {
+        if (n >= 24 || GetTickCount() < next) return;
+        next = GetTickCount() + g_eyeShots;
+        _snprintf(path, sizeof(path), "%s.%d.hud.bmp", g_userIni, n);
+        if (g_hudSurf) SaveSurface(g_hudSurf, g_hudW, g_hudH, path);
+    } else if (n >= 10 || Reload_SimTime() < g_simShots[n]) return;
+    _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, n);
+    SaveSurface(g_eyeSurf[0], g_eyeW, g_eyeH, path);
+    n++;
+}
+
 // The Patreon supporters beside the game's main menu (as the CoD 1 mod): the launcher draws the list (supporters.ini)
 // into %APPDATA%\CoD2-VR\supporters_panel.bin ("SUPP", width, height, premultiplied BGRA, bottom row first) each time it
 // starts; the mod loads it the first time the main menu is up. No file, no panel (tried again every 5 s).
@@ -3639,6 +3703,7 @@ static void BeforePresentWork(void)
     if (g_beTarget != TGT_WINDOW) BE_SetTarget(TGT_WINDOW);
     if (g_mode == MODE_VR && g_probeEyes) ProbeEye();
     if (g_mode == MODE_VR && g_fakeHands) SaveFakeShot();
+    if (g_mode == MODE_VR && g_targetsVR == 2 && (Reload_SimOn() || g_eyeShots)) SimShot();
     if (g_mode == MODE_VR && g_targetsVR == 2) {
         IDirect3DSurface9 *bb = NULL;
         if (SUCCEEDED(IDirect3DDevice9Ex_GetBackBuffer(g_dev, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) {
@@ -3847,6 +3912,7 @@ static int InstallHooks(void)
     p_AddCmdViewport = (PFN_AddCmdViewport)GFX(GFX_R_AddCmdSetViewport);
     if (!PatchCall(GFX(GFX_R_SetupProjection_call), p_SetupProjection, hk_SetupProjection)) return 0;
     Controls_Install();
+    Reload_Install();
     // the view weapon into the gun hand (the exe is patched once; a new device after vid_restart finds it done)
     if (MEM(BYTE, ADDR_CG_AddPlayerWeapon_call) == 0xE8 &&
         ADDR_CG_AddPlayerWeapon_call + 5 + MEM(DWORD, ADDR_CG_AddPlayerWeapon_call + 1) != (DWORD)hk_AddPlayerWeapon)

@@ -4,6 +4,13 @@
 
 enum { PIN_IN, PIN_PULLED, PIN_GONE };
 enum { CUE_NONE, CUE_RING, CUE_CORD };   // a grenade whose model has no pin of its own: what is drawn for it
+// The free hand's fingers and place, asked by the manual reload (HAND_FREE: its own, as without a reload).
+enum { HAND_FREE, HAND_FIST, HAND_SLIDE };
+typedef struct {
+    int   fingers;          // HAND_*
+    int   placed;           // the wrist goes to t, r (model space; r[j] = axis j) instead of the controller's place
+    float t[3], r[3][3];
+} hand_pose_t;
 
 typedef struct {
     float eye[3];           // the player's eyes (world)
@@ -32,6 +39,7 @@ typedef struct {
     int   probe;            // tests: > 0 = log how the free hand sits
     float offHandAngles[3]; // degrees around the free controller's forward, left and up axes
     float dt;
+    const hand_pose_t *hand;    // what the free hand does (reload.c), NULL = as the animation and the controller have it
 } arms_in_t;
 
 // dobj: the view weapon's; org / ax: its entity's final place (the model space's frame in the world)

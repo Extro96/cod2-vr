@@ -8,6 +8,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "cod2_vr.h"
 #include "controls.h"
+#include "reload.h"
 #include "cod2_addresses.h"
 #include <stdio.h>
 #include <string.h>
@@ -198,6 +199,9 @@ static float HandsApart(const vr_pose_t *a, const vr_pose_t *b)
     return sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 }
 
+// The free hand belongs to a manual reload. Not while a hand has a grenade: its throw and its pin come first.
+static int ReloadHand(void) { return g_grenadeHand < 0 && Reload_WantsOffHand(); }
+
 static void UpdateGunPose(int dom, int off, float dt)
 {
     const vr_pose_t *d = &g_in.hand[dom], *o = &g_in.hand[off];
@@ -209,7 +213,7 @@ static void UpdateGunPose(int dom, int off, float dt)
     // a grenade in the gun hand: there is no gun to hold (the other hand's grip is on the pin)
     if (g_grenadeHand == dom) { g_twoHand = g_support = 0; g_offGripWas = gripDown; }
     // taken at the press only: a grip pressed away from the gun is the off hand's own button (melee)
-    if (!ccfg.twoHanded || !g_in.handValid[off] || !gripDown) g_twoHand = g_support = 0;
+    if (!ccfg.twoHanded || !g_in.handValid[off] || !gripDown || ReloadHand()) g_twoHand = g_support = 0;
     else if (!g_offGripWas && !g_twoHand && !g_support && HandsApart(d, o) < SUPPORT_REACH) {
         // beside the gun hand, as a pistol is held in both hands: too near for the line between the hands to aim
         g_support = 1;
@@ -391,6 +395,7 @@ static void RunCommand(const char *bind, int down)
     char cmd[80];
     const char *bar;
     if (!bind[0]) return;
+    if ((!_stricmp(bind, "+reload") || !_stricmp(bind, "+usereload")) && (g_grenadeHand < 0 || !down) && Reload_Button(down)) return;   // by hand (reload.c)
     if (!_stricmp(bind, "+scores")) g_scoresHeld = down;
     if (!_strnicmp(bind, "vr:", 3)) {   // the mod's own commands; turning is done by the stick code
         if (down && !TurnOf(bind)) VR_Command(bind + 3);
@@ -920,7 +925,7 @@ static void UpdateWatchGesture(int off)
     static DWORD since;
     float d[3], back[3], len, facing, ahead;
     int i, want = 0;
-    if (ccfg.objGesture && g_head && g_in.handValid[off] && !g_twoHand && !g_support && !g_zoneGrip[off]) {
+    if (ccfg.objGesture && !ReloadHand() && g_head && g_in.handValid[off] && !g_twoHand && !g_support && !g_zoneGrip[off]) {
         for (i = 0; i < 3; i++) d[i] = g_head->pos[i] - g_in.hand[off].pos[i];
         len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         if (len > 0.05f && len < 0.55f) {
@@ -1193,10 +1198,12 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     int dom = ccfg.rightHanded ? 1 : 0, off = 1 - dom, ms, zd, zo;
     int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0, pin;
 
-    if (g_fakeHands == 4) FakeGrips(&g_in, dom);
+    if (Reload_SimOn()) Reload_SimInput(&g_in, dom);
+    else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
+    Reload_Frame(off, g_in.active);
     g_moveF = g_moveR = 0;
     g_turnRate = 0;
     if (!g_in.active) { ReleaseAll(); return; }
@@ -1234,7 +1241,18 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     SetButton(BT_PTRIGGER, pin != dom && Pressed(g_in.trigger[dom], BT_PTRIGGER));
     // the body's zones first: a grip taken there is not "use", melee or the handguard
     zd = pin == dom ? 1 : UpdateZone(dom);
-    zo = pin == off ? 1 : g_twoHand || g_support ? 0 : UpdateZone(off);
+    if (ReloadHand() && pin != off && !g_zoneGrip[off]) {
+        // a manual reload under way: this grip takes the magazine at the waist (the lower back counts too, so that no
+        // grenade is taken by mistake), holds it, or takes the slide
+        int z = HandZone(off), down = g_in.grip[off] > (g_gripWas[off] ? 0.35f : 0.65f);
+        Reload_OffGrip(down, z == ZONE_WAIST_L || z == ZONE_WAIST_R || z == ZONE_WAIST_F || z == ZONE_BACK);
+        g_gripWas[off] = down;
+        g_zoneIn[off] = z;
+        zo = 1;
+    } else {
+        Reload_OffGrip(g_in.grip[off] > 0.5f, 0);
+        zo = pin == off ? 1 : g_twoHand || g_support ? 0 : UpdateZone(off);
+    }
     if (g_twoHand || g_support) g_gripWas[off] = 1;   // the handguard's grip: not a press at a zone when it lets go
     GripUse(dom, zd, off, zo);
     SetButton(BT_PGRIP, !zd && g_gripUseHand != dom && Pressed(g_in.grip[dom], BT_PGRIP));

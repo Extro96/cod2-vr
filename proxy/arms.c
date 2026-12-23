@@ -299,7 +299,7 @@ static void PoseArm(animMat_t *mats, int side, const float S[3], const float H[3
     dist = Norm3(d);
     if (dist > (L1 + L2) * 0.999f) dist = (L1 + L2) * 0.999f;
     if (dist < fabsf(L1 - L2) + 0.1f) dist = fabsf(L1 - L2) + 0.1f;
-    // the hand has its place (its controller, the gun): the shoulder gives way, not the hand
+    // the hand has its place (its controller, the gun, a magazine): the shoulder gives way, not the hand
     if (keepHand) for (i = 0; i < 3; i++) Se[i] = H[i] - d[i] * dist;
     // the elbow: in the plane of the arm's line and the pole
     a = (L1 * L1 - L2 * L2 + dist * dist) / (2.0f * dist);
@@ -341,12 +341,17 @@ static void PoseArm(animMat_t *mats, int side, const float S[3], const float H[3
 // ---- the free hand's fingers ----------------------------------------------------------------------------------------
 // Degrees. The four fingers: spread, then the bend of each joint; the thumb: azimuth, elevation and roll of its first bone
 // in the wrist's frame (x to the fingers, y to the thumb's side, z out of the palm), then the bend of the two others.
+// tools/dev/handpose.py draws the same numbers.
 typedef struct { float v[5][5]; } fingers_t;
 static const fingers_t g_open = { { { 2, 18, 18, 10 }, { 0, 20, 20, 12 }, { -5, 24, 22, 12 }, { -12, 28, 24, 12 }, { 38, 12, -17, -5, -10 } } };
-static const fingers_t g_fist = { { { -8, 70, 78, 45 }, { -16, 76, 80, 50 }, { -19, 72, 80, 45 }, { -20, 68, 70, 50 }, { 28, 34, 0, -12, -28 } } };
+static const fingers_t g_fist = { { { -8, 70, 78, 45 }, { -16, 76, 80, 50 }, { -19, 72, 80, 45 }, { -20, 68, 70, 50 }, { 28, 34, 0, -12, -28 } } };     // also round a magazine
+static const fingers_t g_onSlide = { { { 0, 70, 48, 25 }, { -4, 68, 46, 25 }, { -9, 66, 44, 25 }, { -16, 62, 44, 25 }, { 20, 45, -10, -10, -25 } } };   // over a slide
 static fingers_t g_fingerNow;
 static float g_fingerW;        // 0 = the animation's fingers, 1 = g_fingerNow
 static float g_freeW;          // 0 = the free hand as the animation has it (on the gun), 1 = at its controller
+static float g_placeW;         // 1 = the free hand where the reload put it (on a magazine, on the slide)
+static float g_placeT[3];
+static rot_t g_placeR;
 
 static void SetRot(animMat_t *m, const rot_t *r) { RotToQuat(r, m->q); m->tw = 2.0f; }
 
@@ -414,16 +419,18 @@ static void FromBends(const finger_bends_t *in, fingers_t *o)
 
 // The free hand's fingers: each as its sensor has it; without sensors the index closes with the trigger, the others with
 // the grip.
-// on = 0: back to the animation's.
-static void PoseFingers(animMat_t *mats, int on, int hook, float grip, float trigger, const finger_bends_t *each, float dt)
+// on = 0: back to the animation's. held: HAND_FIST, HAND_SLIDE = closed on what the reload has in the hand, whatever the sensors say.
+static void PoseFingers(animMat_t *mats, int on, int held, int hook, float grip, float trigger, const finger_bends_t *each, float dt)
 {
     int f, k, i;
     float a = 1.0f - expf(-dt / 0.045f), quick = 1.0f - expf(-dt / 0.02f);   // the sensors move by themselves: little to smooth
     fingers_t real;
+    if (held != HAND_FREE) { on = 1; each = NULL; }
     if (on && each) FromBends(each, &real);
     if (on) {
         for (f = 0; f < 5; f++) for (i = 0; i < 5; i++) {
             float c = f == 0 ? trigger : grip, to = each ? real.v[f][i] : g_open.v[f][i] + c * (g_fist.v[f][i] - g_open.v[f][i]);
+            if (held != HAND_FREE) to = (held == HAND_SLIDE ? &g_onSlide : &g_fist)->v[f][i];
             if (hook && f == 1 && fabsf(g_fist.v[f][i]) > fabsf(to)) to = g_fist.v[f][i];
             if (g_fingerW < 0.01f) g_fingerNow.v[f][i] = to;
             else g_fingerNow.v[f][i] += (each ? quick : a) * (to - g_fingerNow.v[f][i]);
@@ -663,7 +670,7 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
             memcpy(g_lastPole[s], pole, sizeof(pole));
             memcpy(H, mats[g_rig.wrist[s]].t, 12);   // the animation's hand (on the gun)
             if (!gunArm) {
-                int away = in->offValid && !in->twoHanded;
+                int away = in->offValid && !in->twoHanded, placed;
                 float T[3];
                 rot_t animHand, freeHand;
                 QuatToRot(&mats[g_rig.wrist[s]], &animHand);
@@ -689,9 +696,26 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
                     MixRot(&animHand, &freeHand, g_freeW, &hr);
                     hrp = &hr;
                 }
+                {
+                    // the reload: the hand round the magazine or on the slide, reached in a tenth of a second
+                    const hand_pose_t *hp = in->hand;
+                    float a = 1.0f - expf(-in->dt / 0.04f);
+                    placed = hp && hp->placed;
+                    if (placed) {
+                        memcpy(g_placeT, hp->t, sizeof(g_placeT));
+                        memcpy(g_placeR.c, hp->r, sizeof(g_placeR.c));
+                        g_placeW += a * (1.0f - g_placeW);
+                        if (g_placeW > 0.99f) g_placeW = 1.0f;
+                    } else g_placeW -= a * g_placeW;
+                    if (g_placeW > 0.01f) {
+                        for (i = 0; i < 3; i++) H[i] += (g_placeT[i] - H[i]) * g_placeW;
+                        MixRot(hrp ? hrp : &animHand, &g_placeR, g_placeW, &hr);
+                        hrp = &hr;
+                    }
+                }
                 if (in->probe) Probe(in, &animHand, hrp ? hrp : &animHand, H, mats[g_rig.wrist[s]].t, ax);
-                PoseArm(mats, s, S, H, hrp, pole, realArm, in->follow);
-                PoseFingers(mats, in->follow && away, in->hook, in->offGrip, in->offTrigger, in->offFingers, in->dt);
+                PoseArm(mats, s, S, H, hrp, pole, realArm, in->follow || placed);
+                PoseFingers(mats, in->follow && away, in->hand ? in->hand->fingers : HAND_FREE, in->hook, in->offGrip, in->offTrigger, in->offFingers, in->dt);
             } else if (in->grenade && GrenadeHand(mats, in, org, ax, cm, H, &hr)) PoseArm(mats, s, S, H, &hr, pole, realArm, 1);
             else PoseArm(mats, s, S, H, NULL, pole, realArm, in->follow);
         }
