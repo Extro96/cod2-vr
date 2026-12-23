@@ -131,6 +131,22 @@ static void MulT(const rot_t *a, const rot_t *b, rot_t *o)
     for (j = 0; j < 3; j++)
         for (i = 0; i < 3; i++) o->c[j][i] = a->c[0][i] * b->c[0][j] + a->c[1][i] * b->c[1][j] + a->c[2][i] * b->c[2][j];
 }
+// Right-hand rotation of a frame about an axis in the same model space.
+static void RotateAroundAxis(rot_t *frame, const float axis[3], float degrees)
+{
+    float angle, c, s;
+    int j, k;
+    if (degrees == 0.0f) return;
+    angle = degrees * 0.01745329252f;
+    c = cosf(angle);
+    s = sinf(angle);
+    for (j = 0; j < 3; j++) {
+        float cross[3], along = Dot3(axis, frame->c[j]);
+        Cross3(axis, frame->c[j], cross);
+        for (k = 0; k < 3; k++)
+            frame->c[j][k] = c * frame->c[j][k] + s * cross[k] + (1.0f - c) * along * axis[k];
+    }
+}
 // the game's ConvertQuatToMat (0x420270): axis 0 = (1 - (yy + zz), xy + zw, xz - yw) ..., the products times transWeight
 static void QuatToRot(const animMat_t *m, rot_t *r)
 {
@@ -364,6 +380,9 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
                     rot_t turn;
                     MulT(&ctrlOff, &ctrlGun, &turn);
                     Mul(&turn, &animHand, &hr);
+                    // Correct the wrist orientation in the controller's local X (forward), Y (left), Z (up) frame.
+                    // The hand's position and the controller used by gameplay are independent of this visual offset.
+                    for (i = 0; i < 3; i++) RotateAroundAxis(&hr, ctrlOff.c[i], in->offHandAngles[i]);
                 }
                 hrp = &hr;
             }

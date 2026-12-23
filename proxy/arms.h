@@ -15,6 +15,7 @@ typedef struct {
     float shoulderDown, shoulderSide, shoulderBack;   // cm from the eyes ([Hands])
     float armLength;        // the player's arm, metres, shoulder to wrist
     float offHand[3];       // cm: the wrist bone from the off controller (forward, left, up)
+    float offHandAngles[3]; // degrees around the free controller's forward, left and up axes
     float dt;
 } arms_in_t;
 

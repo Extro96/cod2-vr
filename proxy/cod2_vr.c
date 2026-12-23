@@ -101,6 +101,7 @@ static struct {
     float shoulder[3];   // [Hands] ShoulderDown / ShoulderSide / ShoulderBack, cm from the eyes
     float armLength;     // [Hands] ArmLength: the player's arm in metres, 0 = from the eye height
     float offHand[3];    // [Hands] OffHandX / Y / Z: cm from the off controller to its wrist bone (forward, left, up)
+    float offHandAngles[3]; // [Hands] OffHandRoll / Pitch / Yaw: free wrist rotation in degrees
     int   msaa;          // [VR] MSAA: samples per pixel of the eyes, 1 = off
     int   skipInvertMenu; // [Comfort] SkipInvertMenu: 1 = the training's "invert the mouse?" question is answered no in VR
     int   fxAlways;      // [VR] FxAlways: 1 = fx_cull 0 in VR (effects drawn wherever the gun points)
@@ -201,6 +202,20 @@ static void ReloadWeaponTuning(void)
     cfg.wofsBase[2] = GetFloat("Controllers", "WeaponOffsetUp", -7.0f);
     cfg.wPitch  = GetFloat("Controllers", "WeaponPitch", 0.0f);
     cfg.wYaw    = GetFloat("Controllers", "WeaponYaw", 0.0f);
+    {
+        static const char *keys[] = { "OffHandRoll", "OffHandPitch", "OffHandYaw" };
+        float angles[3];
+        int i;
+        for (i = 0; i < 3; i++) {
+            angles[i] = GetFloat("Hands", keys[i], 0.0f);
+            if (angles[i] < -180.0f) angles[i] = -180.0f;
+            if (angles[i] > 180.0f) angles[i] = 180.0f;
+        }
+        if (memcmp(angles, cfg.offHandAngles, sizeof(angles))) {
+            Log("free wrist rotation X/Y/Z: %.1f %.1f %.1f degrees", angles[0], angles[1], angles[2]);
+            memcpy(cfg.offHandAngles, angles, sizeof(angles));
+        }
+    }
     ApplyWeaponOffset();
 }
 
@@ -1191,6 +1206,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         a.shoulderBack = cfg.shoulder[2];
         a.armLength = cfg.armLength > 0 ? cfg.armLength : 0.36f * 60.0f / cfg.worldScale;   // the soldier's eye height (60 units)
         memcpy(a.offHand, cfg.offHand, sizeof(a.offHand));
+        memcpy(a.offHandAngles, cfg.offHandAngles, sizeof(a.offHandAngles));
         QueryPerformanceCounter(&now);
         QueryPerformanceFrequency(&freq);
         a.dt = last.QuadPart ? (float)((double)(now.QuadPart - last.QuadPart) / (double)freq.QuadPart) : 0.0f;
