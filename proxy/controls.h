@@ -17,6 +17,10 @@ int  Controls_InMenu(void);
 void Controls_TestCursor(int x, int y);   // diagnostics
 int  Controls_DominantHand(void);          // 1 = right, 0 = left
 int  Controls_GunHand(vr_pose_t *out);     // the gun's pose this frame (both hands: towards the off hand), 0 = not tracked
+int  Controls_Support(void);               // it is closed against the gun hand (a pistol held in both hands): the aim stays the gun hand's
+void Controls_HandInput(int h, float *grip, float *trigger);   // 0 .. 1
+void Controls_FakeHands(int on);           // tests: scripted controllers instead of the headset's
+int  Controls_FakeStep(int *settled);      // ... the step they are at, -1 = none
 int  Controls_TwoHanded(void);             // the off hand holds the handguard
 float Controls_MoveAmount(void);           // how far the move stick is pushed, 0 .. 1
 float Controls_TurnRate(void);             // smooth turning this frame, degrees per second

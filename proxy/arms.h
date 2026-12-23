@@ -15,6 +15,11 @@ typedef struct {
     float shoulderDown, shoulderSide, shoulderBack;   // cm from the eyes ([Hands])
     float armLength;        // the player's arm, metres, shoulder to wrist
     float offHand[3];       // cm: the wrist bone from the off controller (forward, left, up)
+    int   support;          // it is held against the gun hand, grip closed (a pistol in both hands)
+    int   follow;           // [Hands] OffHandFollow: the free hand turns with its controller, its fingers with grip and trigger
+    float freeAngles[3];    // ... degrees around its controller's forward, left and up axes
+    float offGrip, offTrigger;   // 0 .. 1
+    int   probe;            // tests: > 0 = log how the free hand sits
     float offHandAngles[3]; // degrees around the free controller's forward, left and up axes
     float dt;
 } arms_in_t;

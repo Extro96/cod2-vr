@@ -101,6 +101,8 @@ static struct {
     float shoulder[3];   // [Hands] ShoulderDown / ShoulderSide / ShoulderBack, cm from the eyes
     float armLength;     // [Hands] ArmLength: the player's arm in metres, 0 = from the eye height
     float offHand[3];    // [Hands] OffHandX / Y / Z: cm from the off controller to its wrist bone (forward, left, up)
+    int   offFollow;     // [Hands] OffHandFollow: the free hand turns with its controller, whatever the weapon
+    float freeAngles[3]; // [Hands] FreeHandRoll / Pitch / Yaw: ... turned by this much, degrees
     float offHandAngles[3]; // [Hands] OffHandRoll / Pitch / Yaw: free wrist rotation in degrees
     int   msaa;          // [VR] MSAA: samples per pixel of the eyes, 1 = off
     int   skipInvertMenu; // [Comfort] SkipInvertMenu: 1 = the training's "invert the mouse?" question is answered no in VR
@@ -117,6 +119,7 @@ static struct {
 static FILE *g_log;
 static char  g_userIni[MAX_PATH];
 static int   g_testFire;        // [Debug] TestFire: FakeHeadset taps +attack every 3 s (checks the shot hook)
+static int   g_fakeHands;       // [Debug] FakeHands: FakeHeadset with scripted controllers (controls.c), each step in a picture and the log
 static int   g_probeEyes;       // [Debug] ProbeEyes: FakeHeadset logs the left eye's pixels at the corners and the centre
 static int   g_hooked;          // the game and renderer are the known versions and hooked
 static DWORD g_gfx;             // gfx_d3d_x86_s.dll base
@@ -195,6 +198,8 @@ static int  g_wofsIndex = -1; // ... its index
 
 static void ApplyWeaponOffset(void);
 
+static void ControllersFrame(void);
+static int  FakeShot(void);
 static void ReloadWeaponTuning(void)
 {
     cfg.wofsBase[0] = GetFloat("Controllers", "WeaponOffsetForward", 10.0f);
@@ -216,6 +221,10 @@ static void ReloadWeaponTuning(void)
             memcpy(cfg.offHandAngles, angles, sizeof(angles));
         }
     }
+    cfg.offFollow     = GetInt("Hands", "OffHandFollow", 1);
+    cfg.freeAngles[0] = GetFloat("Hands", "FreeHandRoll", 0.0f);
+    cfg.freeAngles[1] = GetFloat("Hands", "FreeHandPitch", 0.0f);
+    cfg.freeAngles[2] = GetFloat("Hands", "FreeHandYaw", 0.0f);
     ApplyWeaponOffset();
 }
 
@@ -328,6 +337,8 @@ static void LoadConfig(void)
     cfg.fakeHand     = GetInt("Debug", "FakeHand", 0);
     g_testFire       = GetInt("Debug", "TestFire", 0);
     g_probeEyes      = GetInt("Debug", "ProbeEyes", 0);
+    g_fakeHands      = cfg.fakeHmd && GetInt("Debug", "FakeHands", 0);
+    Controls_FakeHands(g_fakeHands);
     cfg.heightOffset = GetFloat("VR", "HeightOffset", 0.0f);
     cfg.weaponInHand = GetInt("Controllers", "WeaponInHand", 1);
     cfg.converge     = GetFloat("Controllers", "ConvergeDistance", 15.0f);
@@ -1188,18 +1199,23 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         vr_pose_t off;
         static LARGE_INTEGER last;
         LARGE_INTEGER now, freq;
-        int w = ViewWeaponIndex();
+        int w = ViewWeaponIndex(), gunHand = inLeft ? 0 : 1;   // the model's right arm: the hand that holds the gun or the grenade
         memset(&a, 0, sizeof(a));
         TrackingToWorld(g_head.pos, base, body, a.eye);
         RotateZ(g_head.axis[0], body, a.headFwd);
         memcpy(a.gunAxis, hax, sizeof(a.gunAxis));
-        if (Controls_HandPose(Controls_DominantHand() ? 0 : 1, &off)) {
+        if (Controls_HandPose(1 - gunHand, &off)) {
             a.offValid = 1;
             TrackingToWorld(off.pos, base, body, a.offPos);
             for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, a.offAxis[k]);
         }
         a.twoHanded = Controls_TwoHanded();
-        a.rightHanded = Controls_DominantHand();
+        a.rightHanded = gunHand;
+        a.follow = cfg.offFollow;
+        a.support = a.follow && Controls_Support();
+        memcpy(a.freeAngles, cfg.freeAngles, sizeof(a.freeAngles));
+        Controls_HandInput(1 - gunHand, &a.offGrip, &a.offTrigger);
+        a.probe = g_fakeHands ? FakeShot() : 0;
         a.worldScale = cfg.worldScale;
         a.shoulderDown = cfg.shoulder[0];
         a.shoulderSide = cfg.shoulder[1];
@@ -1916,6 +1932,7 @@ static void __cdecl hk_BeginFrame(void)
     if (g_targetsVR == 2) {
         FakeEyes();
         g_mode = MODE_VR;
+        if (g_fakeHands && g_lastWorld && InLevel() && !(MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI)) ControllersFrame();
         if (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) Controls_TestCursor(cfg.fakeCursor[0], cfg.fakeCursor[1]);
         if (g_testFire) {
             static DWORD next;
@@ -3130,6 +3147,49 @@ static void ProbeEye(void)
     Log("%s (corners and centre)", line);
 }
 
+static void SaveSurface(IDirect3DSurface9 *surf, int w, int h, const char *path)
+{
+    IDirect3DSurface9 *sys = NULL;
+    D3DLOCKED_RECT lr;
+    BITMAPFILEHEADER fh = { 0 };
+    BITMAPINFOHEADER ih = { 0 };
+    FILE *f;
+    int y;
+    if (FAILED(IDirect3DDevice9Ex_CreateOffscreenPlainSurface(g_dev, w, h, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &sys, NULL))) return;
+    if (SUCCEEDED(IDirect3DDevice9Ex_GetRenderTargetData(g_dev, surf, sys)) && SUCCEEDED(IDirect3DSurface9_LockRect(sys, &lr, NULL, D3DLOCK_READONLY))) {
+        ih.biSize = sizeof(ih); ih.biWidth = w; ih.biHeight = -h; ih.biPlanes = 1; ih.biBitCount = 32;
+        fh.bfType = 0x4d42; fh.bfOffBits = sizeof(fh) + sizeof(ih); fh.bfSize = fh.bfOffBits + w * h * 4;
+        if ((f = fopen(path, "wb")) != NULL) {
+            fwrite(&fh, sizeof(fh), 1, f); fwrite(&ih, sizeof(ih), 1, f);
+            for (y = 0; y < h; y++) fwrite((BYTE *)lr.pBits + y * lr.Pitch, 4, w, f);
+            fclose(f);
+        }
+        IDirect3DSurface9_UnlockRect(sys);
+    }
+    IDirect3DSurface9_Release(sys);
+}
+
+// [Debug] FakeHands: each step of the scripted hands once, when they have settled (step + 1, else 0) ...
+static int g_shotStep;
+static int FakeShot(void)
+{
+    static int last = -1;
+    int settled, step = Controls_FakeStep(&settled);
+    if (step < 0 || step == last || !settled || step >= 40) return 0;
+    last = step;
+    return g_shotStep = step + 1;
+}
+
+// ... with the left eye saved as <test ini>.<step>.bmp.
+static void SaveFakeShot(void)
+{
+    char path[MAX_PATH + 24];
+    if (!g_shotStep || !g_worldThisFrame || !g_eyeSurf[0]) return;
+    _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, g_shotStep - 1);
+    SaveSurface(g_eyeSurf[0], g_eyeW, g_eyeH, path);
+    g_shotStep = 0;
+}
+
 // The Patreon supporters beside the game's main menu (as the CoD 1 mod): the launcher draws the list (supporters.ini)
 // into %APPDATA%\CoD2-VR\supporters_panel.bin ("SUPP", width, height, premultiplied BGRA, bottom row first) each time it
 // starts; the mod loads it the first time the main menu is up. No file, no panel (tried again every 5 s).
@@ -3235,6 +3295,7 @@ static void BeforePresentWork(void)
     g_lastWorld = g_worldThisFrame;
     if (g_beTarget != TGT_WINDOW) BE_SetTarget(TGT_WINDOW);
     if (g_mode == MODE_VR && g_probeEyes) ProbeEye();
+    if (g_mode == MODE_VR && g_fakeHands) SaveFakeShot();
     if (g_mode == MODE_VR && g_targetsVR == 2) {
         IDirect3DSurface9 *bb = NULL;
         if (SUCCEEDED(IDirect3DDevice9Ex_GetBackBuffer(g_dev, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb))) {

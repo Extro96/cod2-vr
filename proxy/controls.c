@@ -149,6 +149,8 @@ int Controls_DominantHand(void) { return ccfg.rightHanded ? 1 : 0; }
 // ---------------------------------------------------------------------------
 static vr_pose_t g_gun;             // the gun's pose this frame (Controls_GunHand)
 static int    g_gunValid, g_twoHand, g_offGripWas;
+static int    g_support;            // the off hand's grip closed against the gun hand (Controls_Support)
+#define SUPPORT_REACH 0.13f         // metres between the controllers
 static float  g_fwdSmooth[3];
 static int    g_smoothInit;
 static int    g_aimInit;            // the one-handed AimSmoothing filter has a direction (restarted after both hands)
@@ -178,17 +180,29 @@ static int OffHandOnGun(const vr_pose_t *d, const vr_pose_t *o)
     return dist * sqrtf(1.0f - (dot > 1.0f ? 1.0f : dot * dot)) <= 0.2f;
 }
 
+static float HandsApart(const vr_pose_t *a, const vr_pose_t *b)
+{
+    float d[3];
+    int i;
+    for (i = 0; i < 3; i++) d[i] = a->pos[i] - b->pos[i];
+    return sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+}
+
 static void UpdateGunPose(int dom, int off, float dt)
 {
     const vr_pose_t *d = &g_in.hand[dom], *o = &g_in.hand[off];
     int gripDown = g_in.grip[off] > (g_twoHand ? 0.35f : 0.65f), i;
     float f[3], l[3], up[3];
     g_gunValid = g_in.handValid[dom];
-    if (!g_gunValid) { g_twoHand = 0; g_offGripWas = gripDown; g_aimInit = 0; return; }
+    if (!g_gunValid) { g_twoHand = g_support = 0; g_offGripWas = gripDown; g_aimInit = 0; return; }
     g_gun = *d;
     // taken at the press only: a grip pressed away from the gun is the off hand's own button (melee)
-    if (!ccfg.twoHanded || !g_in.handValid[off] || !gripDown) g_twoHand = 0;
-    else if (!g_offGripWas && !g_twoHand && OffHandOnGun(d, o)) {
+    if (!ccfg.twoHanded || !g_in.handValid[off] || !gripDown) g_twoHand = g_support = 0;
+    else if (!g_offGripWas && !g_twoHand && !g_support && HandsApart(d, o) < SUPPORT_REACH) {
+        // beside the gun hand, as a pistol is held in both hands: too near for the line between the hands to aim
+        g_support = 1;
+        XR_Haptic(off, 0.4f, 30);
+    } else if (!g_offGripWas && !g_twoHand && !g_support && OffHandOnGun(d, o)) {
         g_twoHand = 1;
         g_smoothInit = 0;
         XR_Haptic(off, 0.4f, 30);
@@ -247,6 +261,13 @@ int Controls_GunHand(vr_pose_t *out)
 }
 
 int Controls_TwoHanded(void) { return g_in.active && g_gunValid && g_twoHand; }
+int Controls_Support(void) { return g_in.active && g_gunValid && g_support; }
+void Controls_HandInput(int h, float *grip, float *trigger)
+{
+    int on = g_in.active && g_in.handValid[h];
+    *grip = on ? g_in.grip[h] : 0;
+    *trigger = on ? g_in.trigger[h] : 0;
+}
 
 float Controls_MoveAmount(void) { float m = sqrtf(g_moveF * g_moveF + g_moveR * g_moveR); return m > 1 ? 1 : m; }
 float Controls_TurnRate(void) { return g_turnRate; }
@@ -775,7 +796,7 @@ static void UpdateWatchGesture(int off)
     static DWORD since;
     float d[3], back[3], len, facing, ahead;
     int i, want = 0;
-    if (ccfg.objGesture && g_head && g_in.handValid[off] && !g_twoHand && !g_zoneGrip[off]) {
+    if (ccfg.objGesture && g_head && g_in.handValid[off] && !g_twoHand && !g_support && !g_zoneGrip[off]) {
         for (i = 0; i < 3; i++) d[i] = g_head->pos[i] - g_in.hand[off].pos[i];
         len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         if (len > 0.05f && len < 0.55f) {
@@ -871,7 +892,7 @@ static void GripUse(int dom, int zd, int off, int zo)
         int hh = hands[k], down = g_in.grip[hh] > (was[hh] ? 0.35f : 0.65f), press = down && !was[hh], ent;
         was[hh] = down;
         if (!press || g_gripUseEnt || g_useEnt || !g_in.handValid[hh]) continue;
-        if (k == 0 ? zd : (zo || g_twoHand)) continue;
+        if (k == 0 ? zd : (zo || g_twoHand || g_support)) continue;
         ent = VR_UsableNear(g_in.hand[hh].pos);
         if (!ent) continue;
         g_gripUseEnt = ent;
@@ -882,12 +903,64 @@ static void GripUse(int dom, int zd, int off, int zo)
     }
 }
 
+// ---- [Debug] FakeHands: scripted controllers, for tests without a headset ----
+// The gun hand holds still; the off hand goes through FAKE_STEPS poses of FAKE_SECS each, then the weapon is changed.
+#define FAKE_STEPS 10
+#define FAKE_SECS 1.5f
+static int   g_fakeHands, g_fakeStep = -1;
+static float g_fakeIn;      // seconds into the step
+
+void Controls_FakeHands(int on) { g_fakeHands = on; }
+int  Controls_FakeStep(int *settled) { *settled = g_fakeIn > FAKE_SECS * 0.7f; return g_fakeStep; }
+
+static void FakeInput(vr_input_t *in, int dom)
+{
+    // the off hand: its place (forward, inwards, up), its forward and up axes likewise; grip, trigger; 1 = place from the gun hand
+    static const struct { float p[3], f[3], u[3], grip, trigger; int onGun; } st[FAKE_STEPS] = {
+        { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 0, 0, 0 },         // open
+        { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 1, 0, 0 },         // the index points
+        { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 1, 1, 0 },         // a fist
+        { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, -1, 0 }, 0, 0, 0 },        // rolled outwards: the palm up
+        { { 0.45f, 0.10f, -0.08f }, { 0, 0, 1 }, { -1, 0, 0 }, 0, 0, 0 },        // the fingers up
+        { { 0.45f, 0.10f, -0.08f }, { 0.707f, 0.707f, 0 }, { 0, 0, 1 }, 0.5f, 0.5f, 0 },   // turned inwards, half closed
+        { { 0.00f, -0.06f, -0.03f }, { 1, 0, 0 }, { 0, 0, 1 }, 1, 0, 1 },        // against the gun hand
+        { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 0, 0, 0 },         // let go
+        { { 0.30f, -0.02f, -0.04f }, { 1, 0, 0 }, { 0, 0, 1 }, 1, 0, 1 },        // on the handguard
+        { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 0, 0, 0 },         // let go
+    };
+    static DWORD start;
+    int off = 1 - dom, i, n;
+    float t, s = dom ? -1.0f : 1.0f;   // inwards is to the right (-y) for a left hand
+    vr_pose_t *g = &in->hand[dom], *o = &in->hand[off];
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    for (i = 0; i < 3; i++) g->axis[i][i] = 1;
+    g->pos[0] = 0.40f; g->pos[1] = 0.12f * s; g->pos[2] = -0.15f;
+    if (!start) start = GetTickCount();
+    t = (GetTickCount() - start) / 1000.0f;
+    n = (int)(t / FAKE_SECS);
+    g_fakeIn = t - n * FAKE_SECS;
+    if (n != g_fakeStep && n && n % FAKE_STEPS == 0) Cbuf("weapnext\n");
+    g_fakeStep = n;
+    n %= FAKE_STEPS;
+    for (i = 0; i < 3; i++) {
+        float m = i == 1 ? s : 1.0f;
+        o->pos[i] = (st[n].p[i] - (i == 1 && !st[n].onGun ? 0.20f : 0)) * m + (st[n].onGun ? g->pos[i] : 0);
+        o->axis[0][i] = st[n].f[i] * m;
+        o->axis[2][i] = st[n].u[i] * m;
+    }
+    Cross3(o->axis[2], o->axis[0], o->axis[1]);
+    // the grip closes a moment after the hand is there
+    if (g_fakeIn > 0.2f) { in->grip[off] = st[n].grip; in->trigger[off] = st[n].trigger; }
+}
+
 void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
 {
     int dom = ccfg.rightHanded ? 1 : 0, off = 1 - dom, ms, zd, zo;
     int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0;
 
-    XR_GetInput(&g_in);
+    if (g_fakeHands) FakeInput(&g_in, dom);
+    else XR_GetInput(&g_in);
     g_moveF = g_moveR = 0;
     g_turnRate = 0;
     if (!g_in.active) { ReleaseAll(); return; }
@@ -923,8 +996,8 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     // the body's zones first: a grip taken there is not "use", melee or the handguard
     UpdateHandMotion(dt);
     zd = UpdateZone(dom);
-    zo = g_twoHand ? 0 : UpdateZone(off);
-    if (g_twoHand) g_gripWas[off] = 1;   // the handguard's grip: not a press at a zone when it lets go
+    zo = g_twoHand || g_support ? 0 : UpdateZone(off);
+    if (g_twoHand || g_support) g_gripWas[off] = 1;   // the handguard's grip: not a press at a zone when it lets go
     GripUse(dom, zd, off, zo);
     SetButton(BT_PGRIP, !zd && g_gripUseHand != dom && Pressed(g_in.grip[dom], BT_PGRIP));
     UpdateWatchGesture(off);
@@ -956,7 +1029,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
             SetButton(BT_STRIGGER, !scoped && !g_useEnt && Pressed(g_in.trigger[off], BT_STRIGGER));
         }
     }
-    SetButton(BT_SGRIP, !g_twoHand && !zo && g_gripUseHand != off && Pressed(g_in.grip[off], BT_SGRIP));   // on the handguard it holds the gun
+    SetButton(BT_SGRIP, !g_twoHand && !g_support && !zo && g_gripUseHand != off && Pressed(g_in.grip[off], BT_SGRIP));   // on the handguard it holds the gun
     {
         int face[4];
         face[FACE_A] = (g_in.buttons & VRB_A) != 0;

@@ -19,8 +19,9 @@
 // straight in the game; two-bone IK with the elbow down and out; the upper arm and the forearm are rebuilt from the bend
 // plane (no twist at the elbow); each bone group moves rigidly (the forearm with its sleeves, the hand with its fingers).
 // The gun hand stays where the animation holds it on the gun: only its arm comes from the real shoulder. The other hand
-// goes to its controller, turned as the animation holds it relative to the gun's controller (so a controller held
-// parallel to the gun's gives the animation's grip), unless it holds the handguard (then the animation's hand stays).
+// goes to its controller and turns with it, the same with every weapon, its fingers closed by the grip and the trigger
+// ([Hands] OffHandFollow; 0 = turned as the animation holds it relative to the gun's controller), unless it holds the gun
+// (then it goes to the animation's hand, fingers included).
 #define _CRT_SECURE_NO_WARNINGS
 #include "arms.h"
 #include "cod2_addresses.h"
@@ -41,6 +42,7 @@ static struct {
     int   count;                      // bones in the DObj
     signed char group[2][MAX_BONES];  // per side (0 = le, 1 = ri): the group of each bone
     int   shoulder[2], elbow[2], wrist[2];
+    int   finger[5][4];               // the free hand's (le): index, mid, ring, pinky, thumb; -1 = none
     int   ok;
 } g_rig;
 
@@ -68,6 +70,7 @@ static int FindRig(BYTE *dobj)
     g_rig.dobj = dobj;
     memcpy(g_rig.models, models, nModels * sizeof(void *));
     for (s = 0; s < 2; s++) g_rig.shoulder[s] = g_rig.elbow[s] = g_rig.wrist[s] = -1;
+    for (b = 0; b < 20; b++) g_rig.finger[b / 4][b % 4] = -1;
     for (m = 0; m < nModels; m++) {
         BYTE *parts = models[m] ? MEM(BYTE *, models[m]) : NULL;
         WORD *names;
@@ -90,6 +93,14 @@ static int FindRig(BYTE *dobj)
             else if (!strncmp(nm, "j_flesh", 7) || !strncmp(nm, "j_index", 7) || !strncmp(nm, "j_mid", 5) || !strncmp(nm, "j_ring", 6) ||
                      !strncmp(nm, "j_pinky", 7) || !strncmp(nm, "j_thumb", 7)) grp = G_HAND;
             g_rig.group[side][i] = (signed char)grp;
+            if (side == 0 && grp == G_HAND) {
+                static const char *fn[5] = { "j_index_le_", "j_mid_le_", "j_ring_le_", "j_pinky_le_", "j_thumb_le_" };
+                int f;
+                for (f = 0; f < 5; f++) {
+                    size_t l = strlen(fn[f]);
+                    if (!strncmp(nm, fn[f], l) && nm[l] >= '0' && nm[l] <= '3' && !nm[l + 1]) g_rig.finger[f][nm[l] - '0'] = i;
+                }
+            }
         }
         base += n;
     }
@@ -256,7 +267,7 @@ static void DirToModel(const float w[3], const float ax[3][3], float m[3])
 // One arm: shoulder S (model space, the player's), hand target H and its rotation (NULL = the animation's), pole: where
 // the elbow points.
 static void PoseArm(animMat_t *mats, int side, const float S[3], const float H[3], const rot_t *handRot, const float pole[3],
-                    float realArm)
+                    float realArm, int keepHand)
 {
     animMat_t *ms = &mats[g_rig.shoulder[side]], *me = &mats[g_rig.elbow[side]], *mw = &mats[g_rig.wrist[side]];
     float As[3], Ae[3], Aw[3], L1, L2, d[3], dist, k, Se[3], E[3], p[3], a, h, t[3];
@@ -277,6 +288,8 @@ static void PoseArm(animMat_t *mats, int side, const float S[3], const float H[3
     dist = Norm3(d);
     if (dist > (L1 + L2) * 0.999f) dist = (L1 + L2) * 0.999f;
     if (dist < fabsf(L1 - L2) + 0.1f) dist = fabsf(L1 - L2) + 0.1f;
+    // the hand has its place (its controller, the gun): the shoulder gives way, not the hand
+    if (keepHand) for (i = 0; i < 3; i++) Se[i] = H[i] - d[i] * dist;
     // the elbow: in the plane of the arm's line and the pole
     a = (L1 * L1 - L2 * L2 + dist * dist) / (2.0f * dist);
     h = L1 * L1 - a * a;
@@ -313,9 +326,151 @@ static void PoseArm(animMat_t *mats, int side, const float S[3], const float H[3
     }
 }
 
+// ---- the free hand's fingers ----------------------------------------------------------------------------------------
+// Degrees. The four fingers: spread, then the bend of each joint; the thumb: azimuth, elevation and roll of its first bone
+// in the wrist's frame (x to the fingers, y to the thumb's side, z out of the palm), then the bend of the two others.
+typedef struct { float v[5][5]; } fingers_t;
+static const fingers_t g_open = { { { 2, 18, 18, 10 }, { 0, 20, 20, 12 }, { -5, 24, 22, 12 }, { -12, 28, 24, 12 }, { 38, 12, -17, -5, -10 } } };
+static const fingers_t g_fist = { { { -8, 70, 78, 45 }, { -16, 76, 80, 50 }, { -19, 72, 80, 45 }, { -20, 68, 70, 50 }, { 28, 34, 0, -12, -28 } } };
+static fingers_t g_fingerNow;
+static float g_fingerW;        // 0 = the animation's fingers, 1 = g_fingerNow
+static float g_freeW;          // 0 = the free hand as the animation has it (on the gun), 1 = at its controller
+
+static void SetRot(animMat_t *m, const rot_t *r) { RotToQuat(r, m->q); m->tw = 2.0f; }
+
+// a to b by w (quaternions, the short way)
+static void MixRot(const rot_t *a, const rot_t *b, float w, rot_t *o)
+{
+    animMat_t m;
+    float p[4], q[4], d = 0, l = 0;
+    int i;
+    RotToQuat(a, p);
+    RotToQuat(b, q);
+    for (i = 0; i < 4; i++) d += p[i] * q[i];
+    for (i = 0; i < 4; i++) { m.q[i] = p[i] * (1 - w) + (d < 0 ? -q[i] : q[i]) * w; l += m.q[i] * m.q[i]; }
+    if (l < 1e-6f) { *o = *b; return; }
+    m.tw = 2.0f / l;
+    QuatToRot(&m, o);
+}
+
+static void FingerRot(const float v[5], int thumb, int joint, rot_t *r)
+{
+    float a, s, z0[3], x[3], y[3];
+    int i;
+    if (joint) {   // a hinge
+        a = v[(thumb ? 2 : 1) + joint] * 0.01745329252f;
+        memset(r, 0, sizeof(*r));
+        r->c[0][0] = r->c[1][1] = cosf(a); r->c[0][1] = sinf(a); r->c[1][0] = -sinf(a); r->c[2][2] = 1;
+        return;
+    }
+    s = v[0] * 0.01745329252f;
+    a = v[1] * 0.01745329252f;
+    x[0] = cosf(a) * cosf(s); x[1] = cosf(a) * sinf(s); x[2] = sinf(a);
+    if (thumb) {
+        float ro = v[2] * 0.01745329252f, y0[3];
+        y0[0] = -sinf(s); y0[1] = cosf(s); y0[2] = 0;
+        Cross3(x, y0, z0);
+        for (i = 0; i < 3; i++) y[i] = cosf(ro) * y0[i] + sinf(ro) * z0[i];
+    } else {
+        y[0] = -sinf(a) * cosf(s); y[1] = -sinf(a) * sinf(s); y[2] = cosf(a);
+    }
+    memcpy(r->c[0], x, 12);
+    memcpy(r->c[1], y, 12);
+    Cross3(x, y, r->c[2]);
+}
+
+// The free hand's fingers: the index closes with the trigger, the three others with the grip, the thumb with the grip.
+// on = 0: back to the animation's.
+static void PoseFingers(animMat_t *mats, int on, float grip, float trigger, float dt)
+{
+    int f, k, i;
+    float a = 1.0f - expf(-dt / 0.045f);
+    if (on) {
+        for (f = 0; f < 5; f++) for (i = 0; i < 5; i++) {
+            float c = f == 0 ? trigger : grip, to = g_open.v[f][i] + c * (g_fist.v[f][i] - g_open.v[f][i]);
+            if (g_fingerW < 0.01f) g_fingerNow.v[f][i] = to;
+            else g_fingerNow.v[f][i] += a * (to - g_fingerNow.v[f][i]);
+        }
+    }
+    g_fingerW += a * ((on ? 1.0f : 0.0f) - g_fingerW);
+    if (g_fingerW < 0.01f) return;
+    for (f = 0; f < 5; f++) {
+        rot_t oldP, newP, oldR, newR, loc, want;
+        float oldPt[3], newPt[3], d[3], o[3], l[3];
+        int b = g_rig.finger[f][0];
+        if (b < 0) continue;
+        QuatToRot(&mats[g_rig.wrist[0]], &oldP);
+        newP = oldP;
+        memcpy(oldPt, mats[g_rig.wrist[0]].t, 12);
+        memcpy(newPt, oldPt, 12);
+        for (k = 0; k < 4 && (b = g_rig.finger[f][k]) >= 0; k++) {
+            // the bone in its parent's frame, as the animation has it
+            QuatToRot(&mats[b], &oldR);
+            for (i = 0; i < 3; i++) d[i] = mats[b].t[i] - oldPt[i];
+            for (i = 0; i < 3; i++) l[i] = Dot3(d, oldP.c[i]);
+            for (i = 0; i < 3; i++) { loc.c[i][0] = Dot3(oldR.c[i], oldP.c[0]); loc.c[i][1] = Dot3(oldR.c[i], oldP.c[1]); loc.c[i][2] = Dot3(oldR.c[i], oldP.c[2]); }
+            if (k < 3) {
+                FingerRot(g_fingerNow.v[f], f == 4, k, &want);
+                MixRot(&loc, &want, g_fingerW, &loc);
+            }
+            Mul(&newP, &loc, &newR);
+            Apply(&newP, l, o);
+            memcpy(oldPt, mats[b].t, 12);
+            oldP = oldR;
+            for (i = 0; i < 3; i++) newPt[i] += o[i];
+            newP = newR;
+            memcpy(mats[b].t, newPt, 12);
+            SetRot(&mats[b], &newR);
+        }
+    }
+}
+
 static float g_torsoYaw;   // world, degrees: follows the head slowly
 static int   g_torsoInit;
 static float g_lastPole[2][3];
+
+static int   g_support;     // the free hand held against the gun hand: 1 = drawn on the gun, -1 = too far from its place there
+
+// The free hand at its controller (model space): the wrist bone OffHand* behind the grip, and its rotation.
+static void FreeHand(const arms_in_t *in, const float org[3], const float ax[3][3], float cm, const rot_t *animHand, float T[3], rot_t *hr)
+{
+    float w[3];
+    rot_t ctrlOff, ctrlGun, turn;
+    int i;
+    for (i = 0; i < 3; i++)
+        w[i] = in->offPos[i] + (in->offAxis[0][i] * in->offHand[0] + in->offAxis[1][i] * in->offHand[1] + in->offAxis[2][i] * in->offHand[2]) * cm;
+    ToModel(w, org, ax, T);
+    for (i = 0; i < 3; i++) { DirToModel(in->offAxis[i], ax, ctrlOff.c[i]); DirToModel(in->gunAxis[i], ax, ctrlGun.c[i]); }
+    if (in->follow) {
+        // the same with every weapon: the fingers along the controller, the thumb's side up, the palm turned inwards. The
+        // left axis is worked out in the model's space: for a gun drawn mirrored (left hand) all of this is mirrored with it.
+        Cross3(ctrlOff.c[2], ctrlOff.c[0], ctrlOff.c[1]);
+        memcpy(hr->c[0], ctrlOff.c[0], 12);
+        memcpy(hr->c[1], ctrlOff.c[2], 12);
+        Cross3(hr->c[0], hr->c[1], hr->c[2]);
+        for (i = 0; i < 3; i++) RotateAroundAxis(hr, ctrlOff.c[i], in->freeAngles[i]);
+        return;
+    }
+    // the hand turned with the off controller as the animation holds it relative to the gun's: (ctrlOff * ctrlGun^T) * animHand
+    MulT(&ctrlOff, &ctrlGun, &turn);
+    Mul(&turn, animHand, hr);
+    // Correct the wrist orientation in the controller's local X (forward), Y (left), Z (up) frame.
+    // The hand's position and the controller used by gameplay are independent of this visual offset.
+    for (i = 0; i < 3; i++) RotateAroundAxis(hr, ctrlOff.c[i], in->offHandAngles[i]);
+}
+
+// [Debug] FakeHands: how the free hand sits on its controller and on the gun, in numbers.
+static void Probe(const arms_in_t *in, const rot_t *animHand, const rot_t *hand, const float H[3], const float animT[3], const float ax[3][3])
+{
+    float f[3], u[3], d[3];
+    int i;
+    DirToModel(in->offAxis[0], ax, f);
+    DirToModel(in->offAxis[2], ax, u);
+    for (i = 0; i < 3; i++) d[i] = H[i] - animT[i];
+    Log("fakehands: step %d, on the controller %.2f; fingers along it %.2f, thumb up %.2f; from the animation's hand %.1f units, turn match %.2f; fingers %.2f",
+        in->probe - 1, g_freeW, Dot3(hand->c[0], f), Dot3(hand->c[1], u), sqrtf(Dot3(d, d)),
+        (Dot3(hand->c[0], animHand->c[0]) + Dot3(hand->c[1], animHand->c[1]) + Dot3(hand->c[2], animHand->c[2])) / 3.0f, g_fingerW);
+}
 
 void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_in_t *in)
 {
@@ -359,34 +514,38 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
             for (i = 0; i < 3; i++) pole[i] += g_lastPole[s][i] * 0.6f;
             Norm3(pole);
             memcpy(g_lastPole[s], pole, sizeof(pole));
-            if (gunArm || in->twoHanded || !in->offValid) {
-                memcpy(H, mats[g_rig.wrist[s]].t, 12);   // the animation's hand (on the gun)
-            } else {
-                // the off hand at its controller: the wrist bone OffHand* behind the grip, turned as the animation holds it
-                // relative to the gun's controller
-                float w[3], fwd[3], lft[3], upc[3];
-                rot_t ctrlOff, ctrlGun, animHand;
-                for (i = 0; i < 3; i++)
-                    w[i] = in->offPos[i] + (in->offAxis[0][i] * in->offHand[0] + in->offAxis[1][i] * in->offHand[1] + in->offAxis[2][i] * in->offHand[2]) * cm;
-                ToModel(w, org, ax, H);
-                DirToModel(in->offAxis[0], ax, fwd); DirToModel(in->offAxis[1], ax, lft); DirToModel(in->offAxis[2], ax, upc);
-                for (i = 0; i < 3; i++) { ctrlOff.c[0][i] = fwd[i]; ctrlOff.c[1][i] = lft[i]; ctrlOff.c[2][i] = upc[i]; }
-                DirToModel(in->gunAxis[0], ax, fwd); DirToModel(in->gunAxis[1], ax, lft); DirToModel(in->gunAxis[2], ax, upc);
-                for (i = 0; i < 3; i++) { ctrlGun.c[0][i] = fwd[i]; ctrlGun.c[1][i] = lft[i]; ctrlGun.c[2][i] = upc[i]; }
+            memcpy(H, mats[g_rig.wrist[s]].t, 12);   // the animation's hand (on the gun)
+            if (!gunArm) {
+                int away = in->offValid && !in->twoHanded;
+                float T[3];
+                rot_t animHand, freeHand;
                 QuatToRot(&mats[g_rig.wrist[s]], &animHand);
-                {
-                    // the hand turned with the off controller as the animation holds it relative to the gun's:
-                    // (ctrlOff * ctrlGun^T) * animHand
-                    rot_t turn;
-                    MulT(&ctrlOff, &ctrlGun, &turn);
-                    Mul(&turn, &animHand, &hr);
-                    // Correct the wrist orientation in the controller's local X (forward), Y (left), Z (up) frame.
-                    // The hand's position and the controller used by gameplay are independent of this visual offset.
-                    for (i = 0; i < 3; i++) RotateAroundAxis(&hr, ctrlOff.c[i], in->offHandAngles[i]);
+                if (in->offValid) FreeHand(in, org, ax, cm, &animHand, T, &freeHand);
+                if (away && in->support) {
+                    // held against the gun hand (a pistol in both hands): on the gun if the animation's hand is near, else
+                    // (a rifle, its hand far down the barrel) it stays at its controller. Decided as the grip takes it.
+                    if (!g_support) {
+                        float d[3];
+                        for (i = 0; i < 3; i++) d[i] = T[i] - H[i];
+                        g_support = sqrtf(Dot3(d, d)) < 25.0f * cm ? 1 : -1;
+                    }
+                    if (g_support > 0) away = 0;
+                } else g_support = 0;
+                if (!in->follow || !in->offValid) g_freeW = (float)away;
+                else {
+                    // between the controller and the gun in a tenth of a second
+                    g_freeW += (1.0f - expf(-in->dt / 0.04f)) * ((float)away - g_freeW);
+                    if (fabsf(g_freeW - away) < 0.01f) g_freeW = (float)away;
                 }
-                hrp = &hr;
-            }
-            PoseArm(mats, s, S, H, hrp, pole, realArm);
+                if (g_freeW > 0) {
+                    for (i = 0; i < 3; i++) H[i] += (T[i] - H[i]) * g_freeW;
+                    MixRot(&animHand, &freeHand, g_freeW, &hr);
+                    hrp = &hr;
+                }
+                if (in->probe) Probe(in, &animHand, hrp ? hrp : &animHand, H, mats[g_rig.wrist[s]].t, ax);
+                PoseArm(mats, s, S, H, hrp, pole, realArm, in->follow);
+                PoseFingers(mats, in->follow && away, in->offGrip, in->offTrigger, in->dt);
+            } else PoseArm(mats, s, S, H, NULL, pole, realArm, in->follow);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         static int logged;
