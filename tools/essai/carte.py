@@ -31,6 +31,11 @@ back=wall[:4]; wall=wall[4:]   # l'interieur est bleu : on voit de loin que les 
 ORG=(X0-20,(Y0+Y1)//2,60)   # origine de la maison : c'est la que le jeu prend sa lumiere
 wood=[(X0-3,y,lo,X0+T,y+4,hi) for _,a,b,lo,hi in WINDOWS for y in (a-4,b)]+[(X0-4,a-4,lo-5,X0+T,b+4,lo) for _,a,b,lo,_ in WINDOWS]+[(X0-3,a-4,hi,X0+T,b+4,hi+5) for _,a,b,_,hi in WINDOWS]
 
+def add_brush(b,solid):
+    lump[BRUSHES]+=struct.pack('<HH',6,solid)
+    for ax in range(3):
+        for v in (b[ax],b[ax+3]): lump[SIDES]+=struct.pack('<fI',v,solid)
+
 def add_boxes(boxes,name):
     # la matiere dessinee est celle des surfaces de ce nom ; celle des chocs, un solide (contents & 1) du meme nom
     used={struct.unpack_from('<H',lump[SURFS],i)[0] for i in range(0,len(lump[SURFS]),16)}
@@ -39,9 +44,7 @@ def add_boxes(boxes,name):
     first=len(lump[VERTS])//68; start=len(lump[INDEX])//2; nv=0; idx=[]
     for b in boxes:
         b=[v-ORG[i%3] for i,v in enumerate(b)]
-        lump[BRUSHES]+=struct.pack('<HH',6,solid)
-        for ax in range(3):
-            for v in (b[ax],b[ax+3]): lump[SIDES]+=struct.pack('<fI',v,solid)
+        add_brush(b,solid)
         for ax in range(3):
             for s in (-1,1):
                 n=[0,0,0]; n[ax]=s
@@ -65,6 +68,12 @@ patches=struct.unpack_from('<II',lump[MODELS],len(lump[MODELS])-16)
 house=len(lump[MODELS])//48
 lump[MODELS]+=struct.pack('<6f6I',*(v-ORG[i%3] for i,v in enumerate((X0-4,Y0,Z0,X1,Y1,Z1))),s0,len(lump[SURFS])//16-s0,patches[0],0,b0,len(lump[BRUSHES])//4-b0)
 
+# ---- les grenades au choix : un declencheur "utiliser" chacune (la main dessus, puis serrer), le long du mur a gauche du joueur
+NADES=[(x,75.6+(x-1572)*0.2035+9,36) for x in range(1716,1547,-24)]
+b0=len(lump[BRUSHES])//4; add_brush([-5,-5,-7,5,5,7],next(i for i,m in enumerate(mats) if m[1][1]&1))
+grab=len(lump[MODELS])//48
+lump[MODELS]+=struct.pack('<6f6I',-5,-5,-7,5,5,7,0,0,patches[0],0,b0,1)
+
 lump[VIS]=bytearray()   # le solo refuse une carte compilee avec la visibilite
 ents=re.findall(r'\{.*?\}',lump[ENT].decode('latin1'),re.S)
 cls=lambda e:re.search(r'"classname"\s+"(.*?)"',e).group(1)
@@ -75,6 +84,8 @@ keep=[e for e in ents if cls(e) in ('worldspawn','misc_model') and not in_the_wa
 assert cls(keep[0])=='worldspawn'
 keep.append('{\n"classname" "info_player_start"\n"origin" "%d %d %d"\n"angles" "0 %d 0"\n}'%(*START,YAW))
 keep.append('{\n"classname" "script_brushmodel"\n"model" "*%d"\n"origin" "%d %d %d"\n}'%(house,*ORG))
+for i,p in enumerate(NADES):
+    keep.append('{\n"classname" "trigger_use"\n"targetname" "nade%d"\n"model" "*%d"\n"origin" "%.1f %.1f %.1f"\n}'%(i,grab,*p))
 lump[ENT]=bytearray(('\n'.join(keep)+'\n').encode('latin1')+b'\0')
 
 out=bytearray(src[:320])

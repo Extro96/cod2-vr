@@ -822,6 +822,11 @@ static int HandZone(int h)
     // line, was the lower back and took the frag grenade instead of the smoke)
     if (fabsf(up - ccfg.hipHeight) < 0.2f && fwd > -0.10f && fwd < 0.2f && reach < ccfg.waistReach && fabsf(left) > 0.12f && fabsf(left) < 0.5f)
         return left > 0 ? ZONE_WAIST_L : ZONE_WAIST_R;
+    // ... and well out to the side it is still the hip a little farther back (looking down at it turns the head, and these
+    // axes with it), when that hip holds something
+    if (fabsf(up - ccfg.hipHeight) < 0.2f && fwd > -0.20f && fwd <= -0.10f && reach < ccfg.waistReach && fabsf(left) > 0.18f &&
+        ccfg.zoneAct[(left > 0 ? ZONE_WAIST_L : ZONE_WAIST_R) - 1] != ZA_NONE)
+        return left > 0 ? ZONE_WAIST_L : ZONE_WAIST_R;
     if (fabsf(up - ccfg.lowerBackHeight) < 0.32f && fabsf(left) < 0.4f && fwd < -0.03f && fwd > -0.7f && reach < ccfg.waistReach + 0.1f)
         return ZONE_BACK;
     if (fabsf(up - ccfg.hipHeight) < 0.2f && fwd > 0.1f && fwd < 0.5f && reach < ccfg.waistReach && fabsf(left) < 0.12f)
@@ -883,6 +888,8 @@ static int UpdateZone(int h)
     // something made to be used at the hand (a weapon on a table) comes first, as the CoD 1 mod's armed mode: GripUse
     if (g_in.handValid[h] && VR_UsableNear(g_in.hand[h].pos)) return 0;
     g_zoneGrip[h] = act;
+    Log("holster: the %s hand's grip at zone %d, %s; from the head %.2f %.2f %.2f", h ? "right" : "left", zone, g_zoneActNames[act],
+        g_in.hand[h].pos[0] - g_head->pos[0], g_in.hand[h].pos[1] - g_head->pos[1], g_in.hand[h].pos[2] - g_head->pos[2]);
     if (act == ZA_GRENADE || act == ZA_SMOKE) { g_throwState = 0; g_pinIn = ccfg.pinPull && Controls_ThrowByHand(); }
     if (act == ZA_PRIMARY) Cbuf("weaponslot primary\n");
     else if (act == ZA_PRIMARYB) Cbuf("weaponslot primaryb\n");
@@ -1094,7 +1101,28 @@ static void FakeInput(vr_input_t *in, int dom)
     if (g_fakeIn > 0.2f) { in->grip[off] = st[n].grip; in->trigger[off] = st[n].trigger; }
 }
 
-// FakeHands=2: grenades taken at the lower back and thrown, one every FAKE_THROW seconds; 3: only the first case, quicker
+// FakeHands=4: both hands held out in front, their grips closed in turn (vr_nade pick in vrtest.gsc).
+static void FakeGrips(vr_input_t *in, int dom)
+{
+    static double start;
+    float t;
+    int h, i, n;
+    if (!start) start = Seconds();
+    t = (float)(Seconds() - start);
+    n = (int)(t / 0.7f);
+    t -= n * 0.7f;
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    for (h = 0; h < 2; h++) {
+        for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
+        in->hand[h].pos[0] = 0.45f; in->hand[h].pos[1] = h ? -0.12f : 0.12f; in->hand[h].pos[2] = -0.30f;
+        in->grip[h] = (n & 1) == (h == dom) && t > 0.35f ? 1.0f : 0.0f;
+    }
+    g_fakeStep = n / 2;
+    g_fakeIn = (n & 1) && t > 0.35f ? FAKE_SECS : 0;
+}
+
+// FakeHands=2: grenades taken at the lower back and thrown, one every FAKE_THROW seconds; 3: only the first case, quicker; 5: the same, from the lower back and the hip in turn
 // (every kind of grenade: vr_nade in vrtest.gsc).
 #define FAKE_THROW 8.0f
 static float FakeGlide(float t, float from, float to) { t = (t - from) / (to - from); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
@@ -1110,11 +1138,11 @@ static void FakeThrows(vr_input_t *in, int dom)
     static const float swing = 0.2f;
     static double start;
     const int cases = sizeof(c) / sizeof(c[0]);
-    int i, n, h, o;
+    int i, n, h, o, hip;
     float t, hs, os, u, k, back[3], front[3], up[3], dir[3];
     if (!start) start = Seconds();
     t = (float)(Seconds() - start);
-    if (g_fakeHands == 3) { n = (int)(t / 5.7f); t -= n * 5.7f - 1.0f; }
+    if (g_fakeHands == 3 || g_fakeHands == 5) { n = (int)(t / 5.7f); t -= n * 5.7f - 1.0f; }
     else { n = (int)(t / FAKE_THROW); t -= n * FAKE_THROW; }
     memset(in, 0, sizeof(*in));
     in->active = in->handValid[0] = in->handValid[1] = 1;
@@ -1123,12 +1151,14 @@ static void FakeThrows(vr_input_t *in, int dom)
     i = t < 3.0f ? -1 : t < 3.9f ? 0 : t < 4.5f ? 1 : t < 5.5f ? 2 : 3;
     g_fakeStep = i < 0 ? -1 : n * 4 + i;
     g_fakeIn = (i == 0 && t > 3.2f) || (i == 1 && t > 4.2f) || (i == 2 && t > 5.2f) || (i == 3 && t > 5.8f) ? FAKE_SECS : 0;
-    n = g_fakeHands == 3 ? 0 : n % cases;
+    hip = g_fakeHands == 5 && (n & 1);
+    n = g_fakeHands == 3 || g_fakeHands == 5 ? 0 : n % cases;
     h = c[n].gunHand ? dom : 1 - dom;
     o = 1 - h;
     hs = h ? -1.0f : 1.0f; os = -hs;   // left is +y
     in->hand[o].pos[0] = 0.40f; in->hand[o].pos[1] = 0.12f * os; in->hand[o].pos[2] = -0.15f;
     back[0] = -0.25f; back[1] = 0.08f * hs; back[2] = -0.70f;
+    if (hip) { back[0] = -0.15f; back[1] = 0.22f * hs; }
     front[0] = 0.40f; front[1] = 0.12f * os + 0.10f * hs; front[2] = -0.15f;
     up[0] = -0.05f; up[1] = 0.25f * hs; up[2] = 0.10f;
     // to the back, before the chest, and (the pin pulled) up behind the head
@@ -1164,7 +1194,8 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     int dom = ccfg.rightHanded ? 1 : 0, off = 1 - dom, ms, zd, zo;
     int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0, pin;
 
-    if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
+    if (g_fakeHands == 4) FakeGrips(&g_in, dom);
+    else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
     g_moveF = g_moveR = 0;

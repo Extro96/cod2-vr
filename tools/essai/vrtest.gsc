@@ -50,13 +50,12 @@ main()
 		yaw = level.yaw + 30 + 300.0 * i / (level.weapons.size - 1);
 		thread rack(level.weapons[i], along(center, yaw, 105) + (0, 0, 34), yaw);
 	}
-	// the grenades in the gap of the ring, on both sides of the way to the targets: explosive ones on the left, smoke on the right
+	// the grenades along the wall on the left, away from the weapons: the explosive ones, then the smoke ones
 	for (i = 0; i < 4; i++)
 	{
-		show_nade(level.frags[i], along(center, level.yaw + 5 + 4 * i, 90) + (0, 0, 32));
-		show_nade(level.smokes[i], along(center, level.yaw - 5 - 4 * i, 90) + (0, 0, 32));
+		thread nade_place(level.frags, i, getent("nade" + i, "targetname"));
+		thread nade_place(level.smokes, i, getent("nade" + (i + 4), "targetname"));
 	}
-	thread nade_choice();
 	thread ammo();
 	thread grenade_range(center);
 	if (getcvar("vr_nade") == "all") thread nade_tour(0);
@@ -96,47 +95,18 @@ carry(kinds, n)
 	else level.smoke = kinds[n].name;
 }
 
-show_nade(n, origin)
+// One place on the wall: a hand's grip at it (or the use button, pointing at it) and it is carried instead of the other one
+// of its class. A trigger_use of the map (carte.py): the game itself does not let grenades be exchanged as weapons are.
+nade_place(kinds, n, trig)
 {
-	n.ent = prop(n.model, origin, level.yaw + 90);
-}
-
-// The use button, looking at one of them: it is carried instead of the other one of its class (the game itself does not
-// let a grenade be exchanged as a weapon is).
-nade_choice()
-{
+	prop(kinds[n].model, trig.origin, 0);
 	while (1)
 	{
-		if (level.player useButtonPressed())
-		{
-			aim = anglesToForward(level.player getPlayerAngles());
-			eye = level.player.origin + (0, 0, 60);
-			best = 0.985;	// 10 degrees
-			kinds = undefined;
-			which = 0;
-			for (i = 0; i < 8; i++)
-			{
-				list = level.frags;
-				if (i > 3) list = level.smokes;
-				to = list[i % 4].ent.origin - eye;
-				dot = vectorDot(aim, vectorNormalize(to));
-				if (dot > best && distance(to, (0, 0, 0)) < 110)
-				{
-					best = dot;
-					kinds = list;
-					which = i % 4;
-				}
-			}
-			if (isdefined(kinds))
-			{
-				carry(kinds, which);
-				println("vrtest: " + kinds[which].name + " taken");
-				iprintlnbold(kinds[which].text);
-			}
-			while (level.player useButtonPressed())
-				wait 0.05;
-		}
-		wait 0.05;
+		trig waittill("trigger");
+		carry(kinds, n);
+		println("vrtest: " + kinds[n].name + " taken");
+		iprintlnbold(kinds[n].text);
+		wait 0.5;
 	}
 }
 
@@ -153,17 +123,15 @@ nade_tour(first)
 	}
 }
 
-// vr_nade pick (with the use key pressed): each place of the grenades in turn.
+// vr_nade pick (with FakeHands=4): each place of the grenades in turn.
 nade_pick()
 {
-	center = level.player.origin;
 	wait 1;
 	for (i = 0; i < 8; i++)
 	{
-		yaw = level.yaw + 5 + 4 * i;
-		if (i > 3) yaw = level.yaw - 5 - 4 * (i - 4);
+		at = getent("nade" + i, "targetname").origin;
 		println("vrtest: at the grenade " + i);
-		look(along(center, yaw, 40), yaw, 29);
+		look(ground(at + (0, 20, 0)) + (0, 0, 1), 270, 0);
 		wait 1.6;
 	}
 }
