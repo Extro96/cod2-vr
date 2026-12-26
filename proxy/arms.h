@@ -2,6 +2,8 @@
 #pragma once
 #include "cod2_vr.h"
 
+enum { PIN_IN, PIN_PULLED, PIN_GONE };
+
 typedef struct {
     float eye[3];           // the player's eyes (world)
     float headFwd[3];       // where the head looks (world)
@@ -16,6 +18,9 @@ typedef struct {
     float armLength;        // the player's arm, metres, shoulder to wrist
     float offHand[3];       // cm: the wrist bone from the off controller (forward, left, up)
     int   support;          // it is held against the gun hand, grip closed (a pistol in both hands)
+    int   grenade;          // the view weapon is a grenade: its hand goes to gunPos / gunAxis (that hand's controller), the grenade with it
+    float gunPos[3];
+    int   pin;              // PIN_*: the grenade's pin
     int   follow;           // [Hands] OffHandFollow: the free hand turns with its controller, its fingers with grip and trigger
     float freeAngles[3];    // ... degrees around its controller's forward, left and up axes
     float offGrip, offTrigger;   // 0 .. 1

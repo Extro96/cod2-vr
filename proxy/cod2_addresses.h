@@ -100,6 +100,15 @@
 // (DObjCalcSkel writes 2 / sum of squares at +0x1c, 0x472d32; ConvertQuatToMat 0x420270 gives the convention), in the
 // entity's frame (0x423430: world = origin + x axis0 + y axis1 + z axis2). Script strings: [0x8aed00] + id * 8 + 4.
 #define ADDR_weaponInfo            0x00f48d80
+// The offhand's events in the cgame (0x4bac04): 0xa5, its pin (0x4b8ae0: eax = weapon, ecx = entityState, number at +8:
+// plays weaponInfo's pullbackSound, +0xdc), called at 0x4bb155; 0xa6, thrown (0x4b8b10, the same arguments), at 0x4bb168.
+// CG_PlayEntitySoundAlias 0x4a34a0: eax = the sound, ebx = the entity's number.
+#define ADDR_CG_OffhandPin         0x004b8ae0
+#define ADDR_CG_OffhandPin_call    0x004bb155
+#define ADDR_CG_OffhandThrow       0x004b8b10
+#define ADDR_CG_OffhandThrow_call  0x004bb168
+#define ADDR_CG_PlayEntitySound    0x004a34a0
+#define WEAPONINFO_OFS_pullbackSound 0xdc
 #define WEAPONINFO_SIZE            0x1b8
 #define DOBJ_OFS_skel              0x04
 #define DOBJ_OFS_numModels         0x18

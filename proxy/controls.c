@@ -120,7 +120,7 @@ void Controls_LoadConfig(int (*getInt)(const char *, const char *, int), float (
     }
     ccfg.throwByHand = getInt("Grenade", "ThrowByHand", 1);
     ccfg.pinPull = getInt("Grenade", "PinPull", 1);
-    ccfg.pinReach = getFloat("Grenade", "PinReach", 0.16f);
+    ccfg.pinReach = getFloat("Grenade", "PinReach", 0.18f);
     ccfg.hapHolsters = getFloat("Controllers", "HapticsHolsters", getFloat("Controllers", "Haptics", 0.6f));
     ccfg.objGesture = getInt("HUD", "ObjectivesGesture", 1);
     ccfg.aimSmoothing = getFloat("Controllers", "AimSmoothing", 0.0f);
@@ -717,6 +717,9 @@ static double Seconds(void)
 
 void Controls_SetThrowHook(int ok) { g_throwHook = ok; }
 int  Controls_ThrowByHand(void) { return ccfg.throwByHand && g_throwHook; }
+static int g_pinPulled;
+int  Controls_PinInHand(void) { return g_grenadeHand >= 0 && !g_pinIn && g_pinHand >= 0; }
+int  Controls_PinPulled(void) { int p = g_pinPulled; g_pinPulled = 0; return p; }
 int  Controls_PinIn(void) { return g_grenadeHand >= 0 && g_pinIn; }
 
 // The hand's velocity as it throws: the fingers open a little after the arm is at its fastest, often when it already
@@ -757,7 +760,7 @@ static int HoldsGrenade(int h) { return h >= 0 && (g_zoneGrip[h] == ZA_GRENADE |
 // with it, -1 = none.
 static int UpdatePin(void)
 {
-    static int closedWas[2];
+    static int closedWas[2], inReach;
     int h = g_grenadeHand, k, holding = HoldsGrenade(h);
     for (k = 0; k < 2; k++) {
         float lim = closedWas[k] ? 0.35f : 0.65f;
@@ -766,6 +769,7 @@ static int UpdatePin(void)
         if (g_pinHand == k && !closed) { g_pinHand = -1; g_pinHeld = 0; }
         if (press && holding && g_pinIn && k != h && g_in.handValid[0] && g_in.handValid[1]) {
             float apart = HandsApart(&g_in.hand[0], &g_in.hand[1]);
+            Log("grenade: the %s hand closed %.0f cm from it%s", k ? "right" : "left", apart * 100, apart < ccfg.pinReach ? ", on the pin" : "");
             if (apart < ccfg.pinReach) {
                 g_pinHand = k;
                 g_pinHeld = 1;
@@ -775,8 +779,16 @@ static int UpdatePin(void)
         }
     }
     if (!holding) g_pinHeld = 0;
+    // near enough to take the pin: a light tick
+    if (!holding || !g_pinIn || !g_in.handValid[0] || !g_in.handValid[1]) inReach = 0;
+    else {
+        float apart = HandsApart(&g_in.hand[0], &g_in.hand[1]);
+        if (!inReach && apart < ccfg.pinReach) { inReach = 1; XR_Haptic(1 - h, 0.25f, 20); }
+        else if (inReach && apart > ccfg.pinReach + 0.03f) inReach = 0;
+    }
     if (g_pinHeld && g_in.handValid[0] && g_in.handValid[1] && HandsApart(&g_in.hand[0], &g_in.hand[1]) > g_pinFrom + PIN_PULL) {
         g_pinHeld = g_pinIn = 0;
+        g_pinPulled = 1;
         XR_Haptic(g_pinHand, 0.9f, 50);
         XR_Haptic(h, 0.6f, 40);
         Log("grenade: pin pulled by the %s hand", g_pinHand ? "right" : "left");
@@ -1090,8 +1102,8 @@ static void FakeThrows(vr_input_t *in, int dom)
     // the arm's speed (m/s) and climb (degrees); the pin is pulled; seconds the hand opens after its fastest moment (it
     // comes down then); the gun hand throws
     static const struct { float speed, climb; int pin; float late; int gunHand; } c[] = {
-        { 0, 0, 1, 2.1f, 0 },   // held longer than its fuse
         { 6, 40, 1, 0, 0 }, { 6, 40, 0, 0, 0 }, { 6, 40, 1, 0.05f, 0 }, { 3, 40, 1, 0, 1 },
+        { 0, 0, 1, 2.1f, 0 },   // held longer than its fuse
     };
     static const float swing = 0.2f;
     static double start;
@@ -1123,6 +1135,11 @@ static void FakeThrows(vr_input_t *in, int dom)
         float rest = i == 0 ? 0.35f : i == 1 ? 0.25f * hs : -0.30f, p = rest + (back[i] - rest) * u;
         p += (front[i] - p) * k;
         in->hand[h].pos[i] = p + (up[i] - p) * FakeGlide(t, 4.6f, 5.2f);
+    }
+    {   // the arm back: the hand tilted up, then level again as it throws
+        float p = 1.05f * (FakeGlide(t, 4.6f, 5.2f) - FakeGlide(t, 5.5f, 5.7f));
+        in->hand[h].axis[0][0] = in->hand[h].axis[2][2] = cosf(p);
+        in->hand[h].axis[0][2] = sinf(p); in->hand[h].axis[2][0] = -sinf(p);
     }
     in->grip[h] = t > 1.5f && t < 5.5f + swing + c[n].late ? 1.0f : 0.0f;
     if (c[n].pin) {

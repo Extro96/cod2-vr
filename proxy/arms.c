@@ -35,7 +35,7 @@
 typedef struct { float q[4], t[3], tw; } animMat_t;
 typedef struct { float c[3][3]; } rot_t;   // c[j] = the rotation of axis j (column j)
 
-enum { G_NONE, G_UPPER, G_FORE, G_HAND };
+enum { G_NONE, G_UPPER, G_FORE, G_HAND, G_GUN };   // G_GUN: the weapon's own models (in the ri side's groups)
 static struct {
     BYTE *dobj;
     void *models[4];
@@ -43,6 +43,8 @@ static struct {
     signed char group[2][MAX_BONES];  // per side (0 = le, 1 = ri): the group of each bone
     int   shoulder[2], elbow[2], wrist[2];
     int   finger[5][4];               // the free hand's (le): index, mid, ring, pinky, thumb; -1 = none
+    int   knuckle[3];                 // the gun hand's (ri): the first joint of its index, middle and little finger
+    int   body, pin[2];               // a grenade's: j_gun, and its pin's (j_clip, j_clip_pin); -1 = none
     int   ok;
 } g_rig;
 
@@ -71,6 +73,8 @@ static int FindRig(BYTE *dobj)
     memcpy(g_rig.models, models, nModels * sizeof(void *));
     for (s = 0; s < 2; s++) g_rig.shoulder[s] = g_rig.elbow[s] = g_rig.wrist[s] = -1;
     for (b = 0; b < 20; b++) g_rig.finger[b / 4][b % 4] = -1;
+    for (b = 0; b < 3; b++) g_rig.knuckle[b] = -1;
+    g_rig.body = g_rig.pin[0] = g_rig.pin[1] = -1;
     for (m = 0; m < nModels; m++) {
         BYTE *parts = models[m] ? MEM(BYTE *, models[m]) : NULL;
         WORD *names;
@@ -82,7 +86,11 @@ static int FindRig(BYTE *dobj)
         for (b = 0; b < n; b++) {
             const char *nm = BoneName(names[b]);
             int i = base + b, side, grp = G_NONE;
+            if (m > 0) g_rig.group[1][i] = G_GUN;
             if (!nm) continue;
+            if (m > 0 && !strcmp(nm, "j_gun")) g_rig.body = i;
+            if (m > 0 && !strcmp(nm, "j_clip")) g_rig.pin[0] = i;
+            if (m > 0 && !strcmp(nm, "j_clip_pin")) g_rig.pin[1] = i;
             side = Side(nm);
             if (side < 0) continue;
             if (!strncmp(nm, "j_shoulder", 10)) { grp = G_UPPER; g_rig.shoulder[side] = i; }
@@ -92,7 +100,10 @@ static int FindRig(BYTE *dobj)
             else if (!strncmp(nm, "j_wrist", 7)) { grp = G_HAND; g_rig.wrist[side] = i; }
             else if (!strncmp(nm, "j_flesh", 7) || !strncmp(nm, "j_index", 7) || !strncmp(nm, "j_mid", 5) || !strncmp(nm, "j_ring", 6) ||
                      !strncmp(nm, "j_pinky", 7) || !strncmp(nm, "j_thumb", 7)) grp = G_HAND;
-            g_rig.group[side][i] = (signed char)grp;
+            if (grp != G_NONE) g_rig.group[side][i] = (signed char)grp;
+            if (side == 1 && !strcmp(nm, "j_index_ri_0")) g_rig.knuckle[0] = i;
+            if (side == 1 && !strcmp(nm, "j_mid_ri_0")) g_rig.knuckle[1] = i;
+            if (side == 1 && !strcmp(nm, "j_pinky_ri_0")) g_rig.knuckle[2] = i;
             if (side == 0 && grp == G_HAND) {
                 static const char *fn[5] = { "j_index_le_", "j_mid_le_", "j_ring_le_", "j_pinky_le_", "j_thumb_le_" };
                 int f;
@@ -321,6 +332,7 @@ static void PoseArm(animMat_t *mats, int side, const float S[3], const float H[3
             g3.c[0][0] = g3.c[1][1] = g3.c[2][2] = 1;
         }
         MoveGroup(mats, side, G_HAND, &g3, Aw, Hn);
+        if (side == 1 && handRot) MoveGroup(mats, side, G_GUN, &g3, Aw, Hn);   // what it holds goes with it
         MoveGroup(mats, side, G_FORE, &g2, Ae, E);
         MoveGroup(mats, side, G_UPPER, &g1, As, Se);
     }
@@ -483,6 +495,88 @@ static void FreeHand(const arms_in_t *in, const float org[3], const float ax[3][
     for (i = 0; i < 3; i++) RotateAroundAxis(hr, ctrlOff.c[i], in->offHandAngles[i]);
 }
 
+// A frame with x along x, y the side given made perpendicular to it.
+static void FrameXY(const float xIn[3], const float yIn[3], rot_t *f)
+{
+    float d;
+    int i;
+    memcpy(f->c[0], xIn, 12);
+    Norm3(f->c[0]);
+    d = Dot3(yIn, f->c[0]);
+    for (i = 0; i < 3; i++) f->c[1][i] = yIn[i] - f->c[0][i] * d;
+    Norm3(f->c[1]);
+    Cross3(f->c[0], f->c[1], f->c[2]);
+}
+
+// The hand that holds a grenade, at its controller as the free hand is (model space): the game's animations of it (the pin
+// pulled, the throw) would carry it about. The palm is told from its knuckles, which do not move in it. 0 = not known.
+static int GrenadeHand(const animMat_t *mats, const arms_in_t *in, const float org[3], const float ax[3][3], float cm, float T[3], rot_t *hr)
+{
+    const float *wr = mats[g_rig.wrist[1]].t;
+    float w[3], f[3], u[3], fa[3], ua[3];
+    rot_t want, have, turn, now;
+    int i;
+    if (g_rig.knuckle[0] < 0 || g_rig.knuckle[1] < 0 || g_rig.knuckle[2] < 0) return 0;
+    for (i = 0; i < 3; i++) {
+        w[i] = in->gunPos[i] + (in->gunAxis[0][i] * in->offHand[0] - in->gunAxis[1][i] * in->offHand[1] + in->gunAxis[2][i] * in->offHand[2]) * cm;
+        fa[i] = mats[g_rig.knuckle[1]].t[i] - wr[i];
+        ua[i] = mats[g_rig.knuckle[0]].t[i] - mats[g_rig.knuckle[2]].t[i];
+    }
+    if (Dot3(fa, fa) < 0.01f || Dot3(ua, ua) < 0.01f) return 0;
+    ToModel(w, org, ax, T);
+    DirToModel(in->gunAxis[0], ax, f);
+    DirToModel(in->gunAxis[2], ax, u);
+    FrameXY(f, u, &want);
+    FrameXY(fa, ua, &have);
+    MulT(&want, &have, &turn);
+    QuatToRot(&mats[g_rig.wrist[1]], &now);
+    Mul(&turn, &now, hr);
+    if (in->probe) {
+        float d[3];
+        for (i = 0; i < 3; i++) d[i] = T[i] - wr[i];
+        Log("fakehands: step %d, the grenade's hand: the animation had it %.1f units from its controller, turn match %.2f", in->probe - 1,
+            sqrtf(Dot3(d, d)), (turn.c[0][0] + turn.c[1][1] + turn.c[2][2]) / 3.0f);
+    }
+    return 1;
+}
+
+// A grenade's pin (the skeleton as the arms have left it). The game's animation pulls it as the grenade is taken, and
+// carries it off to where its own other hand would be. In: on the grenade, where it is in the animation's first moment;
+// pulled: at the index of the hand that pulled it, until that opens; then out of sight.
+static void PosePin(animMat_t *mats, const arms_in_t *in, BYTE *dobj)
+{
+    static struct { BYTE *dobj; rot_t r[2]; float t[2][3]; } rest;
+    static DWORD last;
+    const float *at = NULL;
+    rot_t body, r;
+    DWORD now = GetTickCount();
+    int k, i, j, fresh = now - last > 300 || rest.dobj != dobj;
+    last = now;
+    if (g_rig.body < 0 || g_rig.pin[0] < 0) return;
+    QuatToRot(&mats[g_rig.body], &body);
+    if (fresh) rest.dobj = dobj;
+    for (k = 0; k < 2; k++) {
+        animMat_t *m = &mats[g_rig.pin[k]];
+        float d[3];
+        if (g_rig.pin[k] < 0) continue;
+        if (fresh) {
+            QuatToRot(m, &r);
+            for (i = 0; i < 3; i++) d[i] = m->t[i] - mats[g_rig.body].t[i];
+            for (i = 0; i < 3; i++) {
+                rest.t[k][i] = Dot3(d, body.c[i]);
+                for (j = 0; j < 3; j++) rest.r[k].c[i][j] = Dot3(r.c[i], body.c[j]);
+            }
+        }
+        if (in->pin == PIN_GONE) { m->t[2] -= 20000.0f; continue; }
+        if (in->pin == PIN_PULLED && g_rig.finger[0][2] >= 0) at = mats[g_rig.finger[0][2]].t;
+        for (i = 0; i < 3; i++) d[i] = rest.t[k][i] - (at ? rest.t[0][i] : 0);
+        Apply(&body, d, m->t);
+        for (i = 0; i < 3; i++) m->t[i] += at ? at[i] : mats[g_rig.body].t[i];
+        Mul(&body, &rest.r[k], &r);
+        SetRot(m, &r);
+    }
+}
+
 // [Debug] FakeHands: how the free hand sits on its controller and on the gun, in numbers.
 static void Probe(const arms_in_t *in, const rot_t *animHand, const rot_t *hand, const float H[3], const float animT[3], const float ax[3][3])
 {
@@ -569,8 +663,10 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
                 if (in->probe) Probe(in, &animHand, hrp ? hrp : &animHand, H, mats[g_rig.wrist[s]].t, ax);
                 PoseArm(mats, s, S, H, hrp, pole, realArm, in->follow);
                 PoseFingers(mats, in->follow && away, in->offGrip, in->offTrigger, in->offFingers, in->dt);
-            } else PoseArm(mats, s, S, H, NULL, pole, realArm, in->follow);
+            } else if (in->grenade && GrenadeHand(mats, in, org, ax, cm, H, &hr)) PoseArm(mats, s, S, H, &hr, pole, realArm, 1);
+            else PoseArm(mats, s, S, H, NULL, pole, realArm, in->follow);
         }
+        if (in->grenade) PosePin(mats, in, dobj);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         static int logged;
         if (!logged) { logged = 1; Log("arms: fault on the view weapon's skeleton, arms left as the animation has them"); }

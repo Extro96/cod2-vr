@@ -1216,6 +1216,12 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, a.offAxis[k]);
         }
         a.twoHanded = Controls_TwoHanded();
+        memcpy(a.gunPos, hand, sizeof(a.gunPos));
+        if (w > 0 && w <= MEM(int, ADDR_bg_numWeapons)) {
+            const BYTE *def = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4);
+            a.grenade = def && MEM(int, def + WEAPDEF_OFS_weaponType) == WEAPTYPE_GRENADE;
+            a.pin = Controls_PinIn() ? PIN_IN : Controls_PinInHand() ? PIN_PULLED : PIN_GONE;
+        }
         a.rightHanded = gunHand;
         a.follow = cfg.offFollow;
         a.support = a.follow && Controls_Support();
@@ -1453,6 +1459,8 @@ static void __cdecl VR_BulletFromGun(BYTE *wp, BYTE *attacker)
     }
 }
 
+static DWORD g_keptAt;   // a grenade was let go with its pin in
+
 // A grenade leaves the hand that throws it, at the hand's velocity ([Grenade] ThrowByHand): the game's own sum is given
 // the forward that makes it so. Returns 1 when it is not to be thrown (its pin is still in: it goes back to the others).
 static int __cdecl VR_GrenadeThrow(BYTE *wp, BYTE *thrower)
@@ -1470,6 +1478,7 @@ static int __cdecl VR_GrenadeThrow(BYTE *wp, BYTE *thrower)
     if (what == 2) {
         int *clip = (int *)(ps + PS_OFS_ammoclip) + MEM(int, d + WEAPDEF_OFS_clipIndex);
         (*clip)++;
+        g_keptAt = GetTickCount();
         MEM(int, ps + PS_OFS_grenadeTimeLeft) = 0;
         Log("grenade: let go with its pin in, kept (%d now)", *clip);
         return 1;
@@ -1511,6 +1520,66 @@ static __declspec(naked) void hk_GrenadeThrow(void)
         ret
     keep:
         ret
+    }
+}
+
+// The pin's sound comes as the other hand pulls it, not as the grenade is taken; a grenade that is kept makes no throw's.
+static int __cdecl QuietOffhand(const BYTE *es, int thrown)
+{
+    if (g_mode != MODE_VR || MEM(WORD, es + 8) != 0) return 0;
+    if (!(thrown ? g_keptAt && GetTickCount() - g_keptAt < 500 : Controls_PinIn())) return 0;
+    Log("grenade: the game's %s sound left out", thrown ? "throw" : "pin");
+    return 1;
+}
+
+static __declspec(naked) void hk_OffhandPin(void)
+{
+    __asm {
+        pushad
+        push 0
+        push ecx
+        call QuietOffhand
+        add esp, 8
+        test eax, eax
+        popad
+        jnz quiet
+        push ADDR_CG_OffhandPin
+    quiet:
+        ret
+    }
+}
+
+static __declspec(naked) void hk_OffhandThrow(void)
+{
+    __asm {
+        pushad
+        push 1
+        push ecx
+        call QuietOffhand
+        add esp, 8
+        test eax, eax
+        popad
+        jnz quiet
+        push ADDR_CG_OffhandThrow
+    quiet:
+        ret
+    }
+}
+
+static void PinSound(void)
+{
+    int w = ViewWeaponIndex(), snd;
+    if (!Controls_PinPulled() || !InLevel() || w <= 0 || w > MEM(int, ADDR_bg_numWeapons)) return;
+    snd = MEM(int, ADDR_weaponInfo + w * WEAPONINFO_SIZE + WEAPONINFO_OFS_pullbackSound);
+    Log("grenade: pin sound %s", snd ? "played" : "missing");
+    if (!snd) return;
+    __asm {
+        pushad
+        mov eax, snd
+        xor ebx, ebx            // the player's entity
+        mov ecx, ADDR_CG_PlayEntitySound
+        call ecx
+        popad
     }
 }
 
@@ -3201,6 +3270,7 @@ static void ControllersFrame(void)
     UpdateLadder();
     UpdateTeleport(dt);
     UpdateHudMode();
+    PinSound();
     HoldFuse();
     UpdateGrenadeArc();
     UpdateDamageHaptics();
@@ -3579,6 +3649,11 @@ static int InstallHooks(void)
     // the player's shots from the gun (checked; once per process)
     if (MEM(BYTE, ADDR_Bullet_Fire_call) == 0xE8 && ADDR_Bullet_Fire_call + 5 + MEM(DWORD, ADDR_Bullet_Fire_call + 1) != (DWORD)hk_BulletFire)
         PatchCall(ADDR_Bullet_Fire_call, ADDR_Bullet_Fire, hk_BulletFire);
+    // the sounds of a grenade's pin and throw (the same)
+    if (MEM(BYTE, ADDR_CG_OffhandPin_call) == 0xE8 && ADDR_CG_OffhandPin_call + 5 + MEM(DWORD, ADDR_CG_OffhandPin_call + 1) != (DWORD)hk_OffhandPin)
+        PatchCall(ADDR_CG_OffhandPin_call, ADDR_CG_OffhandPin, hk_OffhandPin);
+    if (MEM(BYTE, ADDR_CG_OffhandThrow_call) == 0xE8 && ADDR_CG_OffhandThrow_call + 5 + MEM(DWORD, ADDR_CG_OffhandThrow_call + 1) != (DWORD)hk_OffhandThrow)
+        PatchCall(ADDR_CG_OffhandThrow_call, ADDR_CG_OffhandThrow, hk_OffhandThrow);
     // the player's grenades from the hand (the same)
     Controls_SetThrowHook(ADDR_GrenadeThrow_call + 5 + MEM(DWORD, ADDR_GrenadeThrow_call + 1) == (DWORD)hk_GrenadeThrow ||
                           PatchCall(ADDR_GrenadeThrow_call, ADDR_GrenadeThrow, hk_GrenadeThrow));
