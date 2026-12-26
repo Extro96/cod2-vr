@@ -112,6 +112,7 @@ static struct {
     int   keepLook;      // [Comfort] KeepLook: a scripted scene taking the view does not turn the picture away
     float shakeKeep;     // [Comfort] ShakeKeep: share of the camera shake (earthquakes, explosions) kept, 1 = all
     int   headCollision; // [VR] HeadCollision: the camera stops a little before walls the head leans or walks into
+    int   pinOnTop;      // [Grenade] PinOnTop: the made pins seen through the hands
     float throwGain;     // [Grenade] ThrowStrength: the grenade's speed for the hand's
     int   grenadeArc;    // [Grenade] Trajectory: 0 off, 1 / 2 the line while a grenade is in the hand
     float gravity;       // ... the game's gravity, units per second squared
@@ -223,6 +224,7 @@ static void ReloadWeaponTuning(void)
             memcpy(cfg.offHandAngles, angles, sizeof(angles));
         }
     }
+    cfg.pinOnTop = GetFloat("Grenade", "PinOnTop", 0) != 0;
     cfg.throwGain = GetFloat("Grenade", "ThrowStrength", 3.0f);
     if (cfg.throwGain < 0.2f) cfg.throwGain = 0.2f;
     if (cfg.throwGain > 5.0f) cfg.throwGain = 5.0f;
@@ -824,6 +826,80 @@ static void SetEyeView(int eye)
     memcpy(globals + 3, g_eyeRef[eye].viewaxis[0], 3 * sizeof(float));
 }
 
+// A grenade's pin made by the mod (PinCue): triangles in the world, drawn at the end of each eye's view against the depth
+// of the view weapon (the renderer gives it 0 .. 0.2 of the range), so that the hands and the sleeves hide it.
+#define CUE_MAX 1200
+typedef struct { float p[3]; DWORD col; } cuevert_t;
+static cuevert_t g_cueV[CUE_MAX];
+static int       g_cueN;
+
+static void DrawCue(int eye)
+{
+    static struct { float x, y, z, rhw; DWORD col; } o[CUE_MAX];
+    const float *m = (const float *)(g_vp + VIEWPARMS_OFS_viewProj);
+    IDirect3DSurface9 *rt = NULL, *ds = NULL;
+    IDirect3DStateBlock9 *sb = NULL;
+    IDirect3DDevice9Ex *d = g_dev;
+    DWORD cull;
+    int i, k, n = 0;
+    if (!g_cueN || g_mode != MODE_VR) return;
+    for (i = 0; i + 2 < g_cueN; i += 3) {
+        for (k = 0; k < 3; k++) {
+            const float *p = g_cueV[i + k].p;
+            float x = p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12], y = p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13];
+            float w = p[0] * m[3] + p[1] * m[7] + p[2] * m[11] + m[15];
+            if (w < 0.5f) break;   // at the eye, or behind it
+            o[n + k].x = (x / w + 1) * 0.5f * g_eyeW - 0.5f;
+            o[n + k].y = (1 - y / w) * 0.5f * g_eyeH - 0.5f;
+            o[n + k].z = 0.2f * 0.9995f * (1 - 0.1f / w);   // the view weapon's own near plane is 0.1 (measured), the world's 4
+            o[n + k].rhw = 1 / w;
+            o[n + k].col = g_cueV[i + k].col;
+        }
+        if (k == 3) n += 3;
+    }
+    IDirect3DDevice9Ex_GetRenderTarget(d, 0, &rt);
+    IDirect3DDevice9Ex_GetDepthStencilSurface(d, &ds);
+    if (rt != (g_eyeMS[eye] ? g_eyeMS[eye] : g_eyeSurf[eye]) || !ds) {
+        static int logged;
+        if (!logged) { logged = 1; Log("pin: the eye's picture is not bound at the end of its view, not drawn"); }
+        n = 0;
+    }
+    if (rt) IDirect3DSurface9_Release(rt);
+    if (ds) IDirect3DSurface9_Release(ds);
+    if (!n || FAILED(IDirect3DDevice9Ex_CreateStateBlock(d, D3DSBT_ALL, &sb))) return;
+    IDirect3DDevice9Ex_GetRenderState(d, D3DRS_CULLMODE, &cull);
+    IDirect3DDevice9Ex_SetVertexShader(d, NULL);
+    IDirect3DDevice9Ex_SetPixelShader(d, NULL);
+    IDirect3DDevice9Ex_SetFVF(d, D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
+    IDirect3DDevice9Ex_SetTexture(d, 0, NULL);
+    IDirect3DDevice9Ex_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice9Ex_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice9Ex_SetTextureStageState(d, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice9Ex_SetTextureStageState(d, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice9Ex_SetTextureStageState(d, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_FILLMODE, D3DFILL_SOLID);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_SHADEMODE, D3DSHADE_GOURAUD);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_LIGHTING, FALSE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_ZENABLE, D3DZB_TRUE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_ZWRITEENABLE, TRUE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_ZFUNC, cfg.pinOnTop ? D3DCMP_ALWAYS : D3DCMP_LESSEQUAL);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_DEPTHBIAS, 0);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_SLOPESCALEDEPTHBIAS, 0);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_ALPHABLENDENABLE, FALSE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_ALPHATESTENABLE, FALSE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_STENCILENABLE, FALSE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_SCISSORTESTENABLE, FALSE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_FOGENABLE, FALSE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_CLIPPLANEENABLE, 0);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_SRGBWRITEENABLE, FALSE);
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_COLORWRITEENABLE, 0x0f);
+    IDirect3DDevice9Ex_DrawPrimitiveUP(d, D3DPT_TRIANGLELIST, n / 3, o, sizeof(o[0]));
+    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_CULLMODE, cull);   // by the proxy too (its mirrored gun remembers the cull asked)
+    IDirect3DStateBlock9_Apply(sb);
+    IDirect3DStateBlock9_Release(sb);
+}
+
 static void SideBySideComposite(void)
 {
     BE_Bind(g_rtSaved.color, g_rtSaved.depth, g_rtSaved.width, g_rtSaved.height);
@@ -854,6 +930,7 @@ static void __cdecl hk_CmdViewport(BYTE **ctx)
             BE_SetTarget(TGT_EYE0);
             SetEyeView(0);
         } else if (m == MARK_WORLD_END) {
+            if (g_bePass == 1 || g_bePass == 2) DrawCue(g_bePass - 1);
             if (g_bePass == 1) {
                 if (g_eyeMS[0]) IDirect3DDevice9Ex_StretchRect(g_dev, g_eyeMS[0], NULL, g_eyeSurf[0], NULL, D3DTEXF_NONE);   // MSAA: resolved
                 g_bePass = 2;
@@ -862,6 +939,7 @@ static void __cdecl hk_CmdViewport(BYTE **ctx)
                 ctx[0] = g_replayStart;      // again, from the top level
                 ((int *)ctx)[1] = 0;
             } else if (g_bePass == 2) {
+                g_cueN = 0;   // made again with the next view weapon
                 if (g_eyeMS[1]) IDirect3DDevice9Ex_StretchRect(g_dev, g_eyeMS[1], NULL, g_eyeSurf[1], NULL, D3DTEXF_NONE);
                 if (g_mode == MODE_VR && g_scopeWanted && g_hudSurf) {
                     // the scope view: once more, the game's own zoomed view, into the HUD texture (cleared)
@@ -1141,51 +1219,77 @@ static int ArmsHidden(void)
     return hidden;
 }
 
-// The pin of a grenade whose model has none: a ring, or the German ones' cord and its bead. On the grenade while it is in,
-// stretched as the other hand pulls the cord, then hanging from that hand until it opens. Drawn over everything.
-static void DrawPinCue(int cue, int pin, const vr_pose_t *gun, const float hand[3], const float hax[3][3])
+// A round bar through n points, r[] thick at each (world units); ref: across the first piece of it. Lit from above.
+#define BAR_SIDES 8
+static void CueBar(const float (*p)[3], const float *r, int n, const float ref[3], const float rgb[3])
 {
-    static const float ring[4] = { 0.72f, 0.66f, 0.45f, 1 }, cord[4] = { 0.80f, 0.76f, 0.66f, 1 }, bead[4] = { 0.92f, 0.90f, 0.84f, 1 };
-    float w[4][3], v[4][3], pts[17][3], *at, *dir, *side, *finger;
-    int i, k, n;
-    if (!Arms_Cue(w[0], w[1], w[2], w[3])) return;
-    // into tracking space by the hand that holds the grenade (its place and axes are known in both)
-    for (n = 0; n < 4; n++) {
-        float d[3], l;
-        int point = n == 0 || n == 3;
-        for (i = 0; i < 3; i++) { d[i] = point ? (w[n][i] - hand[i]) / cfg.worldScale : w[n][i]; v[n][i] = point ? gun->pos[i] : 0; }
-        for (k = 0; k < 3; k++) { l = Dot(d, hax[k]); for (i = 0; i < 3; i++) v[n][i] += l * gun->axis[k][i]; }
+    float u[3], v[3], t[3], l;
+    cuevert_t ring[2][BAR_SIDES + 1];
+    int i, j, k, c;
+    memcpy(u, ref, sizeof(u));
+    for (j = 0; j < n; j++) {
+        const float *a = p[j > 0 ? j - 1 : 0], *b = p[j < n - 1 ? j + 1 : j];
+        for (k = 0; k < 3; k++) t[k] = b[k] - a[k];
+        if ((l = sqrtf(Dot(t, t))) < 1e-5f) return;
+        for (k = 0; k < 3; k++) t[k] /= l;
+        l = Dot(u, t);
+        for (k = 0; k < 3; k++) u[k] -= t[k] * l;
+        if ((l = sqrtf(Dot(u, u))) < 1e-5f) return;
+        for (k = 0; k < 3; k++) u[k] /= l;
+        Cross(t, u, v);
+        for (i = 0; i <= BAR_SIDES; i++) {
+            float a1 = i * 6.2831853f / BAR_SIDES, nz = u[2] * cosf(a1) + v[2] * sinf(a1), s = 0.62f + 0.38f * nz;
+            for (k = 0; k < 3; k++) ring[1][i].p[k] = p[j][k] + r[j] * (u[k] * cosf(a1) + v[k] * sinf(a1));
+            for (ring[1][i].col = 0xff, k = 0; k < 3; k++) {
+                c = (int)(255 * rgb[k] * s);
+                ring[1][i].col = ring[1][i].col << 8 | (c < 0 ? 0 : c > 255 ? 255 : c);
+            }
+        }
+        for (i = 0; j > 0 && i < BAR_SIDES && g_cueN + 6 <= CUE_MAX; i++) {
+            g_cueV[g_cueN++] = ring[0][i]; g_cueV[g_cueN++] = ring[1][i]; g_cueV[g_cueN++] = ring[1][i + 1];
+            g_cueV[g_cueN++] = ring[0][i]; g_cueV[g_cueN++] = ring[1][i + 1]; g_cueV[g_cueN++] = ring[0][i + 1];
+        }
+        memcpy(ring[0], ring[1], sizeof(ring[0]));
     }
-    at = v[0]; dir = v[1]; side = v[2]; finger = v[3];
-    if (pin == PIN_PULLED) { at = finger; dir[0] = dir[1] = 0; dir[2] = -1; }
+}
+
+// The pin of a grenade whose model has none: a ring, or the German ones' cord and its bead. On the grenade while it is in,
+// stretched as the other hand pulls the cord, then hanging from that hand until it opens. Made here, drawn by DrawCue.
+static void PinCue(int cue, int pin)
+{
+    static const float ring[3] = { 0.62f, 0.58f, 0.46f }, cord[3] = { 0.74f, 0.70f, 0.60f }, bead[3] = { 0.90f, 0.87f, 0.80f };
+    float at[3], dir[3], side[3], finger[3], pts[21][3], r[21], len, m = cfg.worldScale;
+    int i, k;
+    g_cueN = 0;
+    if (!Arms_Cue(at, dir, side, finger)) return;
+    if (pin == PIN_PULLED) { memcpy(at, finger, sizeof(at)); dir[0] = dir[1] = 0; dir[2] = -1; }
+    len = Dot(side, dir);
+    for (i = 0; i < 3; i++) side[i] -= dir[i] * len;
+    if ((len = sqrtf(Dot(side, side))) < 1e-3f) return;
+    for (i = 0; i < 3; i++) side[i] /= len;
     if (cue == CUE_RING) {
-        const float r = 0.013f;
-        float len = Dot(side, dir);
-        for (i = 0; i < 3; i++) side[i] -= dir[i] * len;
-        len = sqrtf(Dot(side, side));
-        if (len < 1e-3f) return;
-        for (k = 0; k <= 16; k++) {
-            float t = k * 6.2831853f / 16;
-            for (i = 0; i < 3; i++) pts[k][i] = at[i] + dir[i] * r * (1 - cosf(t)) + side[i] / len * r * sinf(t);
+        float across[3];
+        Cross(dir, side, across);
+        for (k = 0; k <= 20; k++) {
+            float t = k * 6.2831853f / 20;
+            r[k] = 0.0013f * m;
+            for (i = 0; i < 3; i++) pts[k][i] = at[i] + (dir[i] * (1 - cosf(t)) + side[i] * sinf(t)) * 0.013f * m;
         }
-        XR_SetPath((const float (*)[3])pts, 17, 0.0025f, ring);
+        CueBar((const float (*)[3])pts, r, 21, across, ring);
     } else {
-        for (i = 0; i < 3; i++) {
-            pts[0][i] = at[i];
-            pts[1][i] = Controls_PinHeld() ? finger[i] : at[i] + dir[i] * 0.045f;
-            pts[2][i] = pts[1][i] + (Controls_PinHeld() ? 0 : dir[i]) * 0.009f;
-            if (Controls_PinHeld() && i == 2) pts[2][i] -= 0.009f;
+        static const float ball[7] = { 0.05f, 0.5f, 0.87f, 1, 0.87f, 0.5f, 0.05f }, along[7] = { -1, -0.87f, -0.5f, 0, 0.5f, 0.87f, 1 };
+        float end[3], d[3];
+        int held = Controls_PinHeld();
+        for (i = 0; i < 3; i++) { end[i] = held ? finger[i] : at[i] + dir[i] * 0.045f * m; d[i] = end[i] - at[i]; }
+        if ((len = sqrtf(Dot(d, d))) < 1e-3f) return;
+        memcpy(pts[0], at, 12); memcpy(pts[1], end, 12);
+        r[0] = r[1] = 0.001f * m;
+        CueBar((const float (*)[3])pts, r, 2, fabsf(Dot(d, side)) < 0.9f * len ? side : dir, cord);
+        for (k = 0; k < 7; k++) {
+            r[k] = 0.0055f * m * ball[k];
+            for (i = 0; i < 3; i++) pts[k][i] = end[i] + d[i] / len * 0.0055f * m * along[k];
         }
-        XR_SetPath((const float (*)[3])pts, 2, 0.002f, cord);
-        XR_SetPath((const float (*)[3])(pts + 1), 2, 0.009f, bead);
-    }
-    if (g_fakeHands) {
-        static DWORD next;
-        if (GetTickCount() >= next) {
-            next = GetTickCount() + 100;
-            Log("pin cue: %d %d at %.3f %.3f %.3f dir %.2f %.2f %.2f finger %.3f %.3f %.3f", cue, pin, at[0], at[1], at[2], dir[0], dir[1], dir[2],
-                finger[0], finger[1], finger[2]);
-        }
+        CueBar((const float (*)[3])pts, r, 7, fabsf(Dot(d, side)) < 0.9f * len ? side : dir, bead);
     }
 }
 
@@ -1302,7 +1406,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         if (a.dt > 0.1f) a.dt = 0.1f;
         last = now;
         if (w > 0 && w < 256) Arms_Pose(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, &a);
-        if (a.cue) DrawPinCue(a.cue, a.pin, &gun, hand, (const float (*)[3])hax);
+        if (a.cue) PinCue(a.cue, a.pin);
     }
 }
 

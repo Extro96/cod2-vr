@@ -299,6 +299,7 @@
 #define GFX_FE_viewParms           0x169f40
 #define GFX_VIEWPARMS_SIZE         0x14c        // org[3], axis[3][3], viewport x,y,w,h (+0x30), view matrix (+0x48),
                                                 // projection (+0x88), viewProj (+0xc8)
+#define VIEWPARMS_OFS_viewProj     0xc8
 #define GFX_r_viewOrgFwd           0x101d4d04   // R_RenderScene's copy of vieworg and viewaxis[0]
 #define GFX_cmdList                0x10366a38   // pointer to the frame's command buffer (used bytes at +0xc000)
 

@@ -822,11 +822,6 @@ static int HandZone(int h)
     // line, was the lower back and took the frag grenade instead of the smoke)
     if (fabsf(up - ccfg.hipHeight) < 0.2f && fwd > -0.10f && fwd < 0.2f && reach < ccfg.waistReach && fabsf(left) > 0.12f && fabsf(left) < 0.5f)
         return left > 0 ? ZONE_WAIST_L : ZONE_WAIST_R;
-    // ... and well out to the side it is still the hip a little farther back (looking down at it turns the head, and these
-    // axes with it), when that hip holds something
-    if (fabsf(up - ccfg.hipHeight) < 0.2f && fwd > -0.20f && fwd <= -0.10f && reach < ccfg.waistReach && fabsf(left) > 0.18f &&
-        ccfg.zoneAct[(left > 0 ? ZONE_WAIST_L : ZONE_WAIST_R) - 1] != ZA_NONE)
-        return left > 0 ? ZONE_WAIST_L : ZONE_WAIST_R;
     if (fabsf(up - ccfg.lowerBackHeight) < 0.32f && fabsf(left) < 0.4f && fwd < -0.03f && fwd > -0.7f && reach < ccfg.waistReach + 0.1f)
         return ZONE_BACK;
     if (fabsf(up - ccfg.hipHeight) < 0.2f && fwd > 0.1f && fwd < 0.5f && reach < ccfg.waistReach && fabsf(left) < 0.12f)
@@ -1158,7 +1153,7 @@ static void FakeThrows(vr_input_t *in, int dom)
     hs = h ? -1.0f : 1.0f; os = -hs;   // left is +y
     in->hand[o].pos[0] = 0.40f; in->hand[o].pos[1] = 0.12f * os; in->hand[o].pos[2] = -0.15f;
     back[0] = -0.25f; back[1] = 0.08f * hs; back[2] = -0.70f;
-    if (hip) { back[0] = -0.15f; back[1] = 0.22f * hs; }
+    if (hip) { back[0] = 0.02f; back[1] = 0.22f * hs; }
     front[0] = 0.40f; front[1] = 0.12f * os + 0.10f * hs; front[2] = -0.15f;
     up[0] = -0.05f; up[1] = 0.25f * hs; up[2] = 0.10f;
     // to the back, before the chest, and (the pin pulled) up behind the head
