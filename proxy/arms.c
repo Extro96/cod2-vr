@@ -415,7 +415,7 @@ static void FromBends(const finger_bends_t *in, fingers_t *o)
 // The free hand's fingers: each as its sensor has it; without sensors the index closes with the trigger, the others with
 // the grip.
 // on = 0: back to the animation's.
-static void PoseFingers(animMat_t *mats, int on, float grip, float trigger, const finger_bends_t *each, float dt)
+static void PoseFingers(animMat_t *mats, int on, int hook, float grip, float trigger, const finger_bends_t *each, float dt)
 {
     int f, k, i;
     float a = 1.0f - expf(-dt / 0.045f), quick = 1.0f - expf(-dt / 0.02f);   // the sensors move by themselves: little to smooth
@@ -424,6 +424,7 @@ static void PoseFingers(animMat_t *mats, int on, float grip, float trigger, cons
     if (on) {
         for (f = 0; f < 5; f++) for (i = 0; i < 5; i++) {
             float c = f == 0 ? trigger : grip, to = each ? real.v[f][i] : g_open.v[f][i] + c * (g_fist.v[f][i] - g_open.v[f][i]);
+            if (hook && f == 1 && fabsf(g_fist.v[f][i]) > fabsf(to)) to = g_fist.v[f][i];
             if (g_fingerW < 0.01f) g_fingerNow.v[f][i] = to;
             else g_fingerNow.v[f][i] += (each ? quick : a) * (to - g_fingerNow.v[f][i]);
         }
@@ -602,7 +603,7 @@ static void PlaceCue(const animMat_t *mats, const arms_in_t *in, const float org
 {
     rot_t body;
     float p[3];
-    int i, f = g_rig.finger[0][2];
+    int i, f = g_rig.finger[in->cue == CUE_CORD ? 1 : 0][2];   // a ring on the index, the German bead at the middle finger
     if (in->cue == CUE_NONE || g_rig.body < 0 || f < 0) return;
     QuatToRot(&mats[g_rig.body], &body);
     Apply(&body, in->cueAt, p);
@@ -690,7 +691,7 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
                 }
                 if (in->probe) Probe(in, &animHand, hrp ? hrp : &animHand, H, mats[g_rig.wrist[s]].t, ax);
                 PoseArm(mats, s, S, H, hrp, pole, realArm, in->follow);
-                PoseFingers(mats, in->follow && away, in->offGrip, in->offTrigger, in->offFingers, in->dt);
+                PoseFingers(mats, in->follow && away, in->hook, in->offGrip, in->offTrigger, in->offFingers, in->dt);
             } else if (in->grenade && GrenadeHand(mats, in, org, ax, cm, H, &hr)) PoseArm(mats, s, S, H, &hr, pole, realArm, 1);
             else PoseArm(mats, s, S, H, NULL, pole, realArm, in->follow);
         }

@@ -1223,7 +1223,7 @@ static int ArmsHidden(void)
 #define BAR_SIDES 8
 static void CueBar(const float (*p)[3], const float *r, int n, const float ref[3], const float rgb[3])
 {
-    float u[3], v[3], t[3], l;
+    float u[3], v[3], t[3], l, slope, flat;
     cuevert_t ring[2][BAR_SIDES + 1];
     int i, j, k, c;
     memcpy(u, ref, sizeof(u));
@@ -1232,13 +1232,15 @@ static void CueBar(const float (*p)[3], const float *r, int n, const float ref[3
         for (k = 0; k < 3; k++) t[k] = b[k] - a[k];
         if ((l = sqrtf(Dot(t, t))) < 1e-5f) return;
         for (k = 0; k < 3; k++) t[k] /= l;
+        slope = (r[j < n - 1 ? j + 1 : j] - r[j > 0 ? j - 1 : 0]) / l;   // it widens: its side turns back along it
+        flat = 1 / sqrtf(1 + slope * slope);
         l = Dot(u, t);
         for (k = 0; k < 3; k++) u[k] -= t[k] * l;
         if ((l = sqrtf(Dot(u, u))) < 1e-5f) return;
         for (k = 0; k < 3; k++) u[k] /= l;
         Cross(t, u, v);
         for (i = 0; i <= BAR_SIDES; i++) {
-            float a1 = i * 6.2831853f / BAR_SIDES, nz = u[2] * cosf(a1) + v[2] * sinf(a1), s = 0.62f + 0.38f * nz;
+            float a1 = i * 6.2831853f / BAR_SIDES, nz = (u[2] * cosf(a1) + v[2] * sinf(a1) - t[2] * slope) * flat, s = 0.62f + 0.38f * nz;
             for (k = 0; k < 3; k++) ring[1][i].p[k] = p[j][k] + r[j] * (u[k] * cosf(a1) + v[k] * sinf(a1));
             for (ring[1][i].col = 0xff, k = 0; k < 3; k++) {
                 c = (int)(255 * rgb[k] * s);
@@ -1257,7 +1259,8 @@ static void CueBar(const float (*p)[3], const float *r, int n, const float ref[3
 // stretched as the other hand pulls the cord, then hanging from that hand until it opens. Made here, drawn by DrawCue.
 static void PinCue(int cue, int pin)
 {
-    static const float ring[3] = { 0.62f, 0.58f, 0.46f }, cord[3] = { 0.74f, 0.70f, 0.60f }, bead[3] = { 0.90f, 0.87f, 0.80f };
+    static const float ring[3] = { 0.62f, 0.58f, 0.46f }, cord[3] = { 0.40f, 0.42f, 0.25f }, bead[3] = { 0.52f, 0.51f, 0.40f };
+    const float big = 0.0074f * cfg.worldScale;   // the bead
     float at[3], dir[3], side[3], finger[3], pts[21][3], r[21], len, m = cfg.worldScale;
     int i, k;
     g_cueN = 0;
@@ -1286,8 +1289,8 @@ static void PinCue(int cue, int pin)
         r[0] = r[1] = 0.001f * m;
         CueBar((const float (*)[3])pts, r, 2, fabsf(Dot(d, side)) < 0.9f * len ? side : dir, cord);
         for (k = 0; k < 7; k++) {
-            r[k] = 0.0055f * m * ball[k];
-            for (i = 0; i < 3; i++) pts[k][i] = end[i] + d[i] / len * 0.0055f * m * along[k];
+            r[k] = big * ball[k];
+            for (i = 0; i < 3; i++) pts[k][i] = end[i] + d[i] / len * big * along[k];
         }
         CueBar((const float (*)[3])pts, r, 7, fabsf(Dot(d, side)) < 0.9f * len ? side : dir, bead);
     }
@@ -1383,7 +1386,11 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
                 };
                 const char *name = MEM(const char *, def);
                 for (i = 0; name && i < sizeof(cues) / sizeof(cues[0]); i++)
-                    if (!_stricmp(name, cues[i].name)) { a.cue = cues[i].cue; memcpy(a.cueAt, cues[i].at, sizeof(a.cueAt)); }
+                    if (!_stricmp(name, cues[i].name)) {
+                        a.cue = cues[i].cue;
+                        memcpy(a.cueAt, cues[i].at, sizeof(a.cueAt));
+                        a.hook = a.cue == CUE_CORD && (a.pin == PIN_PULLED || Controls_PinHeld());
+                    }
             }
         }
         a.rightHanded = gunHand;

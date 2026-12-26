@@ -22,6 +22,7 @@ typedef struct {
     int   grenade;          // the view weapon is a grenade: its hand goes to gunPos / gunAxis (that hand's controller), the grenade with it
     float gunPos[3];
     int   pin;              // PIN_*: the grenade's pin
+    int   hook;             // the free hand holds the German cord's bead: its middle finger stays bent around it
     int   cue;              // CUE_*, and where it is fixed (the grenade's j_gun, units)
     float cueAt[3];
     int   follow;           // [Hands] OffHandFollow: the free hand turns with its controller, its fingers with grip and trigger
@@ -34,6 +35,6 @@ typedef struct {
 } arms_in_t;
 
 // dobj: the view weapon's; org / ax: its entity's final place (the model space's frame in the world)
-// Where the last Arms_Pose had the cue (world): its end on the grenade, the way it hangs there, a side, the index of the other hand
+// Where the last Arms_Pose had the cue (world): its end on the grenade, the way it hangs there, a side, the other hand's finger that takes it
 int Arms_Cue(float at[3], float dir[3], float side[3], float finger[3]);
 void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_in_t *in);
