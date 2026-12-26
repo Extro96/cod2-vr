@@ -34,6 +34,13 @@ void Controls_SetHead(const vr_pose_t *head);   // this frame's head, for the bo
 int  Controls_ObjectivesPose(const vr_pose_t *head, vr_pose_t *out);
 // A grenade was let go from the off hand in the last half second: the direction it was thrown (tracking space).
 int  Controls_ThrowDir(float dir[3]);
+// Grenades thrown by hand ([Grenade] ThrowByHand): needs the game's throw hooked (cod2_vr.c), which says so here.
+void Controls_SetThrowHook(int ok);
+int  Controls_ThrowByHand(void);
+int  Controls_PinIn(void);              // the grenade in the hand still has its pin: its fuse does not burn yet
+// The throw the hand has just made, once: 0 = none (a grenade from a button), 1 = where the hand let go and its velocity
+// (tracking space, metres, m/s), 2 = let go with its pin still in: it is not thrown.
+int  Controls_TakeThrow(float pos[3], float vel[3]);
 // A grenade is in a hand (taken at the lower back, until its throw is done): that hand's pose.
 int  Controls_GrenadePose(vr_pose_t *out);
 // The free hand's trigger is using this entity (held at something usable): the aim goes to it. 0 = none.

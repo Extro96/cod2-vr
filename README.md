@@ -83,7 +83,7 @@ body with either hand's grip:
 |---|---|
 | Over the right shoulder (hand behind the head) | Weapon 1 |
 | Over the left shoulder | Weapon 2 |
-| Behind you, at the lower back | Frag grenade (let go of the grip to throw it, along your swing) |
+| Behind you, at the lower back | Frag grenade: pull its pin with the other hand (the fuse starts), throw it by opening your hand |
 | At the left hip | Smoke grenade (the same) |
 | On the chest | Binoculars (up while the grip holds them) |
 

@@ -101,6 +101,8 @@ typedef struct {
     int       active;
     int       handValid[2];  // 0 = left, 1 = right
     vr_pose_t hand[2];       // aim pose in tracking space, Quake 3 conventions
+    int       velValid[2];   // the runtime gave the hand's velocity
+    float     vel[2][3];     // m/s, tracking space
     float     trigger[2];
     float     grip[2];
     float     stick[2][2];   // [hand][x right, y forward]

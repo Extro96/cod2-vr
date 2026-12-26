@@ -154,6 +154,18 @@
 #define ADDR_Bullet_Fire           0x005312b0
 #define ADDR_Bullet_Fire_call      0x00531cf7
 #define MASK_SHOT                  0x0280e831
+// The throw of a grenade 0x531990 (eax = weaponParms as above, the weapon's definition at +0x3c; cdecl: the thrower's
+// gentity, the weapon's index): velocity = forward * projectileSpeed, + projectileSpeedUp upwards, from muzzleTrace; then
+// the thrower's own velocity along it is added. The offhand throw calls it at 0x531d96 (0x531d12: a grenade as the weapon
+// in use). fire_grenade 0x5275f0 takes what is left of ps->grenadeTimeLeft (+0x3c, ms) as its fuse, the whole fuseTime if
+// that is 0. PM 0x4df5a0 counts it down in the hand with cookOffHold; at 0 the grenade goes off there.
+#define ADDR_GrenadeThrow          0x00531990
+#define ADDR_GrenadeThrow_call     0x00531d96
+#define PS_OFS_grenadeTimeLeft     0x3c
+#define PS_OFS_weaponstate         0xb4
+#define WEAPSTATE_OFFHAND_HOLD     0x0e         // the pin pulled, the button still down
+#define PS_OFS_ammoclip            0x318
+#define WEAPDEF_OFS_clipIndex      0x1d0
 #define ADDR_CG_ViewModelCamera_call 0x004af65b
 #define PS_OFS_velocity            0x20
 #define GENT_OFS_mins              0xa8

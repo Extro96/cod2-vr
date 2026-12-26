@@ -30,6 +30,9 @@ static struct {
     float twoHandStab;   // held with both hands: aim steadiness, 0 .. 1
     float backHeight, hipHeight, lowerBackHeight, chestNear, waistReach, chestWidth;   // body zones, metres from the eyes ([Holsters])
     int   zoneAct[7];    // what a grip does at each body zone (ZONE_* - 1): right / left shoulder, lower back, chest, waist left / right / front (ZA_*)
+    int   throwByHand;   // [Grenade] ThrowByHand
+    int   pinPull;       // [Grenade] PinPull: the other hand pulls the pin
+    float pinReach;      // [Grenade] PinReach: metres between the controllers
     float hapHolsters;   // vibration on reaching a body zone and taking from it, 0 .. 1
     int   objGesture;    // 1 = the back of the off hand turned to the eyes shows the objectives
     float aimSmoothing;  // seconds: the one-handed gun direction filter, 0 = off
@@ -80,6 +83,8 @@ static int    g_inMenu;
 static int    g_useEnt, g_useTrigWas;   // the free hand's trigger is using this entity (+activate held); its last state
 static int    g_gripUseEnt, g_gripUseHand = -1;   // a grip is using this entity (as the CoD 1 mod's armed mode); which hand
 static HWND   g_wnd;
+static int    g_grenadeHand = -1;       // the hand holding a grenade (until its throw is done)
+static int    g_throwHook;              // the game's throw is hooked (Controls_SetThrowHook)
 
 void Controls_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float),
                          void (*getStr)(const char *, const char *, const char *, char *, int))
@@ -113,6 +118,9 @@ void Controls_LoadConfig(int (*getInt)(const char *, const char *, int), float (
         getStr("Holsters", "WaistRight", "none", v, sizeof(v));       ccfg.zoneAct[5] = ZoneAct(v, ZA_NONE);
         getStr("Holsters", "WaistFront", "none", v, sizeof(v));       ccfg.zoneAct[6] = ZoneAct(v, ZA_NONE);
     }
+    ccfg.throwByHand = getInt("Grenade", "ThrowByHand", 1);
+    ccfg.pinPull = getInt("Grenade", "PinPull", 1);
+    ccfg.pinReach = getFloat("Grenade", "PinReach", 0.16f);
     ccfg.hapHolsters = getFloat("Controllers", "HapticsHolsters", getFloat("Controllers", "Haptics", 0.6f));
     ccfg.objGesture = getInt("HUD", "ObjectivesGesture", 1);
     ccfg.aimSmoothing = getFloat("Controllers", "AimSmoothing", 0.0f);
@@ -196,6 +204,8 @@ static void UpdateGunPose(int dom, int off, float dt)
     g_gunValid = g_in.handValid[dom];
     if (!g_gunValid) { g_twoHand = g_support = 0; g_offGripWas = gripDown; g_aimInit = 0; return; }
     g_gun = *d;
+    // a grenade in the gun hand: there is no gun to hold (the other hand's grip is on the pin)
+    if (g_grenadeHand == dom) { g_twoHand = g_support = 0; g_offGripWas = gripDown; }
     // taken at the press only: a grip pressed away from the gun is the off hand's own button (melee)
     if (!ccfg.twoHanded || !g_in.handValid[off] || !gripDown) g_twoHand = g_support = 0;
     else if (!g_offGripWas && !g_twoHand && !g_support && HandsApart(d, o) < SUPPORT_REACH) {
@@ -680,10 +690,99 @@ static void FreeStick(int ts, float dt)
 // ---------------------------------------------------------------------------
 static const vr_pose_t *g_head;   // this frame's head (Controls_SetHead)
 static float g_throwDir[3];       // where the hand threw it (its motion, or where it pointed)
-static int   g_grenadeHand = -1;  // the hand holding a grenade (until its throw is done)
 static DWORD g_throwUntil;
 static float g_handPrev[2][3], g_handVel[2][3];   // the hands' motion, m/s, smoothed
 static int g_zoneIn[2], g_zoneGrip[2], g_gripWas[2];
+// Thrown by hand: the hands' last velocities, the throw waiting for the game to make it, and the pin
+#define MOTION_N 32
+#define THROW_WINDOW 0.12       // seconds before the hand opens in which its fastest moment is the throw
+#define PIN_PULL 0.07f          // metres the other hand moves away with the pin
+static struct { double t; float v[3]; } g_motion[2][MOTION_N];
+static int   g_motionAt[2], g_handPrevOk[2];
+static int   g_throwState;      // 0 none, 1 thrown, 2 let go with its pin in
+static float g_throwPos[3], g_throwVel[3];
+static DWORD g_throwAt;
+static int   g_pinIn;           // the grenade in the hand still has its pin
+static int   g_pinHand = -1;    // the hand that closed on the pin: its grip and trigger do nothing else until it opens
+static int   g_pinHeld;
+static float g_pinFrom;         // how far apart the hands were as it closed
+
+static double Seconds(void)
+{
+    LARGE_INTEGER n, f;
+    QueryPerformanceCounter(&n);
+    QueryPerformanceFrequency(&f);
+    return (double)n.QuadPart / (double)f.QuadPart;
+}
+
+void Controls_SetThrowHook(int ok) { g_throwHook = ok; }
+int  Controls_ThrowByHand(void) { return ccfg.throwByHand && g_throwHook; }
+int  Controls_PinIn(void) { return g_grenadeHand >= 0 && g_pinIn; }
+
+// The hand's velocity as it throws: the fingers open a little after the arm is at its fastest, often when it already
+// comes down. So the fastest moment of the last THROW_WINDOW, averaged with the 30 ms before it (tracking noise).
+static void ThrowVelocity(int h, float out[3])
+{
+    double now = Seconds(), peakT = 0;
+    float best = -1.0f;
+    int i, k, n = 0;
+    out[0] = out[1] = out[2] = 0;
+    for (k = 0; k < MOTION_N; k++) {
+        const float *v = g_motion[h][k].v;
+        float s = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+        if (now - g_motion[h][k].t <= THROW_WINDOW && s > best) { best = s; peakT = g_motion[h][k].t; }
+    }
+    if (best < 0) return;
+    for (k = 0; k < MOTION_N; k++)
+        if (g_motion[h][k].t <= peakT + 0.001 && peakT - g_motion[h][k].t <= 0.03) {
+            for (i = 0; i < 3; i++) out[i] += g_motion[h][k].v[i];
+            n++;
+        }
+    for (i = 0; i < 3; i++) out[i] /= n;
+}
+
+int Controls_TakeThrow(float pos[3], float vel[3])
+{
+    int s = g_throwState;
+    g_throwState = 0;
+    if (!s || GetTickCount() - g_throwAt > 1500) return 0;
+    memcpy(pos, g_throwPos, sizeof(g_throwPos));
+    memcpy(vel, g_throwVel, sizeof(g_throwVel));
+    return s;
+}
+
+static int HoldsGrenade(int h) { return h >= 0 && (g_zoneGrip[h] == ZA_GRENADE || g_zoneGrip[h] == ZA_SMOKE); }
+
+// The pin: the other hand closes (grip or trigger) at the grenade and moves away with it. Returns the hand that is busy
+// with it, -1 = none.
+static int UpdatePin(void)
+{
+    static int closedWas[2];
+    int h = g_grenadeHand, k, holding = HoldsGrenade(h);
+    for (k = 0; k < 2; k++) {
+        float lim = closedWas[k] ? 0.35f : 0.65f;
+        int closed = g_in.grip[k] > lim || g_in.trigger[k] > lim, press = closed && !closedWas[k];
+        closedWas[k] = closed;
+        if (g_pinHand == k && !closed) { g_pinHand = -1; g_pinHeld = 0; }
+        if (press && holding && g_pinIn && k != h && g_in.handValid[0] && g_in.handValid[1]) {
+            float apart = HandsApart(&g_in.hand[0], &g_in.hand[1]);
+            if (apart < ccfg.pinReach) {
+                g_pinHand = k;
+                g_pinHeld = 1;
+                g_pinFrom = apart;
+                XR_Haptic(k, 0.3f, 25);
+            }
+        }
+    }
+    if (!holding) g_pinHeld = 0;
+    if (g_pinHeld && g_in.handValid[0] && g_in.handValid[1] && HandsApart(&g_in.hand[0], &g_in.hand[1]) > g_pinFrom + PIN_PULL) {
+        g_pinHeld = g_pinIn = 0;
+        XR_Haptic(g_pinHand, 0.9f, 50);
+        XR_Haptic(h, 0.6f, 40);
+        Log("grenade: pin pulled by the %s hand", g_pinHand ? "right" : "left");
+    }
+    return g_pinHand;
+}
 static DWORD g_zoneBuzzAt[2], g_zoneTapTwo[2], g_zoneClickTwo[2];   // HolsterHum: last cue, its second tap, a take's second click
 
 void Controls_SetHead(const vr_pose_t *head) { g_head = head; }
@@ -751,6 +850,12 @@ static int UpdateZone(int h)
                 // thrown with a swing: along it; let go with the hand still: where it points
                 for (i = 0; i < 3; i++) g_throwDir[i] = sp > 1.0f ? g_handVel[h][i] / sp : g_in.hand[h].axis[0][i];
                 g_throwUntil = GetTickCount() + 500;
+                if (Controls_ThrowByHand()) {
+                    g_throwState = g_pinIn ? 2 : 1;
+                    g_throwAt = GetTickCount();
+                    ThrowVelocity(h, g_throwVel);
+                    memcpy(g_throwPos, g_in.hand[h].pos, sizeof(g_throwPos));
+                }
             }
             // thrown now; still in that hand while the throw is played (g_throwUntil)
             if (g_zoneGrip[h] == ZA_GRENADE) { Cbuf("-frag\n"); g_grenadeHand = h; }
@@ -765,6 +870,7 @@ static int UpdateZone(int h)
     // something made to be used at the hand (a weapon on a table) comes first, as the CoD 1 mod's armed mode: GripUse
     if (g_in.handValid[h] && VR_UsableNear(g_in.hand[h].pos)) return 0;
     g_zoneGrip[h] = act;
+    if (act == ZA_GRENADE || act == ZA_SMOKE) { g_throwState = 0; g_pinIn = ccfg.pinPull && Controls_ThrowByHand(); }
     if (act == ZA_PRIMARY) Cbuf("weaponslot primary\n");
     else if (act == ZA_PRIMARYB) Cbuf("weaponslot primaryb\n");
     else if (act == ZA_SWITCH) Cbuf("weapnext\n");   // the other of the two weapons (as the CoD 1 mod's "switch")
@@ -865,12 +971,19 @@ static void UpdateHandMotion(float dt)
 {
     int h, i;
     for (h = 0; h < 2; h++) {
-        if (!g_in.handValid[h] || dt <= 0) { memset(g_handVel[h], 0, sizeof(g_handVel[h])); continue; }
+        int k;
+        if (!g_in.handValid[h] || dt <= 0) { memset(g_handVel[h], 0, sizeof(g_handVel[h])); g_handPrevOk[h] = 0; continue; }
+        k = g_motionAt[h];
         for (i = 0; i < 3; i++) {
-            float v = (g_in.hand[h].pos[i] - g_handPrev[h][i]) / dt;
+            // the first frame after the hand was lost: no motion known yet
+            float v = g_handPrevOk[h] ? (g_in.hand[h].pos[i] - g_handPrev[h][i]) / dt : 0;
             g_handVel[h][i] += (v - g_handVel[h][i]) * 0.5f;
             g_handPrev[h][i] = g_in.hand[h].pos[i];
+            g_motion[h][k].v[i] = g_in.velValid[h] ? g_in.vel[h][i] : v;
         }
+        g_motion[h][k].t = Seconds();
+        g_motionAt[h] = (k + 1) % MOTION_N;
+        g_handPrevOk[h] = 1;
     }
 }
 
@@ -968,12 +1081,72 @@ static void FakeInput(vr_input_t *in, int dom)
     if (g_fakeIn > 0.2f) { in->grip[off] = st[n].grip; in->trigger[off] = st[n].trigger; }
 }
 
+// FakeHands=2: grenades taken at the lower back and thrown, one every FAKE_THROW seconds.
+#define FAKE_THROW 8.0f
+static float FakeGlide(float t, float from, float to) { t = (t - from) / (to - from); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
+
+static void FakeThrows(vr_input_t *in, int dom)
+{
+    // the arm's speed (m/s) and climb (degrees); the pin is pulled; seconds the hand opens after its fastest moment (it
+    // comes down then); the gun hand throws
+    static const struct { float speed, climb; int pin; float late; int gunHand; } c[] = {
+        { 0, 0, 1, 2.1f, 0 },   // held longer than its fuse
+        { 6, 40, 1, 0, 0 }, { 6, 40, 0, 0, 0 }, { 6, 40, 1, 0.05f, 0 }, { 3, 40, 1, 0, 1 },
+    };
+    static const float swing = 0.2f;
+    static double start;
+    const int cases = sizeof(c) / sizeof(c[0]);
+    int i, n, h, o;
+    float t, hs, os, u, k, back[3], front[3], up[3], dir[3];
+    if (!start) start = Seconds();
+    t = (float)(Seconds() - start);
+    n = (int)(t / FAKE_THROW);
+    t -= n * FAKE_THROW;
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    for (h = 0; h < 2; h++) for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
+    // pictures: 4 a case (in the front hand, pin pulled, arm back, thrown)
+    i = t < 3.0f ? -1 : t < 3.9f ? 0 : t < 4.5f ? 1 : t < 5.5f ? 2 : 3;
+    g_fakeStep = i < 0 ? -1 : n * 4 + i;
+    g_fakeIn = (i == 0 && t > 3.2f) || (i == 1 && t > 4.2f) || (i == 2 && t > 5.2f) || (i == 3 && t > 5.8f) ? FAKE_SECS : 0;
+    n %= cases;
+    h = c[n].gunHand ? dom : 1 - dom;
+    o = 1 - h;
+    hs = h ? -1.0f : 1.0f; os = -hs;   // left is +y
+    in->hand[o].pos[0] = 0.40f; in->hand[o].pos[1] = 0.12f * os; in->hand[o].pos[2] = -0.15f;
+    back[0] = -0.25f; back[1] = 0.08f * hs; back[2] = -0.70f;
+    front[0] = 0.40f; front[1] = 0.12f * os + 0.10f * hs; front[2] = -0.15f;
+    up[0] = -0.05f; up[1] = 0.25f * hs; up[2] = 0.10f;
+    // to the back, before the chest, and (the pin pulled) up behind the head
+    u = FakeGlide(t, 0.5f, 1.2f); k = FakeGlide(t, 2.2f, 3.0f);
+    for (i = 0; i < 3; i++) {
+        float rest = i == 0 ? 0.35f : i == 1 ? 0.25f * hs : -0.30f, p = rest + (back[i] - rest) * u;
+        p += (front[i] - p) * k;
+        in->hand[h].pos[i] = p + (up[i] - p) * FakeGlide(t, 4.6f, 5.2f);
+    }
+    in->grip[h] = t > 1.5f && t < 5.5f + swing + c[n].late ? 1.0f : 0.0f;
+    if (c[n].pin) {
+        in->trigger[o] = t > 3.4f && t < 4.4f ? 1.0f : 0.0f;
+        in->hand[o].pos[1] += 0.20f * os * (FakeGlide(t, 3.7f, 4.0f) - FakeGlide(t, 4.6f, 5.0f));
+    }
+    if (t > 5.5f) {
+        float a = c[n].speed / swing, s = t - 5.5f, after = s > swing ? s - swing : 0;
+        if (s > swing) s = swing;
+        if (after > 0.1f) after = 0.1f;
+        dir[0] = cosf(c[n].climb * 0.0174533f); dir[1] = 0; dir[2] = sinf(c[n].climb * 0.0174533f);
+        for (i = 0; i < 3; i++) in->hand[h].pos[i] += dir[i] * 0.5f * a * s * s;
+        in->hand[h].pos[0] += 0.3f * c[n].speed * after;
+        in->hand[h].pos[2] -= 0.7f * c[n].speed * after;
+    }
+}
+
 void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
 {
     int dom = ccfg.rightHanded ? 1 : 0, off = 1 - dom, ms, zd, zo;
-    int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0;
+    int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0, pin;
 
-    if (g_fakeHands) FakeInput(&g_in, dom);
+    if (g_fakeHands == 2) FakeThrows(&g_in, dom);
+    else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
     g_moveF = g_moveR = 0;
     g_turnRate = 0;
@@ -1006,11 +1179,13 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
             cinBtn = now;
         } else cinBtn = 0;
     }
-    SetButton(BT_PTRIGGER, Pressed(g_in.trigger[dom], BT_PTRIGGER));
-    // the body's zones first: a grip taken there is not "use", melee or the handguard
     UpdateHandMotion(dt);
-    zd = UpdateZone(dom);
-    zo = g_twoHand || g_support ? 0 : UpdateZone(off);
+    pin = UpdatePin();   // a hand on a grenade's pin does nothing else
+    if (pin >= 0) g_gripWas[pin] = 1;
+    SetButton(BT_PTRIGGER, pin != dom && Pressed(g_in.trigger[dom], BT_PTRIGGER));
+    // the body's zones first: a grip taken there is not "use", melee or the handguard
+    zd = pin == dom ? 1 : UpdateZone(dom);
+    zo = pin == off ? 1 : g_twoHand || g_support ? 0 : UpdateZone(off);
     if (g_twoHand || g_support) g_gripWas[off] = 1;   // the handguard's grip: not a press at a zone when it lets go
     GripUse(dom, zd, off, zo);
     SetButton(BT_PGRIP, !zd && g_gripUseHand != dom && Pressed(g_in.grip[dom], BT_PGRIP));
@@ -1021,7 +1196,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
         // trigger_use: switches, explosives to plant): +activate is held with the aim on it (UpdateViewAngles) and it
         // does nothing else; anywhere else it is its own button (aim down the sights). Taken at the press only.
         int down = g_useEnt ? g_in.trigger[off] > 0.35f : g_in.trigger[off] > 0.65f;
-        if (down && !g_useEnt && !g_useTrigWas && !g_btnDown[BT_STRIGGER] && !g_twoHand && g_in.handValid[off]) {
+        if (down && pin != off && !g_useEnt && !g_useTrigWas && !g_btnDown[BT_STRIGGER] && !g_twoHand && g_in.handValid[off]) {
             int ent = VR_UsableNear(g_in.hand[off].pos);
             if (ent) {
                 g_useEnt = ent;
@@ -1038,9 +1213,9 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
             // a scoped rifle: the free hand's trigger held zooms (aim down the sights, +speed), as the CoD 1 mod's
             static int zoomOn;
             int scoped = VR_ScopedWeapon(), want = 0;
-            if (scoped && !g_useEnt) want = g_in.trigger[off] > (zoomOn ? 0.35f : 0.65f);
+            if (scoped && !g_useEnt && pin != off) want = g_in.trigger[off] > (zoomOn ? 0.35f : 0.65f);
             if (want != zoomOn) { zoomOn = want; Cbuf(want ? "+speed\n" : "-speed\n"); }
-            SetButton(BT_STRIGGER, !scoped && !g_useEnt && Pressed(g_in.trigger[off], BT_STRIGGER));
+            SetButton(BT_STRIGGER, pin != off && !scoped && !g_useEnt && Pressed(g_in.trigger[off], BT_STRIGGER));
         }
     }
     SetButton(BT_SGRIP, !g_twoHand && !g_support && !zo && g_gripUseHand != off && Pressed(g_in.grip[off], BT_SGRIP));   // on the handguard it holds the gun

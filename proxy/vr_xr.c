@@ -1389,13 +1389,20 @@ void XR_GetInput(vr_input_t *in)
     for (i = 0; i < 2; i++) {
         XrActionStateGetInfo gi = { XR_TYPE_ACTION_STATE_GET_INFO };
         XrActionStateVector2f st = { XR_TYPE_ACTION_STATE_VECTOR2F };
+        XrSpaceVelocity vel = { XR_TYPE_SPACE_VELOCITY };
         XrSpaceLocation loc = { XR_TYPE_SPACE_LOCATION };
         const XrSpaceLocationFlags need = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
 
+        loc.next = &vel;
         if (XR_SUCCEEDED(xrLocateSpace(xr.handSpace[i], xr.local, xr.frameState.predictedDisplayTime, &loc)) &&
             (loc.locationFlags & need) == need) {
             PoseToQ3(&loc.pose, &in->hand[i]);
             in->handValid[i] = 1;
+            if (vel.velocityFlags & XR_SPACE_VELOCITY_LINEAR_VALID_BIT) {
+                const float v[3] = { vel.linearVelocity.x, vel.linearVelocity.y, vel.linearVelocity.z };
+                ToQ3(v, in->vel[i]);
+                in->velValid[i] = 1;
+            }
         }
         in->trigger[i] = GetFloat(xr.aTrigger, i);
         in->grip[i] = GetFloat(xr.aGrip, i);

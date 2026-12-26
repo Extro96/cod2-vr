@@ -112,6 +112,7 @@ static struct {
     int   keepLook;      // [Comfort] KeepLook: a scripted scene taking the view does not turn the picture away
     float shakeKeep;     // [Comfort] ShakeKeep: share of the camera shake (earthquakes, explosions) kept, 1 = all
     int   headCollision; // [VR] HeadCollision: the camera stops a little before walls the head leans or walks into
+    float throwGain;     // [Grenade] ThrowStrength: the grenade's speed for the hand's
     int   grenadeArc;    // [Grenade] Trajectory: 0 off, 1 / 2 the line while a grenade is in the hand
     float gravity;       // ... the game's gravity, units per second squared
     float grenadeOpacity; // ... the line's opacity
@@ -222,6 +223,9 @@ static void ReloadWeaponTuning(void)
             memcpy(cfg.offHandAngles, angles, sizeof(angles));
         }
     }
+    cfg.throwGain = GetFloat("Grenade", "ThrowStrength", 2.5f);
+    if (cfg.throwGain < 0.2f) cfg.throwGain = 0.2f;
+    if (cfg.throwGain > 5.0f) cfg.throwGain = 5.0f;
     cfg.offFollow     = GetInt("Hands", "OffHandFollow", 1);
     cfg.fingerTracking = GetInt("Hands", "FingerTracking", 1);
     cfg.freeAngles[0] = GetFloat("Hands", "FreeHandRoll", 0.0f);
@@ -339,7 +343,7 @@ static void LoadConfig(void)
     cfg.fakeHand     = GetInt("Debug", "FakeHand", 0);
     g_testFire       = GetInt("Debug", "TestFire", 0);
     g_probeEyes      = GetInt("Debug", "ProbeEyes", 0);
-    g_fakeHands      = cfg.fakeHmd && GetInt("Debug", "FakeHands", 0);
+    g_fakeHands      = cfg.fakeHmd ? GetInt("Debug", "FakeHands", 0) : 0;
     Controls_FakeHands(g_fakeHands);
     cfg.heightOffset = GetFloat("VR", "HeightOffset", 0.0f);
     cfg.weaponInHand = GetInt("Controllers", "WeaponInHand", 1);
@@ -1410,6 +1414,8 @@ static void ShotOrigin(const vr_pose_t *gun, float out[3])
     }
 }
 
+static BYTE *PlayerClient(void);
+
 static void __cdecl VR_BulletFromGun(BYTE *wp, BYTE *attacker)
 {
     vr_pose_t gun;
@@ -1444,6 +1450,84 @@ static void __cdecl VR_BulletFromGun(BYTE *wp, BYTE *attacker)
                 "crosshair %s %.1f %.1f %.1f", m[0], m[1], m[2], eye[0], eye[1], eye[2], g_lastViewOrg[0], g_lastViewOrg[1], g_lastViewOrg[2],
                 fwd[0], fwd[1], fwd[2], hit[0], hit[1], hit[2], g_crossHitOk ? "at" : "(none)", g_crossHitW[0], g_crossHitW[1], g_crossHitW[2]);
         }
+    }
+}
+
+// A grenade leaves the hand that throws it, at the hand's velocity ([Grenade] ThrowByHand): the game's own sum is given
+// the forward that makes it so. Returns 1 when it is not to be thrown (its pin is still in: it goes back to the others).
+static int __cdecl VR_GrenadeThrow(BYTE *wp, BYTE *thrower)
+{
+    float p[3], v[3], vel[3], m[3], eye[3], body, f, len, speed, up;
+    const BYTE *d;
+    BYTE *ps;
+    int i, what;
+    if (g_mode != MODE_VR || thrower != (BYTE *)ADDR_g_entities || !g_lastWorld) return 0;
+    what = Controls_TakeThrow(p, v);
+    if (!what) return 0;
+    d = MEM(const BYTE *, wp + 0x3c);
+    ps = MEM(BYTE *, thrower + GENT_OFS_client);
+    if (!d || !ps) return 0;
+    if (what == 2) {
+        int *clip = (int *)(ps + PS_OFS_ammoclip) + MEM(int, d + WEAPDEF_OFS_clipIndex);
+        (*clip)++;
+        MEM(int, ps + PS_OFS_grenadeTimeLeft) = 0;
+        Log("grenade: let go with its pin in, kept (%d now)", *clip);
+        return 1;
+    }
+    speed = (float)MEM(int, d + WEAPDEF_OFS_projectileSpeed);
+    up = (float)MEM(int, d + WEAPDEF_OFS_projectileSpeedUp);
+    if (speed < 1.0f) return 0;
+    body = BodyYaw(g_lastViewFwd);
+    RotateZ(v, body, vel);
+    for (i = 0; i < 3; i++) vel[i] *= cfg.worldScale * cfg.throwGain;
+    len = sqrtf(Dot(vel, vel));
+    if (len > 1.5f * speed) for (i = 0; i < 3; i++) vel[i] *= 1.5f * speed / len;   // a tracking glitch, or a very strong arm
+    vel[2] -= up;
+    for (i = 0; i < 3; i++) MEM(float, wp + i * 4) = vel[i] / speed;
+    TrackingToWorld(p, g_lastViewOrg, body, m);
+    memcpy(eye, wp + 0x24, 12);
+    f = WorldTrace(eye, m, 0, MASK_PHYSICS, NULL, NULL);
+    if (f < 1.0f)   // the hand is through a wall: a little short of it
+        for (i = 0; i < 3; i++) m[i] = eye[i] + (m[i] - eye[i]) * (f > 0.2f ? f - 0.2f : 0.0f);
+    memcpy(wp + 0x24, m, 12);
+    Log("grenade: thrown, the hand at %.1f m/s (%.1f %.1f %.1f), the grenade at %.1f m/s, from %.0f %.0f %.0f from the eye, fuse %d ms",
+        sqrtf(Dot(v, v)), v[0], v[1], v[2], (len > 1.5f * speed ? 1.5f * speed : len) / cfg.worldScale, m[0] - eye[0], m[1] - eye[1], m[2] - eye[2],
+        MEM(int, ps + PS_OFS_grenadeTimeLeft));
+    return 0;
+}
+
+static __declspec(naked) void hk_GrenadeThrow(void)
+{
+    __asm {
+        pushad
+        push dword ptr [esp + 36]   // the thrower (the 1st argument, over pushad and the return address)
+        push eax
+        call VR_GrenadeThrow
+        add esp, 8
+        test eax, eax
+        popad                       // keeps the flags
+        jnz keep
+        push ADDR_GrenadeThrow
+        ret
+    keep:
+        ret
+    }
+}
+
+// The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken).
+static void HoldFuse(void)
+{
+    BYTE *ps = PlayerClient();
+    const BYTE *d;
+    int w;
+    if (!Controls_PinIn() || !ps) return;
+    __try {
+        if (!(MEM(int, ps + PS_OFS_pmFlags) & 0x10) || MEM(int, ps + PS_OFS_weaponstate) != WEAPSTATE_OFFHAND_HOLD) return;
+        w = MEM(int, ps + PS_OFS_offhandWeapon);
+        if (w <= 0 || w > MEM(int, ADDR_bg_numWeapons) || !(d = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4))) return;
+        if (MEM(int, d + WEAPDEF_OFS_weaponType) == WEAPTYPE_GRENADE && MEM(int, ps + PS_OFS_grenadeTimeLeft) > 0)
+            MEM(int, ps + PS_OFS_grenadeTimeLeft) = MEM(int, d + WEAPDEF_OFS_fuseTime);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
 
@@ -1747,7 +1831,7 @@ static void UpdateViewAngles(void)
         // game uses it
         TrackingRel(useAt, dir);
         hand = g_aimHand;   // not a change of the aim's source
-    } else if (Controls_ThrowDir(throwDir)) {
+    } else if (!Controls_ThrowByHand() && Controls_ThrowDir(throwDir)) {
         // a grenade on its way out of the off hand: the game throws it along the view, so the view
         // follows the throwing hand's motion until it has left
         for (i = 0; i < 3; i++) dir[i] = throwDir[i];
@@ -2503,7 +2587,8 @@ static void SwingMelee(float dt)
     vr_pose_t gun;
     DWORD now = GetTickCount();
     int i, j, k, nearEnt = 0;
-    if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || !GunPose(&gun)) { prevValid = 0; return; }
+    if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || !GunPose(&gun) ||
+        Controls_GrenadeHand() == Controls_DominantHand()) { prevValid = 0; return; }   // (a grenade in that hand: a throw is no blow)
     body = BodyYaw(g_lastViewFwd);
     for (k = 0; k < SWING_POINTS; k++) {
         float s = -0.3f + 0.8f * k / (SWING_POINTS - 1);   // metres along the gun from the grip
@@ -2611,6 +2696,8 @@ static void UpdateGrenadeArc(void)
     {
         float dummy[3];
         if (Controls_ThrowDir(dummy)) return;   // let go: on its way
+        // thrown by hand: it goes as the arm swings, which cannot be shown before
+        if (Controls_ThrowByHand() && Controls_GrenadeHand() >= 0) return;
     }
     __try {
         w = ViewWeaponIndex();
@@ -3114,6 +3201,7 @@ static void ControllersFrame(void)
     UpdateLadder();
     UpdateTeleport(dt);
     UpdateHudMode();
+    HoldFuse();
     UpdateGrenadeArc();
     UpdateDamageHaptics();
     UpdateVignette(dt);
@@ -3491,6 +3579,9 @@ static int InstallHooks(void)
     // the player's shots from the gun (checked; once per process)
     if (MEM(BYTE, ADDR_Bullet_Fire_call) == 0xE8 && ADDR_Bullet_Fire_call + 5 + MEM(DWORD, ADDR_Bullet_Fire_call + 1) != (DWORD)hk_BulletFire)
         PatchCall(ADDR_Bullet_Fire_call, ADDR_Bullet_Fire, hk_BulletFire);
+    // the player's grenades from the hand (the same)
+    Controls_SetThrowHook(ADDR_GrenadeThrow_call + 5 + MEM(DWORD, ADDR_GrenadeThrow_call + 1) == (DWORD)hk_GrenadeThrow ||
+                          PatchCall(ADDR_GrenadeThrow_call, ADDR_GrenadeThrow, hk_GrenadeThrow));
     // the effects camera's sphere tests (decals, effects): their calls (checked; once per process)
     {
         static const DWORD sites[5] = { 0x4802e0, 0x482610, 0x48283d, 0x4841a0, 0x4ad743 };
