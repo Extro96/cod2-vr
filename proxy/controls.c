@@ -261,6 +261,7 @@ int Controls_GunHand(vr_pose_t *out)
 }
 
 int Controls_TwoHanded(void) { return g_in.active && g_gunValid && g_twoHand; }
+const finger_bends_t *Controls_Fingers(int h) { return g_in.active && g_in.handValid[h] && g_in.fingersValid[h] ? &g_in.fingers[h] : NULL; }
 int Controls_Support(void) { return g_in.active && g_gunValid && g_support; }
 void Controls_HandInput(int h, float *grip, float *trigger)
 {
@@ -905,7 +906,7 @@ static void GripUse(int dom, int zd, int off, int zo)
 
 // ---- [Debug] FakeHands: scripted controllers, for tests without a headset ----
 // The gun hand holds still; the off hand goes through FAKE_STEPS poses of FAKE_SECS each, then the weapon is changed.
-#define FAKE_STEPS 10
+#define FAKE_STEPS 15
 #define FAKE_SECS 1.5f
 static int   g_fakeHands, g_fakeStep = -1;
 static float g_fakeIn;      // seconds into the step
@@ -915,8 +916,9 @@ int  Controls_FakeStep(int *settled) { *settled = g_fakeIn > FAKE_SECS * 0.7f; r
 
 static void FakeInput(vr_input_t *in, int dom)
 {
-    // the off hand: its place (forward, inwards, up), its forward and up axes likewise; grip, trigger; 1 = place from the gun hand
-    static const struct { float p[3], f[3], u[3], grip, trigger; int onGun; } st[FAKE_STEPS] = {
+    // the off hand: its place (forward, inwards, up), its forward and up axes likewise; grip, trigger; 1 = place from the gun hand;
+    // finger sensors: 0 = none, 1 .. 5 = only the index, middle, ring, little finger, thumb closed
+    static const struct { float p[3], f[3], u[3], grip, trigger; int onGun, finger; } st[FAKE_STEPS] = {
         { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 0, 0, 0 },         // open
         { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 1, 0, 0 },         // the index points
         { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 1, 1, 0 },         // a fist
@@ -927,6 +929,11 @@ static void FakeInput(vr_input_t *in, int dom)
         { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 0, 0, 0 },         // let go
         { { 0.30f, -0.02f, -0.04f }, { 1, 0, 0 }, { 0, 0, 1 }, 1, 0, 1 },        // on the handguard
         { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 0, 0, 0 },         // let go
+        { { 0.35f, 0.08f, -0.06f }, { 0, 0, 1 }, { 0, -1, 0 }, 0, 0, 0, 1 },   // fingers up, the palm to the face
+        { { 0.35f, 0.08f, -0.06f }, { 0, 0, 1 }, { 0, -1, 0 }, 0, 0, 0, 2 },
+        { { 0.35f, 0.08f, -0.06f }, { 0, 0, 1 }, { 0, -1, 0 }, 0, 0, 0, 3 },
+        { { 0.35f, 0.08f, -0.06f }, { 0, 0, 1 }, { 0, -1, 0 }, 0, 0, 0, 4 },
+        { { 0.35f, 0.08f, -0.06f }, { 0, 0, 1 }, { 0, -1, 0 }, 0, 0, 0, 5 },
     };
     static DWORD start;
     int off = 1 - dom, i, n;
@@ -950,6 +957,13 @@ static void FakeInput(vr_input_t *in, int dom)
         o->axis[2][i] = st[n].u[i] * m;
     }
     Cross3(o->axis[2], o->axis[0], o->axis[1]);
+    if (st[n].finger) {
+        static const finger_bends_t open = { { { 12, 15, 8 }, { 14, 18, 10 }, { 16, 20, 10 }, { 18, 20, 10 }, { 40, 10, 5, 8 } } };
+        static const finger_bends_t shut = { { { 70, 95, 45 }, { 75, 98, 50 }, { 75, 95, 48 }, { 72, 88, 48 }, { 25, 38, 20, 45 } } };
+        in->fingersValid[off] = 1;
+        in->fingers[off] = open;
+        memcpy(in->fingers[off].b[st[n].finger - 1], shut.b[st[n].finger - 1], sizeof(open.b[0]));
+    }
     // the grip closes a moment after the hand is there
     if (g_fakeIn > 0.2f) { in->grip[off] = st[n].grip; in->trigger[off] = st[n].trigger; }
 }

@@ -31,6 +31,11 @@ static PFN_xrGetInstanceProcAddr xrGetInstanceProcAddr;
 XR_FUNCS(X)
 #undef X
 static PFN_xrCreateInstance xrCreateInstance_;
+// the fingers, one by one: optional (NULL without the extension)
+static PFN_xrCreateHandTrackerEXT  xrCreateHandTrackerEXT_;
+static PFN_xrDestroyHandTrackerEXT xrDestroyHandTrackerEXT_;
+static PFN_xrLocateHandJointsEXT   xrLocateHandJointsEXT_;
+static int g_extHands, g_extHandSource, g_extHandRange;
 
 #define MAX_IMAGES 8
 #define SC_EYE0 0
@@ -73,6 +78,7 @@ static struct {
     XrAction   aPose, aTrigger, aGrip, aStick, aStickClick, aA, aB, aX, aY, aMenu, aHaptic;
     XrPath     handPath[2];
     XrSpace    handSpace[2];
+    XrHandTrackerEXT handTracker[2];
 } xr;
 
 // the image effects of the eyes ([PostFX], set at start)
@@ -280,9 +286,33 @@ static void ChooseRuntime(void)
         Log("OpenXR: no active runtime for 32-bit programs, and none of the %lu installed ones is running", (unsigned long)n);
 }
 
+// The extensions that give each finger, when the runtime has them.
+static int HandExtensions(const char **out)
+{
+    PFN_xrEnumerateInstanceExtensionProperties list = NULL;
+    static XrExtensionProperties p[128];
+    uint32_t n = 0, i;
+    int c = 0;
+    g_extHands = g_extHandSource = g_extHandRange = 0;
+    if (XR_FAILED(xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrEnumerateInstanceExtensionProperties", (PFN_xrVoidFunction *)&list)) || !list) return 0;
+    for (i = 0; i < 128; i++) p[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+    if (XR_FAILED(list(NULL, 128, &n, p))) return 0;
+    for (i = 0; i < n; i++) {
+        if (!strcmp(p[i].extensionName, XR_EXT_HAND_TRACKING_EXTENSION_NAME)) g_extHands = 1;
+        else if (!strcmp(p[i].extensionName, XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME)) g_extHandSource = 1;
+        else if (!strcmp(p[i].extensionName, XR_EXT_HAND_JOINTS_MOTION_RANGE_EXTENSION_NAME)) g_extHandRange = 1;
+    }
+    if (!g_extHands) { g_extHandSource = g_extHandRange = 0; return 0; }
+    out[c++] = XR_EXT_HAND_TRACKING_EXTENSION_NAME;
+    if (g_extHandSource) out[c++] = XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME;
+    if (g_extHandRange) out[c++] = XR_EXT_HAND_JOINTS_MOTION_RANGE_EXTENSION_NAME;
+    return c;
+}
+
 static int CreateInstance(void)
 {
-    const char *ext[] = { XR_KHR_D3D11_ENABLE_EXTENSION_NAME };
+    const char *ext[4] = { XR_KHR_D3D11_ENABLE_EXTENSION_NAME };
+    int nExt = 1;
     XrInstanceCreateInfo ci = { XR_TYPE_INSTANCE_CREATE_INFO };
     XrInstanceProperties ip = { XR_TYPE_INSTANCE_PROPERTIES };
 
@@ -290,7 +320,8 @@ static int CreateInstance(void)
     strcpy(ci.applicationInfo.applicationName, "Call of Duty 2 VR");
     strcpy(ci.applicationInfo.engineName, "cod2_vr");
     ci.applicationInfo.apiVersion = XR_API_VERSION_1_0;
-    ci.enabledExtensionCount = 1;
+    nExt += HandExtensions(ext + 1);
+    ci.enabledExtensionCount = nExt;
     ci.enabledExtensionNames = ext;
     {
         XrResult r = xrCreateInstance_(&ci, &xr.instance);
@@ -306,6 +337,11 @@ static int CreateInstance(void)
 #define X(name) xrGetInstanceProcAddr(xr.instance, #name, (PFN_xrVoidFunction *)&name);
     XR_FUNCS(X)
 #undef X
+    if (g_extHands) {
+        xrGetInstanceProcAddr(xr.instance, "xrCreateHandTrackerEXT", (PFN_xrVoidFunction *)&xrCreateHandTrackerEXT_);
+        xrGetInstanceProcAddr(xr.instance, "xrDestroyHandTrackerEXT", (PFN_xrVoidFunction *)&xrDestroyHandTrackerEXT_);
+        xrGetInstanceProcAddr(xr.instance, "xrLocateHandJointsEXT", (PFN_xrVoidFunction *)&xrLocateHandJointsEXT_);
+    }
     if (xrGetInstanceProperties(xr.instance, &ip) == XR_SUCCESS)
         Log("OpenXR runtime: %s %u.%u.%u", ip.runtimeName, XR_VERSION_MAJOR(ip.runtimeVersion),
             XR_VERSION_MINOR(ip.runtimeVersion), XR_VERSION_PATCH(ip.runtimeVersion));
@@ -518,6 +554,31 @@ static void AttachActions(void)
     Log("OpenXR: controller actions attached");
 }
 
+// One tracker per hand, fed by the controllers' finger sensors. Without them the fingers follow the trigger and the grip.
+static void CreateHandTrackers(void)
+{
+    int i;
+    if (!xrCreateHandTrackerEXT_ || !xrDestroyHandTrackerEXT_ || !xrLocateHandJointsEXT_) {
+        Log("fingers: the runtime has no hand tracking, they follow the trigger and the grip");
+        return;
+    }
+    for (i = 0; i < 2; i++) {
+        XrHandTrackerCreateInfoEXT ci = { XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT };
+        XrHandTrackingDataSourceInfoEXT src = { XR_TYPE_HAND_TRACKING_DATA_SOURCE_INFO_EXT };
+        XrHandTrackingDataSourceEXT controller = XR_HAND_TRACKING_DATA_SOURCE_CONTROLLER_EXT;
+        XrResult r;
+        ci.hand = i ? XR_HAND_RIGHT_EXT : XR_HAND_LEFT_EXT;
+        ci.handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT;
+        src.requestedDataSourceCount = 1;
+        src.requestedDataSources = &controller;
+        if (g_extHandSource) ci.next = &src;
+        r = xrCreateHandTrackerEXT_(xr.session, &ci, &xr.handTracker[i]);
+        if (XR_FAILED(r) && ci.next) { ci.next = NULL; r = xrCreateHandTrackerEXT_(xr.session, &ci, &xr.handTracker[i]); }
+        if (XR_FAILED(r)) xr.handTracker[i] = XR_NULL_HANDLE;
+        Log("fingers: %s hand tracker: %s", i ? "right" : "left", ResultStr(r));
+    }
+}
+
 static int CreateSession(LUID gameLuid)
 {
     XrGraphicsRequirementsD3D11KHR req = { XR_TYPE_GRAPHICS_REQUIREMENTS_D3D11_KHR };
@@ -542,6 +603,7 @@ static int CreateSession(LUID gameLuid)
     rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
     CHECK(xrCreateReferenceSpace(xr.session, &rs, &xr.view));
     AttachActions();
+    CreateHandTrackers();
 
     CHECK(xrEnumerateViewConfigurationViews(xr.instance, xr.system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, &n, vcv));
     format = PickFormat();
@@ -647,6 +709,7 @@ void XR_Shutdown(void)
     if (xr.session) {
         if (xr.running) xrEndSession(xr.session);
         for (i = 0; i < SC_COUNT; i++) if (xr.swapchain[i]) xrDestroySwapchain(xr.swapchain[i]);
+        for (i = 0; i < 2; i++) if (xr.handTracker[i]) xrDestroyHandTrackerEXT_(xr.handTracker[i]);
         for (i = 0; i < 2; i++) if (xr.handSpace[i]) xrDestroySpace(xr.handSpace[i]);
         if (xr.local) xrDestroySpace(xr.local);
         if (xr.view) xrDestroySpace(xr.view);
@@ -1262,6 +1325,53 @@ static int GetBool(XrAction a, int hand)
     return XR_SUCCEEDED(xrGetActionStateBoolean(xr.session, &gi, &st)) && st.isActive && st.currentState;
 }
 
+// Each finger of a hand, 0 = not known. In the log: when that changes, and the numbers every 5 s (40 lines at most).
+static int GetFingers(int hand, finger_bends_t *out)
+{
+    static int was[2] = { -1, -1 }, lines;
+    static DWORD next[2];
+    XrHandJointsLocateInfoEXT li = { XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT };
+    XrHandJointsMotionRangeInfoEXT range = { XR_TYPE_HAND_JOINTS_MOTION_RANGE_INFO_EXT };
+    XrHandJointLocationsEXT loc = { XR_TYPE_HAND_JOINT_LOCATIONS_EXT };
+    XrHandTrackingDataSourceStateEXT src = { XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT };
+    XrHandJointLocationEXT joints[XR_HAND_JOINT_COUNT_EXT];
+    float p[XR_HAND_JOINT_COUNT_EXT][3];
+    XrResult r;
+    int i, ok;
+    if (!xr.handTracker[hand]) return 0;
+    memset(joints, 0, sizeof(joints));
+    li.baseSpace = xr.local;
+    li.time = xr.frameState.predictedDisplayTime;
+    // the whole way to a closed fist, not stopped by the controller's handle: the soldier's hand is empty
+    range.handJointsMotionRange = XR_HAND_JOINTS_MOTION_RANGE_UNOBSTRUCTED_EXT;
+    if (g_extHandRange) li.next = &range;
+    if (g_extHandSource) loc.next = &src;
+    loc.jointCount = XR_HAND_JOINT_COUNT_EXT;
+    loc.jointLocations = joints;
+    r = xrLocateHandJointsEXT_(xr.handTracker[hand], &li, &loc);
+    ok = XR_SUCCEEDED(r) && loc.isActive;
+    for (i = 0; ok && i < XR_HAND_JOINT_COUNT_EXT; i++) {
+        if (!(joints[i].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) ok = 0;
+        p[i][0] = joints[i].pose.position.x; p[i][1] = joints[i].pose.position.y; p[i][2] = joints[i].pose.position.z;
+    }
+    ok = ok && FingerBends((const float (*)[3])p, hand == 0, out);
+    if (ok != was[hand] && lines < 40) {
+        lines++;
+        Log("fingers: %s hand %s (%s, active %d, source %d)", hand ? "right" : "left",
+            ok ? "tracked one by one" : "not tracked: trigger and grip", ResultStr(r), (int)loc.isActive, src.isActive ? (int)src.dataSource : -1);
+    }
+    was[hand] = ok;
+    if (ok && lines < 40 && GetTickCount() >= next[hand]) {
+        const float (*b)[4] = (const float (*)[4])out->b;
+        next[hand] = GetTickCount() + 5000;
+        lines++;
+        Log("fingers: %s index %.0f %.0f %.0f, middle %.0f %.0f %.0f, ring %.0f %.0f %.0f, little %.0f %.0f %.0f, thumb %.0f %.0f / %.0f %.0f",
+            hand ? "right" : "left", b[0][0], b[0][1], b[0][2], b[1][0], b[1][1], b[1][2], b[2][0], b[2][1], b[2][2],
+            b[3][0], b[3][1], b[3][2], b[4][0], b[4][1], b[4][2], b[4][3]);
+    }
+    return ok;
+}
+
 void XR_GetInput(vr_input_t *in)
 {
     XrActiveActionSet active = { 0 };
@@ -1289,6 +1399,7 @@ void XR_GetInput(vr_input_t *in)
         }
         in->trigger[i] = GetFloat(xr.aTrigger, i);
         in->grip[i] = GetFloat(xr.aGrip, i);
+        in->fingersValid[i] = GetFingers(i, &in->fingers[i]);
         gi.action = xr.aStick;
         gi.subactionPath = xr.handPath[i];
         if (XR_SUCCEEDED(xrGetActionStateVector2f(xr.session, &gi, &st)) && st.isActive) {

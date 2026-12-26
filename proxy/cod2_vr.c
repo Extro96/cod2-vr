@@ -102,6 +102,7 @@ static struct {
     float armLength;     // [Hands] ArmLength: the player's arm in metres, 0 = from the eye height
     float offHand[3];    // [Hands] OffHandX / Y / Z: cm from the off controller to its wrist bone (forward, left, up)
     int   offFollow;     // [Hands] OffHandFollow: the free hand turns with its controller, whatever the weapon
+    int   fingerTracking; // [Hands] FingerTracking: each finger from the controller's sensors, when it has them
     float freeAngles[3]; // [Hands] FreeHandRoll / Pitch / Yaw: ... turned by this much, degrees
     float offHandAngles[3]; // [Hands] OffHandRoll / Pitch / Yaw: free wrist rotation in degrees
     int   msaa;          // [VR] MSAA: samples per pixel of the eyes, 1 = off
@@ -222,6 +223,7 @@ static void ReloadWeaponTuning(void)
         }
     }
     cfg.offFollow     = GetInt("Hands", "OffHandFollow", 1);
+    cfg.fingerTracking = GetInt("Hands", "FingerTracking", 1);
     cfg.freeAngles[0] = GetFloat("Hands", "FreeHandRoll", 0.0f);
     cfg.freeAngles[1] = GetFloat("Hands", "FreeHandPitch", 0.0f);
     cfg.freeAngles[2] = GetFloat("Hands", "FreeHandYaw", 0.0f);
@@ -1215,6 +1217,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         a.support = a.follow && Controls_Support();
         memcpy(a.freeAngles, cfg.freeAngles, sizeof(a.freeAngles));
         Controls_HandInput(1 - gunHand, &a.offGrip, &a.offTrigger);
+        a.offFingers = cfg.fingerTracking ? Controls_Fingers(1 - gunHand) : NULL;
         a.probe = g_fakeHands ? FakeShot() : 0;
         a.worldScale = cfg.worldScale;
         a.shoulderDown = cfg.shoulder[0];

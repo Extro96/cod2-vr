@@ -19,6 +19,7 @@ typedef struct {
     int   follow;           // [Hands] OffHandFollow: the free hand turns with its controller, its fingers with grip and trigger
     float freeAngles[3];    // ... degrees around its controller's forward, left and up axes
     float offGrip, offTrigger;   // 0 .. 1
+    const finger_bends_t *offFingers;   // each finger on its own, NULL = the grip and the trigger
     int   probe;            // tests: > 0 = log how the free hand sits
     float offHandAngles[3]; // degrees around the free controller's forward, left and up axes
     float dt;

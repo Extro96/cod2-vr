@@ -379,17 +379,41 @@ static void FingerRot(const float v[5], int thumb, int joint, rot_t *r)
     Cross3(x, y, r->c[2]);
 }
 
-// The free hand's fingers: the index closes with the trigger, the three others with the grip, the thumb with the grip.
+// Fingers known one by one, as this skeleton takes them: the spread and the thumb's roll go with the bend.
+static void FromBends(const finger_bends_t *in, fingers_t *o)
+{
+    int f;
+    for (f = 0; f < 4; f++) {
+        float c = in->b[f][0] / 70.0f;
+        c = c < 0 ? 0 : c > 1 ? 1 : c;
+        o->v[f][0] = g_open.v[f][0] + c * (g_fist.v[f][0] - g_open.v[f][0]);
+        o->v[f][1] = in->b[f][0]; o->v[f][2] = in->b[f][1]; o->v[f][3] = in->b[f][2];
+        o->v[f][4] = 0;
+    }
+    o->v[4][0] = in->b[4][0];
+    o->v[4][1] = in->b[4][1];
+    {
+        float c = (in->b[4][2] + in->b[4][3]) / 60.0f;
+        o->v[4][2] = g_open.v[4][2] * (c > 1 ? 0 : 1 - c);
+    }
+    o->v[4][3] = -in->b[4][2];
+    o->v[4][4] = -in->b[4][3];
+}
+
+// The free hand's fingers: each as its sensor has it; without sensors the index closes with the trigger, the others with
+// the grip.
 // on = 0: back to the animation's.
-static void PoseFingers(animMat_t *mats, int on, float grip, float trigger, float dt)
+static void PoseFingers(animMat_t *mats, int on, float grip, float trigger, const finger_bends_t *each, float dt)
 {
     int f, k, i;
-    float a = 1.0f - expf(-dt / 0.045f);
+    float a = 1.0f - expf(-dt / 0.045f), quick = 1.0f - expf(-dt / 0.02f);   // the sensors move by themselves: little to smooth
+    fingers_t real;
+    if (on && each) FromBends(each, &real);
     if (on) {
         for (f = 0; f < 5; f++) for (i = 0; i < 5; i++) {
-            float c = f == 0 ? trigger : grip, to = g_open.v[f][i] + c * (g_fist.v[f][i] - g_open.v[f][i]);
+            float c = f == 0 ? trigger : grip, to = each ? real.v[f][i] : g_open.v[f][i] + c * (g_fist.v[f][i] - g_open.v[f][i]);
             if (g_fingerW < 0.01f) g_fingerNow.v[f][i] = to;
-            else g_fingerNow.v[f][i] += a * (to - g_fingerNow.v[f][i]);
+            else g_fingerNow.v[f][i] += (each ? quick : a) * (to - g_fingerNow.v[f][i]);
         }
     }
     g_fingerW += a * ((on ? 1.0f : 0.0f) - g_fingerW);
@@ -544,7 +568,7 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
                 }
                 if (in->probe) Probe(in, &animHand, hrp ? hrp : &animHand, H, mats[g_rig.wrist[s]].t, ax);
                 PoseArm(mats, s, S, H, hrp, pole, realArm, in->follow);
-                PoseFingers(mats, in->follow && away, in->offGrip, in->offTrigger, in->dt);
+                PoseFingers(mats, in->follow && away, in->offGrip, in->offTrigger, in->offFingers, in->dt);
             } else PoseArm(mats, s, S, H, NULL, pole, realArm, in->follow);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {

@@ -88,6 +88,7 @@ void   XR_PollScreenPress(void);    // ... read on the game's thread (its frame 
 void   XR_ScreenPressReset(void);   // the game's own controls run again: forget the state
 
 // ---- controllers ----
+#include "fingers.h"
 #define VRB_A       0x01
 #define VRB_B       0x02
 #define VRB_X       0x04
@@ -104,6 +105,8 @@ typedef struct {
     float     grip[2];
     float     stick[2][2];   // [hand][x right, y forward]
     unsigned  buttons;       // VRB_*
+    int       fingersValid[2];   // each finger is known on its own (controllers with finger sensors, XR_EXT_hand_tracking)
+    finger_bends_t fingers[2];
 } vr_input_t;
 
 void XR_GetInput(vr_input_t *in);
