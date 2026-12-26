@@ -3,6 +3,7 @@
 #include "cod2_vr.h"
 
 enum { PIN_IN, PIN_PULLED, PIN_GONE };
+enum { CUE_NONE, CUE_RING, CUE_CORD };   // a grenade whose model has no pin of its own: what is drawn for it
 
 typedef struct {
     float eye[3];           // the player's eyes (world)
@@ -21,6 +22,8 @@ typedef struct {
     int   grenade;          // the view weapon is a grenade: its hand goes to gunPos / gunAxis (that hand's controller), the grenade with it
     float gunPos[3];
     int   pin;              // PIN_*: the grenade's pin
+    int   cue;              // CUE_*, and where it is fixed (the grenade's j_gun, units)
+    float cueAt[3];
     int   follow;           // [Hands] OffHandFollow: the free hand turns with its controller, its fingers with grip and trigger
     float freeAngles[3];    // ... degrees around its controller's forward, left and up axes
     float offGrip, offTrigger;   // 0 .. 1
@@ -31,4 +34,6 @@ typedef struct {
 } arms_in_t;
 
 // dobj: the view weapon's; org / ax: its entity's final place (the model space's frame in the world)
+// Where the last Arms_Pose had the cue (world): its end on the grenade, the way it hangs there, a side, the index of the other hand
+int Arms_Cue(float at[3], float dir[3], float side[3], float finger[3]);
 void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_in_t *in);

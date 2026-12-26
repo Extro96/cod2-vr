@@ -590,12 +590,40 @@ static void Probe(const arms_in_t *in, const rot_t *animHand, const rot_t *hand,
         (Dot3(hand->c[0], animHand->c[0]) + Dot3(hand->c[1], animHand->c[1]) + Dot3(hand->c[2], animHand->c[2])) / 3.0f, g_fingerW);
 }
 
+static struct { int ok; float at[3], dir[3], side[3], finger[3]; } g_cue;
+
+int Arms_Cue(float at[3], float dir[3], float side[3], float finger[3])
+{
+    memcpy(at, g_cue.at, 12); memcpy(dir, g_cue.dir, 12); memcpy(side, g_cue.side, 12); memcpy(finger, g_cue.finger, 12);
+    return g_cue.ok;
+}
+
+static void PlaceCue(const animMat_t *mats, const arms_in_t *in, const float org[3], const float ax[3][3])
+{
+    rot_t body;
+    float p[3];
+    int i, f = g_rig.finger[0][2];
+    if (in->cue == CUE_NONE || g_rig.body < 0 || f < 0) return;
+    QuatToRot(&mats[g_rig.body], &body);
+    Apply(&body, in->cueAt, p);
+    for (i = 0; i < 3; i++) p[i] += mats[g_rig.body].t[i];
+    for (i = 0; i < 3; i++) {
+        float s = in->cueAt[2] < 0 ? -1.0f : 1.0f;   // out of the end it is fixed to
+        g_cue.at[i] = org[i] + p[0] * ax[0][i] + p[1] * ax[1][i] + p[2] * ax[2][i];
+        g_cue.finger[i] = org[i] + mats[f].t[0] * ax[0][i] + mats[f].t[1] * ax[1][i] + mats[f].t[2] * ax[2][i];
+        g_cue.dir[i] = s * (body.c[2][0] * ax[0][i] + body.c[2][1] * ax[1][i] + body.c[2][2] * ax[2][i]);
+        g_cue.side[i] = body.c[0][0] * ax[0][i] + body.c[0][1] * ax[1][i] + body.c[0][2] * ax[2][i];
+    }
+    g_cue.ok = 1;
+}
+
 void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_in_t *in)
 {
     animMat_t *mats;
     BYTE *skel;
     float tf[3], tl[3], up[3] = { 0, 0, 1 }, sh[2][3], cm = in->worldScale / 100.0f, realArm;
     int s, i;
+    g_cue.ok = 0;
     if (!dobj) return;
     __try {
         if (!FindRig(dobj)) return;
@@ -666,7 +694,7 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
             } else if (in->grenade && GrenadeHand(mats, in, org, ax, cm, H, &hr)) PoseArm(mats, s, S, H, &hr, pole, realArm, 1);
             else PoseArm(mats, s, S, H, NULL, pole, realArm, in->follow);
         }
-        if (in->grenade) PosePin(mats, in, dobj);
+        if (in->grenade) { PosePin(mats, in, dobj); PlaceCue(mats, in, org, ax); }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         static int logged;
         if (!logged) { logged = 1; Log("arms: fault on the view weapon's skeleton, arms left as the animation has them"); }

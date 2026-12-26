@@ -109,6 +109,7 @@
 #define ADDR_CG_OffhandThrow_call  0x004bb168
 #define ADDR_CG_PlayEntitySound    0x004a34a0
 #define WEAPONINFO_OFS_pullbackSound 0xdc
+#define ADDR_soundAliases          0x00745d30   // [1024], by name hash (0x4282e0): name +0, next +0xc
 #define WEAPONINFO_SIZE            0x1b8
 #define DOBJ_OFS_skel              0x04
 #define DOBJ_OFS_numModels         0x18

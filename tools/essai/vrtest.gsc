@@ -8,8 +8,17 @@ main()
 	add("m1carbine"); add("m1garand"); add("svt40"); add("g43"); add("kar98k"); add("mosin_nagant"); add("enfield"); add("springfield");
 	add("kar98k_sniper"); add("mosin_nagant_sniper"); add("g43_sniper"); add("enfield_scope");
 	add("panzerfaust"); add("panzerschreck");
-	precacheItem("fraggrenade");
-	precacheItem("smoke_grenade_american");
+	// every faction's grenades: one kind of each class is carried at a time (the lower back, the left hip)
+	level.frags = [];
+	level.smokes = [];
+	nade("frags", "fraggrenade", "Grenade americaine Mk 2", "weapon_mk2fraggrenade");
+	nade("frags", "mk1britishfrag", "Grenade britannique Mk 1", "weapon_mk1grenade");
+	nade("frags", "RGD-33russianfrag", "Grenade russe RGD-33", "weapon_russian_handgrenade");
+	nade("frags", "Stielhandgranate", "Grenade allemande Stielhandgranate", "weapon_nebelhandgrenate");
+	nade("smokes", "smoke_grenade_american", "Fumigene americain AN-M8", "weapon_us_smoke_grenade");
+	nade("smokes", "smoke_grenade_british", "Fumigene britannique No. 77", "weapon_brit_smoke_grenade");
+	nade("smokes", "smoke_grenade_russian", "Fumigene russe RDG-1", "weapon_brit_smoke_grenade");
+	nade("smokes", "smoke_grenade_german", "Fumigene allemand Nebelhandgranate", "weapon_nb39_smokegrenade");
 	precacheItem("binoculars");
 	precacheModel("xmodel/viewmodel_hands_russian");
 
@@ -26,9 +35,8 @@ main()
 	level.player giveWeapon("binoculars");
 	level.player giveWeapon("tt30");
 	level.player giveWeapon("ppsh");
-	level.player giveWeapon("fraggrenade");
-	level.player giveWeapon("smoke_grenade_american");
-	level.player switchToOffhand("fraggrenade");
+	carry(level.smokes, 0);
+	carry(level.frags, 0);
 	level.player switchToWeapon("tt30");
 
 	// the weapons on 300 degrees, the way to the grenade targets left open in front
@@ -42,8 +50,18 @@ main()
 		yaw = level.yaw + 30 + 300.0 * i / (level.weapons.size - 1);
 		thread rack(level.weapons[i], along(center, yaw, 105) + (0, 0, 34), yaw);
 	}
+	// the grenades in the gap of the ring, on both sides of the way to the targets: explosive ones on the left, smoke on the right
+	for (i = 0; i < 4; i++)
+	{
+		show_nade(level.frags[i], along(center, level.yaw + 5 + 4 * i, 90) + (0, 0, 32));
+		show_nade(level.smokes[i], along(center, level.yaw - 5 - 4 * i, 90) + (0, 0, 32));
+	}
+	thread nade_choice();
 	thread ammo();
 	thread grenade_range(center);
+	if (getcvar("vr_nade") == "all") thread nade_tour(0);
+	if (getcvar("vr_nade") == "smoke") thread nade_tour(4);
+	if (getcvar("vr_nade") == "pick") thread nade_pick();
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
 }
@@ -52,6 +70,102 @@ add(name)
 {
 	precacheItem(name);
 	level.weapons[level.weapons.size] = name;
+}
+
+nade(class, name, text, model)
+{
+	precacheItem(name);
+	precacheModel("xmodel/" + model);
+	n = spawnstruct();
+	n.name = name;
+	n.text = text;
+	n.model = model;
+	if (class == "frags") level.frags[level.frags.size] = n;
+	else level.smokes[level.smokes.size] = n;
+}
+
+// The player carries this kind and none of the others of its class.
+carry(kinds, n)
+{
+	for (i = 0; i < kinds.size; i++)
+		if (i != n) level.player takeWeapon(kinds[i].name);
+	level.player giveWeapon(kinds[n].name);
+	level.player giveMaxAmmo(kinds[n].name);
+	level.player switchToOffhand(kinds[n].name);
+	if (kinds[0].name == level.frags[0].name) level.frag = kinds[n].name;
+	else level.smoke = kinds[n].name;
+}
+
+show_nade(n, origin)
+{
+	n.ent = prop(n.model, origin, level.yaw + 90);
+}
+
+// The use button, looking at one of them: it is carried instead of the other one of its class (the game itself does not
+// let a grenade be exchanged as a weapon is).
+nade_choice()
+{
+	while (1)
+	{
+		if (level.player useButtonPressed())
+		{
+			aim = anglesToForward(level.player getPlayerAngles());
+			eye = level.player.origin + (0, 0, 60);
+			best = 0.985;	// 10 degrees
+			kinds = undefined;
+			which = 0;
+			for (i = 0; i < 8; i++)
+			{
+				list = level.frags;
+				if (i > 3) list = level.smokes;
+				to = list[i % 4].ent.origin - eye;
+				dot = vectorDot(aim, vectorNormalize(to));
+				if (dot > best && distance(to, (0, 0, 0)) < 110)
+				{
+					best = dot;
+					kinds = list;
+					which = i % 4;
+				}
+			}
+			if (isdefined(kinds))
+			{
+				carry(kinds, which);
+				println("vrtest: " + kinds[which].name + " taken");
+				iprintlnbold(kinds[which].text);
+			}
+			while (level.player useButtonPressed())
+				wait 0.05;
+		}
+		wait 0.05;
+	}
+}
+
+// vr_nade all, or smoke (with FakeHands=3; smoke: LowerBack=smokegrenade too): every kind in turn, the next one after each throw.
+nade_tour(first)
+{
+	for (i = first; i < 8; i++)
+	{
+		if (i < 4) carry(level.frags, i);
+		else carry(level.smokes, i - 4);
+		println("vrtest: carries " + level.frag + " / " + level.smoke);
+		level waittill("thrown");
+		wait 0.4;
+	}
+}
+
+// vr_nade pick (with the use key pressed): each place of the grenades in turn.
+nade_pick()
+{
+	center = level.player.origin;
+	wait 1;
+	for (i = 0; i < 8; i++)
+	{
+		yaw = level.yaw + 5 + 4 * i;
+		if (i > 3) yaw = level.yaw - 5 - 4 * (i - 4);
+		println("vrtest: at the grenade " + i);
+		look(along(center, yaw, 40), yaw, 29);
+		wait 1.6;
+	}
 }
 
 // One place of the ring: the weapon stands there muzzle up, and another one comes 2 s after it was taken.
@@ -91,8 +205,8 @@ ammo()
 		if (weapon != "none") level.player giveMaxAmmo(weapon);
 		weapon = level.player getWeaponSlotWeapon("primaryb");
 		if (weapon != "none") level.player giveMaxAmmo(weapon);
-		level.player giveMaxAmmo("fraggrenade");
-		level.player giveMaxAmmo("smoke_grenade_american");
+		level.player giveMaxAmmo(level.frag);
+		level.player giveMaxAmmo(level.smoke);
 		level.player.health = level.player.maxhealth;
 		wait 1;
 	}

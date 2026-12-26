@@ -37,6 +37,7 @@ int  Controls_ThrowDir(float dir[3]);
 // Grenades thrown by hand ([Grenade] ThrowByHand): needs the game's throw hooked (cod2_vr.c), which says so here.
 void Controls_SetThrowHook(int ok);
 int  Controls_ThrowByHand(void);
+int  Controls_PinHeld(void);            // the other hand is closed on the pin, still in
 int  Controls_PinInHand(void);          // ... and that hand has not opened since
 int  Controls_PinPulled(void);          // the other hand has just pulled the pin, once
 int  Controls_PinIn(void);              // the grenade in the hand still has its pin: its fuse does not burn yet

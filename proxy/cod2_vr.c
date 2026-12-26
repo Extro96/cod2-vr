@@ -223,7 +223,7 @@ static void ReloadWeaponTuning(void)
             memcpy(cfg.offHandAngles, angles, sizeof(angles));
         }
     }
-    cfg.throwGain = GetFloat("Grenade", "ThrowStrength", 2.5f);
+    cfg.throwGain = GetFloat("Grenade", "ThrowStrength", 3.0f);
     if (cfg.throwGain < 0.2f) cfg.throwGain = 0.2f;
     if (cfg.throwGain > 5.0f) cfg.throwGain = 5.0f;
     cfg.offFollow     = GetInt("Hands", "OffHandFollow", 1);
@@ -1141,6 +1141,54 @@ static int ArmsHidden(void)
     return hidden;
 }
 
+// The pin of a grenade whose model has none: a ring, or the German ones' cord and its bead. On the grenade while it is in,
+// stretched as the other hand pulls the cord, then hanging from that hand until it opens. Drawn over everything.
+static void DrawPinCue(int cue, int pin, const vr_pose_t *gun, const float hand[3], const float hax[3][3])
+{
+    static const float ring[4] = { 0.72f, 0.66f, 0.45f, 1 }, cord[4] = { 0.80f, 0.76f, 0.66f, 1 }, bead[4] = { 0.92f, 0.90f, 0.84f, 1 };
+    float w[4][3], v[4][3], pts[17][3], *at, *dir, *side, *finger;
+    int i, k, n;
+    if (!Arms_Cue(w[0], w[1], w[2], w[3])) return;
+    // into tracking space by the hand that holds the grenade (its place and axes are known in both)
+    for (n = 0; n < 4; n++) {
+        float d[3], l;
+        int point = n == 0 || n == 3;
+        for (i = 0; i < 3; i++) { d[i] = point ? (w[n][i] - hand[i]) / cfg.worldScale : w[n][i]; v[n][i] = point ? gun->pos[i] : 0; }
+        for (k = 0; k < 3; k++) { l = Dot(d, hax[k]); for (i = 0; i < 3; i++) v[n][i] += l * gun->axis[k][i]; }
+    }
+    at = v[0]; dir = v[1]; side = v[2]; finger = v[3];
+    if (pin == PIN_PULLED) { at = finger; dir[0] = dir[1] = 0; dir[2] = -1; }
+    if (cue == CUE_RING) {
+        const float r = 0.013f;
+        float len = Dot(side, dir);
+        for (i = 0; i < 3; i++) side[i] -= dir[i] * len;
+        len = sqrtf(Dot(side, side));
+        if (len < 1e-3f) return;
+        for (k = 0; k <= 16; k++) {
+            float t = k * 6.2831853f / 16;
+            for (i = 0; i < 3; i++) pts[k][i] = at[i] + dir[i] * r * (1 - cosf(t)) + side[i] / len * r * sinf(t);
+        }
+        XR_SetPath((const float (*)[3])pts, 17, 0.0025f, ring);
+    } else {
+        for (i = 0; i < 3; i++) {
+            pts[0][i] = at[i];
+            pts[1][i] = Controls_PinHeld() ? finger[i] : at[i] + dir[i] * 0.045f;
+            pts[2][i] = pts[1][i] + (Controls_PinHeld() ? 0 : dir[i]) * 0.009f;
+            if (Controls_PinHeld() && i == 2) pts[2][i] -= 0.009f;
+        }
+        XR_SetPath((const float (*)[3])pts, 2, 0.002f, cord);
+        XR_SetPath((const float (*)[3])(pts + 1), 2, 0.009f, bead);
+    }
+    if (g_fakeHands) {
+        static DWORD next;
+        if (GetTickCount() >= next) {
+            next = GetTickCount() + 100;
+            Log("pin cue: %d %d at %.3f %.3f %.3f dir %.2f %.2f %.2f finger %.3f %.3f %.3f", cue, pin, at[0], at[1], at[2], dir[0], dir[1], dir[2],
+                finger[0], finger[1], finger[2]);
+        }
+    }
+}
+
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
 {
     const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
@@ -1221,6 +1269,18 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             const BYTE *def = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4);
             a.grenade = def && MEM(int, def + WEAPDEF_OFS_weaponType) == WEAPTYPE_GRENADE;
             a.pin = Controls_PinIn() ? PIN_IN : Controls_PinInHand() ? PIN_PULLED : PIN_GONE;
+            if (a.grenade && a.pin != PIN_GONE) {
+                // the models without a pin of their own (their j_gun: x, y across, z along)
+                static const struct { const char *name; int cue; float at[3]; } cues[] = {
+                    { "stielhandgranate", CUE_CORD, { 0.06f, 0.09f, -5.47f } },       // the cord in the handle's end
+                    { "smoke_grenade_german", CUE_CORD, { 0.06f, 0.09f, -5.47f } },
+                    { "rgd-33russianfrag", CUE_RING, { -0.05f, 0.07f, -3.81f } },
+                    { "smoke_grenade_british", CUE_RING, { 0.34f, 0.41f, 2.46f } },
+                };
+                const char *name = MEM(const char *, def);
+                for (i = 0; name && i < sizeof(cues) / sizeof(cues[0]); i++)
+                    if (!_stricmp(name, cues[i].name)) { a.cue = cues[i].cue; memcpy(a.cueAt, cues[i].at, sizeof(a.cueAt)); }
+            }
         }
         a.rightHanded = gunHand;
         a.follow = cfg.offFollow;
@@ -1242,6 +1302,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         if (a.dt > 0.1f) a.dt = 0.1f;
         last = now;
         if (w > 0 && w < 256) Arms_Pose(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, &a);
+        if (a.cue) DrawPinCue(a.cue, a.pin, &gun, hand, (const float (*)[3])hax);
     }
 }
 
@@ -1571,6 +1632,16 @@ static void PinSound(void)
     int w = ViewWeaponIndex(), snd;
     if (!Controls_PinPulled() || !InLevel() || w <= 0 || w > MEM(int, ADDR_bg_numWeapons)) return;
     snd = MEM(int, ADDR_weaponInfo + w * WEAPONINFO_SIZE + WEAPONINFO_OFS_pullbackSound);
+    if (!snd) {   // the German and Russian ones have none: the American one's (the sound aliases: 0x745d30, 1024 lists by name)
+        DWORD k, a;
+        __try {
+            for (k = 0; k < 1024 && !snd; k++)
+                for (a = MEM(DWORD, ADDR_soundAliases + k * 4); a; a = MEM(DWORD, a + 0x0c))
+                    if (MEM(const char *, a) && !_stricmp(MEM(const char *, a), "weap_fraggrenade_pin")) { snd = (int)a; break; }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            snd = 0;
+        }
+    }
     Log("grenade: pin sound %s", snd ? "played" : "missing");
     if (!snd) return;
     __asm {

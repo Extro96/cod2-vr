@@ -718,6 +718,7 @@ static double Seconds(void)
 void Controls_SetThrowHook(int ok) { g_throwHook = ok; }
 int  Controls_ThrowByHand(void) { return ccfg.throwByHand && g_throwHook; }
 static int g_pinPulled;
+int  Controls_PinHeld(void) { return g_pinHeld; }
 int  Controls_PinInHand(void) { return g_grenadeHand >= 0 && !g_pinIn && g_pinHand >= 0; }
 int  Controls_PinPulled(void) { int p = g_pinPulled; g_pinPulled = 0; return p; }
 int  Controls_PinIn(void) { return g_grenadeHand >= 0 && g_pinIn; }
@@ -1093,7 +1094,8 @@ static void FakeInput(vr_input_t *in, int dom)
     if (g_fakeIn > 0.2f) { in->grip[off] = st[n].grip; in->trigger[off] = st[n].trigger; }
 }
 
-// FakeHands=2: grenades taken at the lower back and thrown, one every FAKE_THROW seconds.
+// FakeHands=2: grenades taken at the lower back and thrown, one every FAKE_THROW seconds; 3: only the first case, quicker
+// (every kind of grenade: vr_nade in vrtest.gsc).
 #define FAKE_THROW 8.0f
 static float FakeGlide(float t, float from, float to) { t = (t - from) / (to - from); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
 
@@ -1112,8 +1114,8 @@ static void FakeThrows(vr_input_t *in, int dom)
     float t, hs, os, u, k, back[3], front[3], up[3], dir[3];
     if (!start) start = Seconds();
     t = (float)(Seconds() - start);
-    n = (int)(t / FAKE_THROW);
-    t -= n * FAKE_THROW;
+    if (g_fakeHands == 3) { n = (int)(t / 5.7f); t -= n * 5.7f - 1.0f; }
+    else { n = (int)(t / FAKE_THROW); t -= n * FAKE_THROW; }
     memset(in, 0, sizeof(*in));
     in->active = in->handValid[0] = in->handValid[1] = 1;
     for (h = 0; h < 2; h++) for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
@@ -1121,7 +1123,7 @@ static void FakeThrows(vr_input_t *in, int dom)
     i = t < 3.0f ? -1 : t < 3.9f ? 0 : t < 4.5f ? 1 : t < 5.5f ? 2 : 3;
     g_fakeStep = i < 0 ? -1 : n * 4 + i;
     g_fakeIn = (i == 0 && t > 3.2f) || (i == 1 && t > 4.2f) || (i == 2 && t > 5.2f) || (i == 3 && t > 5.8f) ? FAKE_SECS : 0;
-    n %= cases;
+    n = g_fakeHands == 3 ? 0 : n % cases;
     h = c[n].gunHand ? dom : 1 - dom;
     o = 1 - h;
     hs = h ? -1.0f : 1.0f; os = -hs;   // left is +y
@@ -1162,7 +1164,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     int dom = ccfg.rightHanded ? 1 : 0, off = 1 - dom, ms, zd, zo;
     int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0, pin;
 
-    if (g_fakeHands == 2) FakeThrows(&g_in, dom);
+    if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
     g_moveF = g_moveR = 0;
