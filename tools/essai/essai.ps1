@@ -6,7 +6,7 @@
 param([string]$Carte='vrtest',[int]$Faux=0,[string]$Plus='',[string]$Touche='',[string]$Ini="$PSScriptRoot\faux.ini")
 $ErrorActionPreference='Stop'
 $repo=(Resolve-Path "$PSScriptRoot\..\..").Path; $home2="$repo\.local\essai"
-$steam="${env:ProgramFiles(x86)}\Steam"; $g="$steam\steamapps\common\Call of Duty 2"; $t0=Get-Date
+$steam=(Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath; $steam=if($steam){ $steam.Replace('/','\') } else { "${env:ProgramFiles(x86)}\Steam" }; $g="$steam\steamapps\common\Call of Duty 2"; $t0=Get-Date
 function Say($m){ '{0,4:0} s  {1}' -f ((Get-Date)-$t0).TotalSeconds,$m }
 if(Get-Process CoD2SP_s -ErrorAction SilentlyContinue){ throw 'Le jeu tourne deja : ferme-le avant de relancer un essai.' }
 
@@ -16,7 +16,7 @@ if(-not (Test-Path "$home2\main\players")){ Copy-Item "$g\main\players" "$home2\
 $bsp="$home2\main\maps\vrtest.d3dbsp"
 $srcTime=(Get-ChildItem $PSScriptRoot -Include *.py,*.gsc,*.menu -Recurse | Measure-Object LastWriteTime -Maximum).Maximum
 if(-not (Test-Path $bsp) -or (Get-Item $bsp).LastWriteTime -lt $srcTime){
-  & python "$PSScriptRoot\carte.py" $g $home2
+  if(Get-Command py -ErrorAction SilentlyContinue){ & py -3 "$PSScriptRoot\carte.py" $g $home2 } else { & python "$PSScriptRoot\carte.py" $g $home2 }
   if($LASTEXITCODE){ throw 'la carte d''essai n''a pas pu etre fabriquee' }
 }
 
