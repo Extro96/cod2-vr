@@ -165,6 +165,7 @@ Les points de cette partie en dépendent.
   - Note : `manual_reload` a déjà un réglage dans `cod2_vr.ini` (`[ManualReload] Enabled`), rien de séparé pour le bolt action.
 - [ ] Surlignage des parties mobiles des armes lorsqu'un rechargement est nécessaire (possibilité d'utiliser le jaune
       clignotant comme pour les objectifs ?)
+  - [ ] Le clignotement est une option à part, activable / désactivable
 - [ ] Retirer le chargeur et regarder dedans permet de voir le nombre de munitions restantes
   - [ ] Ajouter des positions de prise sur la base des chargeurs pour les retirer (attention pour la MP40, je crois)
   - [ ] Pour les fusils bolt action, il faut tirer le levier en arrière

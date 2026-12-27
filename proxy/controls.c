@@ -1125,7 +1125,8 @@ static void FakeGrips(vr_input_t *in, int dom)
     g_fakeIn = (n & 1) && t > 0.35f ? FAKE_SECS : 0;
 }
 
-// FakeHands=2: grenades taken at the lower back and thrown, one every FAKE_THROW seconds; 3: only the first case, quicker; 5: the same, from the lower back and the hip in turn
+// FakeHands=2: grenades taken at the lower back and thrown, one every FAKE_THROW seconds; 3: only the first case, quicker; 5: the same, from the lower back and the hip in turn;
+// 6: each one held 5 s longer than usual, its pin pulled, more than any fuse
 // (every kind of grenade: vr_nade in vrtest.gsc).
 #define FAKE_THROW 8.0f
 static float FakeGlide(float t, float from, float to) { t = (t - from) / (to - from); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
@@ -1146,6 +1147,7 @@ static void FakeThrows(vr_input_t *in, int dom)
     if (!start) start = Seconds();
     t = (float)(Seconds() - start);
     if (g_fakeHands == 3 || g_fakeHands == 5) { n = (int)(t / 5.7f); t -= n * 5.7f - 1.0f; }
+    else if (g_fakeHands == 6) { n = (int)(t / 12.0f); t -= n * 12.0f; t = t < 5.4f ? t : t < 10.4f ? 5.4f : t - 5.0f; }   // the arm waits at the back
     else { n = (int)(t / FAKE_THROW); t -= n * FAKE_THROW; }
     memset(in, 0, sizeof(*in));
     in->active = in->handValid[0] = in->handValid[1] = 1;
@@ -1155,7 +1157,7 @@ static void FakeThrows(vr_input_t *in, int dom)
     g_fakeStep = i < 0 ? -1 : n * 4 + i;
     g_fakeIn = (i == 0 && t > 3.2f) || (i == 1 && t > 4.2f) || (i == 2 && t > 5.2f) || (i == 3 && t > 5.8f) ? FAKE_SECS : 0;
     hip = g_fakeHands == 5 && (n & 1);
-    n = g_fakeHands == 3 || g_fakeHands == 5 ? 0 : n % cases;
+    n = g_fakeHands == 3 || g_fakeHands >= 5 ? 0 : n % cases;
     h = c[n].gunHand ? dom : 1 - dom;
     o = 1 - h;
     hs = h ? -1.0f : 1.0f; os = -hs;   // left is +y

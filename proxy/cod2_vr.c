@@ -1837,17 +1837,21 @@ static void PinSound(void)
     }
 }
 
-// The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken).
+// The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's
+// starts as it leaves the hand: held, it never goes off there.
 static void HoldFuse(void)
 {
     BYTE *ps = PlayerClient();
     const BYTE *d;
     int w;
-    if (!Controls_PinIn() || !ps) return;
+    if (!ps) return;
     __try {
+        const char *name;
         if (!(MEM(int, ps + PS_OFS_pmFlags) & 0x10) || MEM(int, ps + PS_OFS_weaponstate) != WEAPSTATE_OFFHAND_HOLD) return;
         w = MEM(int, ps + PS_OFS_offhandWeapon);
         if (w <= 0 || w > MEM(int, ADDR_bg_numWeapons) || !(d = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4))) return;
+        name = MEM(const char *, d);
+        if (!Controls_PinIn() && (!name || _strnicmp(name, "smoke_grenade", 13))) return;
         if (MEM(int, d + WEAPDEF_OFS_weaponType) == WEAPTYPE_GRENADE && MEM(int, ps + PS_OFS_grenadeTimeLeft) > 0)
             MEM(int, ps + PS_OFS_grenadeTimeLeft) = MEM(int, d + WEAPDEF_OFS_fuseTime);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
