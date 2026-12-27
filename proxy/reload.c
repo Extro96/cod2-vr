@@ -2,8 +2,8 @@
 //
 //   reload button           the magazine falls out (a round in the chamber stays; the rest goes back to the reserve)
 //   free grip at the waist  takes a new magazine; letting go drops it
-//   up into the gun's well  a third of the way in, the hand opens, turns under the magazine and pushes it home by itself
-//                           (two controllers cannot come as near as two hands). A round is still in the chamber: ready
+//   up into the gun's well  a quarter of the way in, the hand opens and turns under the magazine; the player's hand then
+//                           pushes it home, a grip no longer needed. A round is still in the chamber: ready
 //   chamber empty           the slide is held back: pull it with the free hand and let go, or press the reload button
 //
 // The game's own reload never starts for these weapons: both places that start it (PM_CheckForReload's tail jump and the
@@ -46,19 +46,28 @@ static const spec_t g_specs[] = {
       { { -1.55f, 3.75f, 0.8f }, { 0.40f, -0.90f, -0.12f }, { -0.05f, -0.10f, -1.0f } }, { 148, 669, 152, 412, 0 } },
 };
 
-enum { MAG_IN, MAG_OUT, MAG_HELD, MAG_PUSH };   // MAG_PUSH: in the well, the palm pushes it home
-#define PIVOT_SECS 0.22f    // the hand turns under it ...
-#define PUSH_SECS  0.16f    // ... and pushes
+enum { MAG_IN, MAG_OUT, MAG_HELD, MAG_PUSH };   // MAG_PUSH: in the well, the palm under it
+#define PIVOT_SECS 0.15f    // the hand turns under it
+#define PUSH_SLACK 1.5f     // cm the hand comes back before it pushes again (a hand that trembles does not push)
 typedef struct { int mag, needRack; } wstate_t;
 
-static struct { int enabled, simulate; float insertCm, slideCm; } rcfg;
+static struct { int enabled, simulate; float insertCm, slideCm, pushCm; } rcfg;
 static wstate_t g_w[MAX_WEAPONS];
 static const spec_t *g_spec;         // the weapon in the hand, NULL = not one of ours
 static int    g_index, g_off, g_active, g_pressTaken;
 static int    g_gripWas, g_slideHeld, g_slidePress;
 static float  g_slideStart, g_slidePull;
-static DWORD  g_pushAt;              // MAG_PUSH since, and how deep the magazine was then
-static float  g_pushFrom;
+// MAG_PUSH. Two controllers meet before two hands would: the free one moves the magazine more than it moves itself
+// (PushTravel cm for the whole way), and only its way up counts, from wherever it starts again. So the magazine goes home with
+// the controllers apart, and never without the player's hand.
+static struct {
+    DWORD at;               // since
+    float from, depth, shown;   // along the well, 0 = home: at the start, as pushed, as drawn (once the hand is under it)
+    float start[3];         // the free controller then (model space)
+    float touch;            // how high along the well the controller is when the palm meets the magazine
+    int   away;             // the hand has left: the magazine waits in the well
+    DWORD last;
+} g_push;
 static int    g_near;                // the held magazine is at the well (one tick of vibration)
 // The loose magazine: its middle, speed and axes (world; rot[j] = axis j). from: 1 = out of the gun, 2 = out of the hand.
 static struct { int on, from, rest; float pos[3], vel[3], rot[3][3], n[3]; DWORD since, last; } g_fall;
@@ -70,7 +79,7 @@ static float  g_simWell[3];          // metres from the gun hand to the seated m
 static int    g_simWellOk;
 
 static float g_simT = -1;
-const float g_simShots[SIM_SHOTS] = { 0.7f, 3.15f, 3.35f, 3.9f, 5.2f, 6.9f, 7.15f, 7.33f, 14.0f, 18.9f, 19.2f, 21.2f };   // Simulate: the pictures
+const float g_simShots[SIM_SHOTS] = { 0.7f, 3.15f, 3.35f, 3.9f, 5.2f, 6.9f, 7.02f, 7.15f, 14.0f, 17.75f, 18.05f, 18.9f, 19.2f, 21.2f };   // Simulate: the pictures
 float Reload_SimTime(void) { return g_simT; }
 int Reload_SimOn(void) { return rcfg.simulate; }
 
@@ -81,6 +90,8 @@ void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*g
     rcfg.simulate = getInt("ManualReload", "Simulate", 0);
     rcfg.insertCm = getFloat("ManualReload", "InsertRadius", 5.0f);
     rcfg.slideCm  = getFloat("ManualReload", "SlideRadius", 10.0f);
+    rcfg.pushCm   = getFloat("ManualReload", "PushTravel", 3.0f);
+    if (rcfg.pushCm < 0.5f) rcfg.pushCm = 0.5f;
     if (rcfg.enabled != logged) { logged = rcfg.enabled; Log("manual reload: %s", logged ? "on" : "off"); }
 }
 
@@ -172,8 +183,7 @@ void Reload_Frame(int offHand, int controllersActive)
     }
     w = MEM(int, ps + PS_OFS_weapon);
     if (w != g_index || !g_spec) {
-        if (g_index > 0 && g_index < MAX_WEAPONS && g_w[g_index].mag == MAG_HELD) g_w[g_index].mag = MAG_OUT;
-        if (g_spec && g_w[g_index].mag == MAG_PUSH) Seat();
+        if (g_index > 0 && g_index < MAX_WEAPONS && (g_w[g_index].mag == MAG_HELD || g_w[g_index].mag == MAG_PUSH)) g_w[g_index].mag = MAG_OUT;
         g_index = w;
         g_spec = SpecOf(w);
         g_slideHeld = 0; g_slidePull = 0; g_near = 0; g_fall.on = 0;
@@ -188,7 +198,6 @@ void Reload_Frame(int offHand, int controllersActive)
         s->mag = MAG_IN;
         s->needRack = 0;
     }
-    if (s->mag == MAG_PUSH && GetTickCount() - g_pushAt >= (DWORD)((PIVOT_SECS + PUSH_SECS) * 1000)) Seat();
 }
 
 int Reload_Button(int down)
@@ -500,7 +509,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
     BYTE *skel = MEM(BYTE *, dobj + DOBJ_OFS_skel);
     animMat_t *mats, *clipB, *slideB;
     float seatR[3][3], slideR[3][3], cm = in->worldScale / 100.0f, c[3], seat[3], axis[3];
-    float wrist[3], magR[3][3], handR[3][3], magT[3], palm[3];   // the free hand: its wrist, a magazine held in it, its middle
+    float ctrl[3], wrist[3], magR[3][3], handR[3][3], magT[3], palm[3];   // the free hand: its wrist, a magazine held in it, its middle
     static const float zero[3];
     int i, j, clip, reserve, haveOff = in->offValid;
     wstate_t *s = &g_w[g_index];
@@ -520,6 +529,8 @@ static void Pose(BYTE *dobj, reload_in_t *in)
         for (i = 0; i < 3; i++)
             w[i] = in->offPos[i] - in->org[i] + (in->offAxis[0][i] * in->offHand[0] + in->offAxis[1][i] * in->offHand[1] + in->offAxis[2][i] * in->offHand[2]) * cm;
         for (i = 0; i < 3; i++) wrist[i] = Dot3(w, in->ax[i]);
+        for (i = 0; i < 3; i++) w[i] = in->offPos[i] - in->org[i];
+        for (i = 0; i < 3; i++) ctrl[i] = Dot3(w, in->ax[i]);
         for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) {
             offR[j][i] = Dot3(in->offAxis[j], in->ax[i]);
             gunR[j][i] = Dot3(in->gunAxis[j], in->ax[i]);
@@ -567,12 +578,15 @@ static void Pose(BYTE *dobj, reload_in_t *in)
         up = Dot3(magR[2], seatR[2]);
         if (side < rcfg.insertCm * cm && up > 0.6f && along > -1.3f * g_spec->magLen && along < 0.4f * g_spec->magLen) {
             if (!g_near) { g_near = 1; XR_Haptic(g_off, 0.3f, 20); }
-            if (along > -0.67f * g_spec->magLen) {
+            if (along > -0.75f * g_spec->magLen) {
                 s->mag = MAG_PUSH;
-                g_pushAt = GetTickCount();
-                g_pushFrom = along < 0 ? along : 0;
+                memset(&g_push, 0, sizeof(g_push));
+                g_push.at = g_push.last = GetTickCount();
+                g_push.from = g_push.depth = g_push.shown = along < 0 ? along : 0;
+                memcpy(g_push.start, ctrl, sizeof(ctrl));
+                g_push.touch = Dot3(ctrl, axis);
                 XR_Haptic(g_off, 0.4f, 25);
-                Log("manual reload: magazine a third in, the palm pushes it");
+                Log("manual reload: magazine a quarter in, the palm under it");
             }
             // at the well: led along it, the hand with it
             for (i = 0; i < 3; i++) pos[i] = seat[i] + axis[i] * along;
@@ -594,16 +608,43 @@ static void Pose(BYTE *dobj, reload_in_t *in)
     }
 
     if (s->mag == MAG_PUSH) {
-        // the hand opens and turns from the magazine's side to under it, a little away from it on the way, then pushes
-        float t = (GetTickCount() - g_pushAt) / 1000.0f, k = t / PIVOT_SECS, p = (t - PIVOT_SECS) / PUSH_SECS, h[3][3];
-        k = k > 1 ? 1 : k; k = k * k * (3 - 2 * k);
-        p = p < 0 ? 0 : p > 1 ? 1 : p; p = p * p;
-        for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) h[j][i] = g_spec->magHand[j][i] + (g_spec->palmHand[j][i] - g_spec->magHand[j][i]) * k;
-        for (i = 0; i < 3; i++) h[0][i] -= g_spec->magAxis[i] * 1.0f * sinf(k * 3.14159f);
-        for (i = 0; i < 3; i++) clipB->t[i] += axis[i] * g_pushFrom * (1 - p);
-        in->hand.fingers = HAND_OPEN;
-        in->hand.placed = 1;
-        HandOn((const float (*)[3])h, (const float (*)[3])seatR, clipB->t, in->hand.r, in->hand.t);
+        float t = (GetTickCount() - g_push.at) / 1000.0f, k = t / PIVOT_SECS, h[3][3], gap = 0;
+        float dt = (GetTickCount() - g_push.last) / 1000.0f;
+        g_push.last = GetTickCount();
+        if (haveOff) {
+            // the controller from where it was as the palm came under: along the well and across it
+            float d[3], up, side = 0, reach, a = Dot3(ctrl, axis);
+            for (i = 0; i < 3; i++) d[i] = ctrl[i] - g_push.start[i];
+            up = Dot3(d, axis);
+            for (i = 0; i < 3; i++) { float v = d[i] - axis[i] * up; side += v * v; }
+            side = sqrtf(side);
+            reach = (g_push.away ? 8.0f : 12.0f) * cm;
+            if ((side > reach || up < -reach) != g_push.away) {
+                g_push.away = !g_push.away;
+                Log("manual reload: the palm %s the magazine, %.0f%% in", g_push.away ? "leaves" : "is back under", 100 + 100 * g_push.depth / g_spec->magLen);
+            }
+            if (g_push.away) g_push.touch = a + PUSH_SLACK * cm;
+            else {
+                if (a > g_push.touch) {
+                    g_push.depth += (a - g_push.touch) * -g_push.from / (rcfg.pushCm * cm);
+                    if (g_push.depth > 0) g_push.depth = 0;
+                    g_push.touch = a;
+                } else if (a < g_push.touch - PUSH_SLACK * cm) g_push.touch = a + PUSH_SLACK * cm;
+                gap = g_push.touch - a;
+            }
+        }
+        if (k >= 1) g_push.shown += (g_push.depth - g_push.shown) * (1.0f - expf(-dt / 0.03f));
+        for (i = 0; i < 3; i++) clipB->t[i] += axis[i] * g_push.shown;
+        if (haveOff && !g_push.away) {
+            // the hand opens and turns from the magazine's side to under it, a little away from it on the way
+            k = k > 1 ? 1 : k; k = k * k * (3 - 2 * k);
+            for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) h[j][i] = g_spec->magHand[j][i] + (g_spec->palmHand[j][i] - g_spec->magHand[j][i]) * k;
+            for (i = 0; i < 3; i++) h[0][i] -= g_spec->magAxis[i] * (sinf(k * 3.14159f) + gap * k);
+            in->hand.fingers = HAND_OPEN;
+            in->hand.placed = 1;
+            HandOn((const float (*)[3])h, (const float (*)[3])seatR, clipB->t, in->hand.r, in->hand.t);
+        }
+        if (g_push.shown > -0.04f * g_spec->magLen) Seat();
     }
 
     // the slide: held back on an empty chamber, drawn further by the hand that has it
@@ -738,10 +779,14 @@ void Reload_SimInput(vr_input_t *in, int dom)
     if (TAP(13.5f) || (round & 1 && TAP(20.5f))) in->buttons |= VRB_B;
     {
         float base = t < 8.8f ? 4.0f : 14.5f, u = t - base;   // from the grab
-        if (u >= 0 && u < 4.0f && !(t > 8.8f && u > 0.3f && u < 1.3f)) in->grip[off] = 1;   // the second time one is dropped first
+        if (u >= 0 && u < (t < 8.8f ? 4.0f : 3.4f) && !(t > 8.8f && u > 0.3f && u < 1.3f)) in->grip[off] = 1;   // the second time one is dropped first
         if (u >= (t < 8.8f ? 1.0f : 1.4f) && u < 4.5f && g_simWellOk) {
             float k = u < 2.0f ? 0.0f : u < 3.5f ? (u - 2.0f) / 1.5f : 1.0f, w[3];
-            for (i = 0; i < 3; i++) w[i] = g_simWell[i] - g_simAxis[i] * 0.20f * (1.0f - k) - g_simMag[i];
+            float d = 0.20f * (1.0f - k);   // metres from home
+            // the second magazine: 1 cm of push, a stop, the hand back 4 cm (every other round 14: it leaves; its grip let go), up again: never nearer than 6 cm
+            if (t > 8.8f && d < 0.06f) d = 0.06f;
+            if (t > 8.8f && u > 3.35f) d = 0.06f + (round & 1 ? 0.14f : 0.04f) * (u < 3.55f ? (u - 3.35f) / 0.2f : u < 3.85f ? (3.85f - u) / 0.3f : 0.0f);
+            for (i = 0; i < 3; i++) w[i] = g_simWell[i] - g_simAxis[i] * d - g_simMag[i];
             for (i = 0; i < 3; i++) o->pos[i] = g->pos[i] + w[i];
         }
         if (!(round & 1) && t >= 19.5f && t < 23.5f && g_simWellOk) {   // the slide: taken, pulled 4 cm, let go
