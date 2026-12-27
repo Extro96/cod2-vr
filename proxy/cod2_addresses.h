@@ -175,6 +175,16 @@
 #define PS_OFS_weaponstate         0xb4
 #define WEAPSTATE_OFFHAND_HOLD     0x0e         // the pin pulled, the button still down
 #define PS_OFS_ammoclip            0x318
+// Picking a weapon up: 0x521170 (cdecl: the item's gentity, the player's, int *event, int touched; returns 0 = not taken),
+// called at 0x521c2a from the item's touch / use 0x521ad0. With both slots full it puts down ps->weapon, the one in the
+// hand (0x521394: 0x5220f0, which empties its slot), then gives the new one (0x531e30: the first empty slot, 1 then 2) and
+// selects it (0x532060). A weapon the player has already gives its ammunition only. ps->weaponslots: a byte each, the
+// weapon's index: [1] "primary", [2] "primaryb" ([0] none). The item: entity +0x158 = its weapon index (u16).
+#define ADDR_Pickup_Weapon         0x00521170
+#define ADDR_Pickup_Weapon_call    0x00521c2a
+#define GENT_OFS_itemIndex         0x158
+#define PS_OFS_weapons             0x518        // a bit per weapon
+#define PS_OFS_weaponslots         0x528
 #define WEAPDEF_OFS_clipIndex      0x1d0
 #define ADDR_CG_ViewModelCamera_call 0x004af65b
 #define PS_OFS_velocity            0x20

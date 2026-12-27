@@ -3789,6 +3789,33 @@ static void PatchPointer(DWORD addr, void *value)
     VirtualProtect((void *)addr, 4, old, &old);
 }
 
+// A weapon picked up goes to the shoulder on the side of the hand that takes it, in the place of the one there; the other
+// weapon stays. The game puts down the weapon in use (ps->weapon) and fills the first empty slot: so the weapon of that
+// shoulder is made the one in use for the time of the call, and with a slot empty (nothing is put down) the two are
+// exchanged after it if the new one came to the other shoulder.
+static int __cdecl hk_PickupWeapon(BYTE *item, BYTE *player, int *event, int touched)
+{
+    int (__cdecl *pickup)(BYTE *, BYTE *, int *, int) = (void *)ADDR_Pickup_Weapon;
+    BYTE *ps = MEM(BYTE *, player + GENT_OFS_client), *slots;
+    int want, hand = 0, weapon, used, old, other, ret;
+    if (touched || !ps || (want = Controls_PickupSlot(&hand)) == 0) return pickup(item, player, event, touched);
+    slots = ps + PS_OFS_weaponslots;
+    weapon = MEM(WORD, item + GENT_OFS_itemIndex);
+    if (weapon < 1 || weapon > 127 || (MEM(int, ps + PS_OFS_weapons + (weapon >> 5) * 4) >> (weapon & 31) & 1))
+        return pickup(item, player, event, touched);   // not a weapon, or one the player has: its ammunition
+    used = MEM(int, ps + PS_OFS_weapon);
+    old = slots[want];
+    other = slots[3 - want];
+    if (old && other) MEM(int, ps + PS_OFS_weapon) = old;
+    ret = pickup(item, player, event, touched);
+    // not taken: the hand keeps what it had
+    if (old && other && slots[want] == old && MEM(int, ps + PS_OFS_weapon) == old) MEM(int, ps + PS_OFS_weapon) = used;
+    if (slots[3 - want] == weapon) { slots[3 - want] = slots[want]; slots[want] = (BYTE)weapon; }
+    Log("pickup: weapon %d by the %s hand, for slot %d (in use %d): slots %d %d -> %d %d", weapon, hand ? "right" : "left", want, used,
+        want == 1 ? old : other, want == 1 ? other : old, slots[1], slots[2]);
+    return ret;
+}
+
 static int PatchCall(DWORD site, DWORD expect, void *target)
 {
     DWORD old;
@@ -3839,6 +3866,9 @@ static int InstallHooks(void)
     // the player's grenades from the hand (the same)
     Controls_SetThrowHook(ADDR_GrenadeThrow_call + 5 + MEM(DWORD, ADDR_GrenadeThrow_call + 1) == (DWORD)hk_GrenadeThrow ||
                           PatchCall(ADDR_GrenadeThrow_call, ADDR_GrenadeThrow, hk_GrenadeThrow));
+    // weapons picked up (the same)
+    if (MEM(BYTE, ADDR_Pickup_Weapon_call) == 0xE8 && ADDR_Pickup_Weapon_call + 5 + MEM(DWORD, ADDR_Pickup_Weapon_call + 1) != (DWORD)hk_PickupWeapon)
+        PatchCall(ADDR_Pickup_Weapon_call, ADDR_Pickup_Weapon, hk_PickupWeapon);
     // the effects camera's sphere tests (decals, effects): their calls (checked; once per process)
     {
         static const DWORD sites[5] = { 0x4802e0, 0x482610, 0x48283d, 0x4841a0, 0x4ad743 };

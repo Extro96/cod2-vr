@@ -61,6 +61,7 @@ main()
 	if (getcvar("vr_nade") == "all") thread nade_tour(0);
 	if (getcvar("vr_nade") == "smoke") thread nade_tour(4);
 	if (getcvar("vr_nade") == "pick") thread nade_pick();
+	if (getcvar("vr_nade") == "guns") thread gun_pick(center);
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
 }
@@ -134,6 +135,30 @@ nade_pick()
 		look(ground(at + (0, 20, 0)) + (0, 0, 1), 270, 0);
 		wait 1.6;
 	}
+}
+
+// vr_nade guns (with FakeHands=4): in front of weapons of the ring in turn, taken by both hands; twice with one weapon
+// less, so that a shoulder is free.
+gun_pick(center)
+{
+	wait 1;
+	for (i = 0; i < 6; i++)
+	{
+		n = i * 2 + 4;
+		yaw = level.yaw + 30 + 300.0 * n / (level.weapons.size - 1);
+		if (i == 2) level.player takeWeapon(level.player getWeaponSlotWeapon("primary"));
+		if (i == 4) level.player takeWeapon(level.player getWeaponSlotWeapon("primaryb"));
+		println("vrtest: at " + level.weapons[n] + ", slots " + guns());
+		look(ground(along(center, yaw, 85)) + (0, 0, 1), yaw, 0);
+		wait 1.6;
+		println("vrtest: after it, slots " + guns());
+	}
+	println("vrtest: guns done");
+}
+
+guns()
+{
+	return level.player getWeaponSlotWeapon("primary") + " / " + level.player getWeaponSlotWeapon("primaryb") + ", in the hand " + level.player getCurrentWeapon();
 }
 
 // One place of the ring: the weapon stands there muzzle up, and another one comes 2 s after it was taken.

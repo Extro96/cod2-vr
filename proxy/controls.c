@@ -37,6 +37,7 @@ static struct {
     int   objGesture;    // 1 = the back of the off hand turned to the eyes shows the objectives
     float aimSmoothing;  // seconds: the one-handed gun direction filter, 0 = off
     int   autoAds;       // 1 = aim down the sights (+speed) while the gun is at the eye
+    int   pickupByHand;  // a weapon picked up takes the place of the one at that hand's shoulder (0 = of the one in use, the game's way)
     int   holsterHum;    // 1 = two taps on reaching a body zone (at most once a second), a double click on taking; 0 = one tick
     char  shortcut[4][4][64];   // [A, B, X, Y held][A, B, X, Y pressed]: a wildcard's shortcut ([Buttons] ShortcutYA ...)
 } ccfg = { 1, 45.0f, 150.0f, 0.15f, -1 };
@@ -128,6 +129,7 @@ void Controls_LoadConfig(int (*getInt)(const char *, const char *, int), float (
     if (ccfg.aimSmoothing > 0.5f) ccfg.aimSmoothing = 0.5f;
     ccfg.autoAds = getInt("Controllers", "AutoADS", 0);
     ccfg.holsterHum = getInt("Controllers", "HolsterHum", 1);
+    ccfg.pickupByHand = getInt("Holsters", "PickupByHand", 1);
     for (i = 0; i < BT_COUNT; i++) {
         getStr("Buttons", g_buttons[i].key, g_buttons[i].def, ccfg.bind[i], sizeof(ccfg.bind[i]));
         _snprintf(key, sizeof(key), "%sHold", g_buttons[i].key);
@@ -1184,6 +1186,8 @@ static void FakeThrows(vr_input_t *in, int dom)
     }
 }
 
+static void NoteUseHand(int dom, int off);
+
 void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
 {
     int dom = ccfg.rightHanded ? 1 : 0, off = 1 - dom, ms, zd, zo;
@@ -1277,7 +1281,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     SetButton(BT_RCLICK, (g_in.buttons & VRB_RSTICK) != 0);
     SetButton(BT_MENU, (g_in.buttons & VRB_MENU) != 0);
     UpdateHolds();
-    (void)off;
+    NoteUseHand(dom, off);
 
     // walking: the move stick, relative to where the head points (AddVrMove)
     ms = MoveHand();
@@ -1288,6 +1292,31 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
 }
 
 int Controls_InMenu(void) { return g_inMenu; }
+
+// Which hand runs +activate, the game's use: a grip or the free hand's trigger at something, or a hand's own button bound to
+// it. Kept half a second: the game picks the thing up in its next frame, when the hand may have let go already.
+static int   g_useHand = -1;
+static DWORD g_useHandAt;
+
+static void NoteUseHand(int dom, int off)
+{
+    static const int bts[4] = { BT_PTRIGGER, BT_PGRIP, BT_STRIGGER, BT_SGRIP };
+    int h = -1, k;
+    if (g_gripUseEnt) h = g_gripUseHand;
+    else if (g_useEnt) h = off;
+    else for (k = 0; k < 4 && h < 0; k++)
+        if (g_btnDown[bts[k]] && !_stricmp(ccfg.bind[bts[k]], "+activate")) h = k < 2 ? dom : off;
+    if (h >= 0) { g_useHand = h; g_useHandAt = GetTickCount(); }
+}
+
+int Controls_PickupSlot(int *hand)
+{
+    int act;
+    if (!ccfg.pickupByHand || !g_in.active || g_useHand < 0 || GetTickCount() - g_useHandAt > 500) return 0;
+    *hand = g_useHand;
+    act = ccfg.zoneAct[g_useHand ? 0 : 1];   // the right shoulder, the left one
+    return act == ZA_PRIMARY ? 1 : act == ZA_PRIMARYB ? 2 : 0;
+}
 
 // ---------------------------------------------------------------------------
 // Key hints (as the CoD 1 mod's HookKeyBindingText): "Press [{+activate}] to use" names the controller button that

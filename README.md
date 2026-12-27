@@ -92,7 +92,7 @@ Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a li
 | Control | Action |
 |---|---|
 | Gun hand's trigger | Fire. The shots leave the gun's muzzle along the barrel |
-| Grip of either hand at something to use or pick up | Use it (a weapon on a table, a switch, explosives to plant) |
+| Grip of either hand at something to use or pick up | Use it (a weapon on a table, a switch, explosives to plant). A weapon takes the place of the one at that hand's shoulder; the other one stays |
 | Gun hand's grip elsewhere | Use / pick up where the gun points |
 | Free hand's grip on the gun's handguard | Hold the gun with both hands (steadier, less recoil) |
 | Free hand's trigger, with the hand on something to use | Use it |

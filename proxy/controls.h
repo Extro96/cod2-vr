@@ -48,6 +48,9 @@ int  Controls_TakeThrow(float pos[3], float vel[3]);
 int  Controls_GrenadePose(vr_pose_t *out);
 // The free hand's trigger is using this entity (held at something usable): the aim goes to it. 0 = none.
 int  Controls_UseTarget(void);
+// A weapon is being picked up: the weapon slot (1, 2) of the shoulder on the side of the hand that takes it, 0 = no hand's
+// doing, or that shoulder holds no weapon of its own ([Holsters]). *hand: 0 left, 1 right.
+int  Controls_PickupSlot(int *hand);
 int  Controls_ObjectivesHeld(void);
 int  Controls_GrenadeHand(void);       // the hand holding a grenade from the body (0 left, 1 right), -1 = none   // +scores is held (a button or the watch gesture)
 // The move stick (x, y: -1 .. 1, y up = forward) and the hand it is on (0 left, 1 right); 0 = no controllers or a menu.
