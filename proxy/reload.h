@@ -7,7 +7,8 @@ typedef struct {
     const float *org;           // the view weapon entity: origin and axes (world)
     const float (*ax)[3];
     int   offValid;             // the free hand's controller (world)
-    float offPos[3], offAxis[3][3];
+    float offPos[3], offAxis[3][3];   // as drawn (PalmReach in cod2_vr.c) ...
+    float offReal[3];           // ... and where the controller really is
     float gunPos[3];            // the gun hand's controller (world)
     float gunAxis[3][3];        // the gun hand's controller axes (world)
     float worldScale;           // world units per metre
@@ -23,6 +24,8 @@ int  Reload_Button(int down);           // the reload button: 1 = taken (the gam
 int  Reload_WantsOffHand(void);         // the free hand belongs to the reload: no holsters, handguard or gestures with it
 void Reload_OffGrip(int down, int atPouch);   // the free hand's grip this frame, while Reload_WantsOffHand
 void Reload_PoseWeapon(BYTE *dobj, reload_in_t *in);     // the magazine and slide bones, before the weapon is drawn
+int  Reload_Racking(void);              // the slide is the next thing to take
+int  Reload_GripBase(BYTE *dobj, float at[3]);   // the bottom of a pistol's grip (model space), from the hand that holds it. 0 = not a pistol
 int  Reload_SimOn(void);                // [ManualReload] Simulate: scripted hands (FakeHeadset tests)
 float Reload_SimTime(void);             // seconds into the scripted sequence, < 0 = not started
 void Reload_SimInput(vr_input_t *in, int dom);
@@ -31,5 +34,5 @@ void Reload_SimInput(vr_input_t *in, int dom);
 float VR_TraceItem(const float start[3], const float end[3], float half, float normal[3]);   // a small box against what grenades hit: the clear fraction
 BYTE *VR_PlayerClient(void);            // the server's playerState of the player, NULL = no level
 void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in);
-#define SIM_SHOTS 14
+#define SIM_SHOTS 15
 extern const float g_simShots[SIM_SHOTS];      // when the pictures of the simulation are taken

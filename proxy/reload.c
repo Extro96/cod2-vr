@@ -79,7 +79,7 @@ static float  g_simWell[3];          // metres from the gun hand to the seated m
 static int    g_simWellOk;
 
 static float g_simT = -1;
-const float g_simShots[SIM_SHOTS] = { 0.7f, 3.15f, 3.35f, 3.9f, 5.2f, 6.9f, 7.02f, 7.15f, 14.0f, 17.75f, 18.05f, 18.9f, 19.2f, 21.2f };   // Simulate: the pictures
+const float g_simShots[SIM_SHOTS] = { 0.7f, 3.15f, 3.35f, 3.9f, 5.2f, 6.9f, 7.02f, 7.15f, 14.0f, 17.75f, 18.05f, 18.9f, 19.2f, 21.2f, 24.2f };   // Simulate: the pictures
 float Reload_SimTime(void) { return g_simT; }
 int Reload_SimOn(void) { return rcfg.simulate; }
 
@@ -90,7 +90,7 @@ void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*g
     rcfg.simulate = getInt("ManualReload", "Simulate", 0);
     rcfg.insertCm = getFloat("ManualReload", "InsertRadius", 5.0f);
     rcfg.slideCm  = getFloat("ManualReload", "SlideRadius", 10.0f);
-    rcfg.pushCm   = getFloat("ManualReload", "PushTravel", 3.0f);
+    rcfg.pushCm   = getFloat("ManualReload", "PushTravel", 2.5f);
     if (rcfg.pushCm < 0.5f) rcfg.pushCm = 0.5f;
     if (rcfg.enabled != logged) { logged = rcfg.enabled; Log("manual reload: %s", logged ? "on" : "off"); }
 }
@@ -371,6 +371,30 @@ static animMat_t *FindBone(BYTE *dobj, animMat_t *mats, const char *name)
     return NULL;
 }
 
+int Reload_Racking(void) { return g_active && g_w[g_index].needRack; }
+
+int Reload_GripBase(BYTE *dobj, float at[3])
+{
+    static const char *pistols[] = { "tt30", "luger", "colt", "webley" };
+    BYTE *ps = VR_PlayerClient(), *skel;
+    const animMat_t *b;
+    int i, w, ok = 0;
+    if (!ps || !dobj) return 0;
+    __try {
+        w = MEM(int, ps + PS_OFS_weapon);
+        const BYTE *d = Def(w);
+        const char *n = d ? MEM(const char *, d) : NULL;
+        for (i = 0; n && i < 4; i++) if (!_stricmp(n, pistols[i])) ok = 1;
+        if (!ok || !(skel = MEM(BYTE *, dobj + DOBJ_OFS_skel))) return 0;
+        // the little finger is round its end, whatever the pistol
+        if (!(b = FindBone(dobj, (animMat_t *)(skel + SKEL_OFS_mats), "j_pinky_ri_1"))) return 0;
+        at[0] = b->t[0] - 0.9f; at[1] = b->t[1] + 0.4f; at[2] = b->t[2] + 0.4f;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return 1;
+}
+
 static void Turn(float r[3][3], const float axis[3], float angle)   // the axes r turned round a unit axis
 {
     float c = cosf(angle), s = sinf(angle);
@@ -529,7 +553,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
         for (i = 0; i < 3; i++)
             w[i] = in->offPos[i] - in->org[i] + (in->offAxis[0][i] * in->offHand[0] + in->offAxis[1][i] * in->offHand[1] + in->offAxis[2][i] * in->offHand[2]) * cm;
         for (i = 0; i < 3; i++) wrist[i] = Dot3(w, in->ax[i]);
-        for (i = 0; i < 3; i++) w[i] = in->offPos[i] - in->org[i];
+        for (i = 0; i < 3; i++) w[i] = in->offReal[i] - in->org[i];
         for (i = 0; i < 3; i++) ctrl[i] = Dot3(w, in->ax[i]);
         for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) {
             offR[j][i] = Dot3(in->offAxis[j], in->ax[i]);
@@ -780,14 +804,21 @@ void Reload_SimInput(vr_input_t *in, int dom)
     {
         float base = t < 8.8f ? 4.0f : 14.5f, u = t - base;   // from the grab
         if (u >= 0 && u < (t < 8.8f ? 4.0f : 3.4f) && !(t > 8.8f && u > 0.3f && u < 1.3f)) in->grip[off] = 1;   // the second time one is dropped first
-        if (u >= (t < 8.8f ? 1.0f : 1.4f) && u < 4.5f && g_simWellOk) {
-            float k = u < 2.0f ? 0.0f : u < 3.5f ? (u - 2.0f) / 1.5f : 1.0f, w[3];
-            float d = 0.20f * (1.0f - k);   // metres from home
-            // the second magazine: 1 cm of push, a stop, the hand back 4 cm (every other round 14: it leaves; its grip let go), up again: never nearer than 6 cm
-            if (t > 8.8f && d < 0.06f) d = 0.06f;
-            if (t > 8.8f && u > 3.35f) d = 0.06f + (round & 1 ? 0.14f : 0.04f) * (u < 3.55f ? (u - 3.35f) / 0.2f : u < 3.85f ? (3.85f - u) / 0.3f : 0.0f);
-            for (i = 0; i < 3; i++) w[i] = g_simWell[i] - g_simAxis[i] * d - g_simMag[i];
-            for (i = 0; i < 3; i++) o->pos[i] = g->pos[i] + w[i];
+        // Where a real hand can go: the two controllers' cases touch at about 9 cm between their aim points. The first
+        // magazine a little before the gun's controller, the second one right under it, as fists on top of each other.
+        if (u >= (t < 8.8f ? 1.0f : 1.4f) && u < 4.5f) {
+            float k = u < 2.0f ? 0.0f : u < 3.5f ? (u - 2.0f) / 1.5f : 1.0f, d = 0.26f - 0.17f * k;
+            // the second one: a stop, the hand back 4 cm (every other round 14: it leaves; its grip let go), up again
+            if (t > 8.8f && d < 0.105f) d = 0.105f;
+            if (t > 8.8f && u > 3.55f) d = u < 3.7f ? 0.105f + (round & 1 ? 0.14f : 0.04f) * (u - 3.55f) / 0.15f : u < 3.9f ? 0.09f + (round & 1 ? 0.155f : 0.055f) * (3.9f - u) / 0.2f : 0.09f;
+            o->pos[0] = g->pos[0] + (t < 8.8f ? 0.048f : -0.04f);
+            o->pos[1] = g->pos[1] + (dom ? 0.02f : -0.02f);
+            o->pos[2] = g->pos[2] - d;
+        }
+        if (t >= 23.7f) {   // the open palm laid under the grip
+            o->axis[2][2] = 0; o->axis[2][1] = dom ? 1.0f : -1.0f;
+            o->axis[1][1] = 0; o->axis[1][2] = dom ? -1.0f : 1.0f;
+            o->pos[0] = g->pos[0] - 0.042f; o->pos[1] = g->pos[1] + (dom ? 0.02f : -0.02f); o->pos[2] = g->pos[2] - 0.093f;
         }
         if (!(round & 1) && t >= 19.5f && t < 23.5f && g_simWellOk) {   // the slide: taken, pulled 4 cm, let go
             float v = t - 19.5f;

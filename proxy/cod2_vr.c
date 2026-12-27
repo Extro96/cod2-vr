@@ -101,6 +101,7 @@ static struct {
     int   armBones;      // [Hands] ArmBones: the soldier's arms follow the controllers (when they are shown)
     float shoulder[3];   // [Hands] ShoulderDown / ShoulderSide / ShoulderBack, cm from the eyes
     float armLength;     // [Hands] ArmLength: the player's arm in metres, 0 = from the eye height
+    int   palmReach;     // [Hands] PalmReach: the free hand drawn reaches the end of a pistol's grip as the controllers touch
     float offHand[3];    // [Hands] OffHandX / Y / Z: cm from the off controller to its wrist bone (forward, left, up)
     int   offFollow;     // [Hands] OffHandFollow: the free hand turns with its controller, whatever the weapon
     int   fingerTracking; // [Hands] FingerTracking: each finger from the controller's sensors, when it has them
@@ -415,6 +416,7 @@ static void LoadConfig(void)
     cfg.shoulder[1]  = GetFloat("Hands", "ShoulderSide", 18.0f);
     cfg.shoulder[2]  = GetFloat("Hands", "ShoulderBack", 5.0f);
     cfg.armLength    = GetFloat("Hands", "ArmLength", 0.0f);
+    cfg.palmReach    = GetInt("Hands", "PalmReach", 1);
     cfg.offHand[0]   = GetFloat("Hands", "OffHandX", -10.0f);
     cfg.offHand[1]   = GetFloat("Hands", "OffHandY", 0.0f);
     cfg.offHand[2]   = GetFloat("Hands", "OffHandZ", -2.0f);
@@ -1300,6 +1302,44 @@ static void PinCue(int cue, int pin)
     }
 }
 
+// The free hand under a pistol. The guns are drawn before the controller that holds them (WeaponOffset*, from its aim point:
+// for a Steam Frame the fist is 7 cm behind that point, the pistol's grip 4 cm before it), so the two controllers met with the
+// palm still well short of the grip. As the free hand's controller comes up under the other one, the hand drawn is led to the
+// grip's end: there when the controllers touch, not moved at all from 32 cm on, above the gun or on the slide.
+static void PalmReach(BYTE *dobj, const float org[3], const float ax[3][3], const float gun[3], const float gunAxis[3][3],
+                      const float offAxis[3][3], float off[3])
+{
+    static float shift[3];   // cm: forward, left, up of the gun's controller
+    static DWORD last;
+    static const float fist[2] = { -7.4f, -3.5f };   // cm from the aim point, forward and up
+    static const float lo[3] = { 0, -3, 0 }, hi[3] = { 11, 3, 10 };
+    float cm = cfg.worldScale / 100.0f, base[3], want[3] = { 0, 0, 0 }, dt = (GetTickCount() - last) / 1000.0f, a;
+    int i, k;
+    last = GetTickCount();
+    if (cfg.palmReach && !Controls_TwoHanded() && Controls_GrenadeHand() < 0 && !Reload_Racking() && Reload_GripBase(dobj, base)) {
+        float v[3], d[3], dist, under, w;
+        // the free controller's place with the palm at the grip's end (the hand on it as arms.c has it, palm up)
+        base[0] += 2.0f * cm; base[1] += 1.2f * cm; base[2] -= 2.5f * cm;
+        for (i = 0; i < 3; i++) {
+            d[i] = org[i] + ax[0][i] * base[0] + ax[1][i] * base[1] + ax[2][i] * base[2] - off[i];
+            v[i] = gun[i] - off[i] + ((gunAxis[0][i] - offAxis[0][i]) * fist[0] + (gunAxis[2][i] - offAxis[2][i]) * fist[1]) * cm;
+        }
+        dist = sqrtf(Dot(v, v)) / cm;
+        under = dist > 0.1f ? Dot(v, gunAxis[2]) / (dist * cm) : 0;
+        w = (32.0f - dist) / (32.0f - 9.5f);
+        w = w < 0 ? 0 : w > 1 ? 1 : w;
+        under = (under - 0.2f) / 0.4f;
+        w *= under < 0 ? 0 : under > 1 ? 1 : under;
+        for (k = 0; k < 3; k++) {
+            float s = Dot(d, gunAxis[k]) / cm;
+            want[k] = w * (s < lo[k] ? lo[k] : s > hi[k] ? hi[k] : s);
+        }
+    }
+    a = dt > 0.3f ? 1.0f : 1.0f - expf(-dt / 0.03f);
+    for (k = 0; k < 3; k++) shift[k] += a * (want[k] - shift[k]);
+    for (k = 0; k < 3; k++) for (i = 0; i < 3; i++) off[i] += gunAxis[k][i] * shift[k] * cm;
+}
+
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
 {
     const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
@@ -1375,6 +1415,10 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             r.offValid = 1;
             TrackingToWorld(off.pos, base, body, r.offPos);
             for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, r.offAxis[k]);
+            memcpy(r.offReal, r.offPos, sizeof(r.offReal));
+            if (w > 0 && w < 256)
+                PalmReach(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, hand, (const float (*)[3])hax,
+                          (const float (*)[3])r.offAxis, r.offPos);
         }
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 0, &r);
         if (w > 0 && w < 256 && Controls_GrenadeHand() < 0) Reload_PoseWeapon(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), &r);
@@ -1394,6 +1438,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             a.offValid = 1;
             TrackingToWorld(off.pos, base, body, a.offPos);
             for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, a.offAxis[k]);
+            if (r.offValid && Controls_GrenadeHand() < 0) memcpy(a.offPos, r.offPos, sizeof(a.offPos));
         }
         a.hand = &r.hand;
         a.twoHanded = Controls_TwoHanded();
