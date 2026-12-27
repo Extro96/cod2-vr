@@ -179,6 +179,13 @@ Les points de cette partie en dépendent.
     (`UpdateTwoHandKick`, `proxy/cod2_vr.c`). Aucun recul propre à la VR trouvé dans le code : si on retire celui du jeu, il
     faudra sans doute en créer un. À confirmer en jeu.
 - [ ] Régler les lance-roquettes
+- [ ] Visée de sniper naturelle, comme dans les jeux VR standard
+  - Note : aujourd'hui, la vue zoomée du jeu s'affiche devant les yeux tant que la gâchette de la main libre est tenue.
+    Lecture proposée : approcher l'œil de la lunette et voir le zoom dans la lunette elle-même.
+- [ ] Gérer le fusil à pompe en VR (avec la pompe à la main, dans la logique du rechargement manuel ?)
+  - Note : il existe bien dans CoD2 (M1897 Trench Gun), mais seulement en multijoueur (`weapons/mp/shotgun_mp`). Aucune
+    arme, carte ni script de la campagne ne l'utilise. Son modèle, ses animations (pompe, rechargement cartouche par
+    cartouche) et ses sons sont dans les fichiers du jeu ; il faudrait d'abord l'ajouter au solo.
 - [ ] Récupérer une arme de la main gauche ou la main droite la remplace pour l'épaule correspondante
 
 ### Tourelles et véhicules
