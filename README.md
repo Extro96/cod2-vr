@@ -182,7 +182,7 @@ Les points de cette partie en dépendent.
 - [ ] Visée de sniper naturelle, comme dans les jeux VR standard
   - Note : aujourd'hui, la vue zoomée du jeu s'affiche devant les yeux tant que la gâchette de la main libre est tenue.
     Lecture proposée : approcher l'œil de la lunette et voir le zoom dans la lunette elle-même.
-- [ ] Récupérer une arme de la main gauche ou la main droite la remplace pour l'épaule correspondante
+- [x] Récupérer une arme de la main gauche ou la main droite la remplace pour l'épaule correspondante
 
 ### Tourelles et véhicules
 
