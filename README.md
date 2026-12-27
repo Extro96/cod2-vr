@@ -151,6 +151,50 @@ Everything else is in `cod2_vr.ini`, in the game folder, with a comment on each 
 
 The log is `cod2_vr.log` (under `Program Files` it lands in `%LOCALAPPDATA%\VirtualStore\...`).
 
+## À faire (fork d'Extro96)
+
+Liste d'Extro du 27/12/2026. Les lignes « Note » viennent d'une lecture du code, sans essai en jeu.
+
+### Rechargement manuel
+
+Note : il existe pour le Tokarev (TT-30) seulement, sur la branche `manual_reload`, pas encore réunie à `main`.
+Les points de cette partie en dépendent.
+
+- [ ] Activation / désactivation du rechargement manuel
+  - [ ] Le bolt action est une autre configuration, juste en dessous
+  - Note : `manual_reload` a déjà un réglage dans `cod2_vr.ini` (`[ManualReload] Enabled`), rien de séparé pour le bolt action.
+- [ ] Surlignage des parties mobiles des armes lorsqu'un rechargement est nécessaire (possibilité d'utiliser le jaune
+      clignotant comme pour les objectifs ?)
+- [ ] Retirer le chargeur et regarder dedans permet de voir le nombre de munitions restantes
+  - [ ] Ajouter des positions de prise sur la base des chargeurs pour les retirer (attention pour la MP40, je crois)
+  - [ ] Pour les fusils bolt action, il faut tirer le levier en arrière
+    - [ ] Cela ne consomme pas une balle
+  - [ ] Lâcher le bolt ou le chargeur les remet dans l'arme sans rechargement
+
+### Armes
+
+- [ ] Les armes à mire tirent trop haut par rapport à la mire
+- [ ] Vérifier s'il y a le recul original du jeu FPS en plus du recul simulé pour la VR, et retirer le recul original
+  - Note : le mod garde bien le recul du jeu (arme et caméra) et le réduit de 80 % quand l'arme est tenue à deux mains
+    (`UpdateTwoHandKick`, `proxy/cod2_vr.c`). Aucun recul propre à la VR trouvé dans le code : si on retire celui du jeu, il
+    faudra sans doute en créer un. À confirmer en jeu.
+- [ ] Régler les lance-roquettes
+- [ ] Récupérer une arme de la main gauche ou la main droite la remplace pour l'épaule correspondante
+
+### Tourelles et véhicules
+
+- [ ] Utilisation des tourelles fixes
+- [ ] Pilotage du char (je crois qu'il y a une mission)
+
+### Options et confort
+
+- [x] Ajouter une option gaucher si cela n'est pas le cas encore
+  - Note : elle existe déjà. Launcher, page CONTROLS, « Dominant hand » (`RightHanded=0` dans `[Controllers]`). L'arme
+    passe en main gauche, dessinée en miroir.
+- [ ] Enlever le contour noir qui apparaît quand on avance
+  - Note : c'est très probablement la vignette de confort contre le mal des transports, activée par défaut. Elle se coupe
+    déjà dans le launcher, page VR (`[Comfort] Vignette=0`). Reste à la désactiver par défaut.
+
 ## Releases
 
 ### v1.0.6
