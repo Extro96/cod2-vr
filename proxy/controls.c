@@ -396,6 +396,7 @@ static void RunCommand(const char *bind, int down)
     const char *bar;
     if (!bind[0]) return;
     if ((!_stricmp(bind, "+reload") || !_stricmp(bind, "+usereload")) && (g_grenadeHand < 0 || !down) && Reload_Button(down)) return;   // by hand (reload.c)
+    if (!_stricmp(bind, "+attack") && (g_grenadeHand < 0 || !down) && Reload_Trigger(down)) return;   // the slide let go, no shot
     if (!_stricmp(bind, "+scores")) g_scoresHeld = down;
     if (!_strnicmp(bind, "vr:", 3)) {   // the mod's own commands; turning is done by the stick code
         if (down && !TurnOf(bind)) VR_Command(bind + 3);

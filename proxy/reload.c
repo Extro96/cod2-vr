@@ -4,7 +4,8 @@
 //   free grip at the waist  takes a new magazine; letting go drops it
 //   up into the gun's well  a quarter of the way in, the hand opens and turns under the magazine; the player's hand then
 //                           pushes it home, a grip no longer needed. A round is still in the chamber: ready
-//   chamber empty           the slide is held back: pull it with the free hand and let go, or press the reload button
+//   chamber empty           the slide is held back: pull it with the free hand and let go, press the reload button or
+//                           the trigger (that press chambers the round, the next one fires)
 //
 // The game's own reload never starts for these weapons: both places that start it (PM_CheckForReload's tail jump and the
 // empty-gun path of the fire code) go through Reload_Blocks. Rounds move between ammo[] and ammoclip[] of the server's
@@ -54,7 +55,7 @@ typedef struct { int mag, needRack; } wstate_t;
 static struct { int enabled, simulate; float insertCm, slideCm, pushCm; } rcfg;
 static wstate_t g_w[MAX_WEAPONS];
 static const spec_t *g_spec;         // the weapon in the hand, NULL = not one of ours
-static int    g_index, g_off, g_active, g_pressTaken;
+static int    g_index, g_off, g_active, g_pressTaken, g_trigTaken;
 static int    g_gripWas, g_slideHeld, g_slidePress;
 static float  g_slideStart, g_slidePull;
 // MAG_PUSH. Two controllers meet before two hands would: the free one moves the magazine more than it moves itself
@@ -221,6 +222,19 @@ int Reload_Button(int down)
     g_fall.on = g_fall.from = 1;
     XR_Haptic(DomHand(), 0.6f, 35);
     Log("manual reload: magazine out, %d in the chamber, %d in reserve", keep, reserve + clip - keep);
+    return 1;
+}
+
+// The slide back on a new magazine: the trigger lets it go. The press is taken whole, so it never fires as well.
+int Reload_Trigger(int down)
+{
+    int clip, reserve;
+    if (!down) { int t = g_trigTaken; g_trigTaken = 0; return t; }
+    if (!g_active || !g_w[g_index].needRack || !Rounds(&clip, &reserve)) return 0;
+    g_trigTaken = 1;
+    if (g_slideHeld) return 1;   // the free hand holds it back: it goes when that hand opens
+    Log("manual reload: slide let go (trigger)");
+    Chamber();
     return 1;
 }
 
@@ -793,7 +807,7 @@ void Reload_SimInput(vr_input_t *in, int dom)
     if (t < 0) return;
     round = (int)(t / 24.5f);
     t = fmodf(t, 24.5f);
-    if (round == 2 || (round == 1 && rcfg.simulate == 2)) { static int done; if (!done) { done = 1; Log("simulate: done"); Controls_Command("quit\n"); } }
+    if (round == 2 || (round == 1 && rcfg.simulate >= 2)) { static int done; if (!done) { done = 1; Log("simulate: done"); Controls_Command("quit\n"); } }
 #define TAP(a) (t >= (a) && t < (a) + 0.15f)
     // 1: two shots, a magazine change with a round in the chamber
     if (TAP(0.0f) || TAP(1.0f)) in->trigger[dom] = 1;
@@ -801,6 +815,13 @@ void Reload_SimInput(vr_input_t *in, int dom)
     // 2: the gun emptied, a change with the slide by hand (every other round: with the button)
     for (i = 0; i < 10; i++) if (TAP(9.0f + i * 0.4f)) in->trigger[dom] = 1;
     if (TAP(13.5f) || (round & 1 && TAP(20.5f))) in->buttons |= VRB_B;
+    if (rcfg.simulate == 3) {   // with the trigger: held a second (no shot), then pressed again (one shot)
+        static const float at[3] = { 20.4f, 21.6f, 22.8f };
+        static int n;
+        int clip, reserve;
+        if ((t >= 20.5f && t < 21.5f) || TAP(22.0f)) in->trigger[dom] = 1;
+        if (n < 3 && round == 0 && t >= at[n] && Rounds(&clip, &reserve)) { n++; Log("simulate: %d in the gun at %.1f s", clip, t); }
+    }
     {
         float base = t < 8.8f ? 4.0f : 14.5f, u = t - base;   // from the grab
         if (u >= 0 && u < (t < 8.8f ? 4.0f : 3.4f) && !(t > 8.8f && u > 0.3f && u < 1.3f)) in->grip[off] = 1;   // the second time one is dropped first
@@ -820,7 +841,7 @@ void Reload_SimInput(vr_input_t *in, int dom)
             o->axis[1][1] = 0; o->axis[1][2] = dom ? -1.0f : 1.0f;
             o->pos[0] = g->pos[0] - 0.042f; o->pos[1] = g->pos[1] + (dom ? 0.02f : -0.02f); o->pos[2] = g->pos[2] - 0.093f;
         }
-        if (!(round & 1) && t >= 19.5f && t < 23.5f && g_simWellOk) {   // the slide: taken, pulled 4 cm, let go
+        if (!(round & 1) && rcfg.simulate != 3 && t >= 19.5f && t < 23.5f && g_simWellOk) {   // the slide: taken, pulled 4 cm, let go
             float v = t - 19.5f;
             for (i = 0; i < 3; i++) o->pos[i] = g->pos[i] + g_simSlide[i] - g_simPalm[i];
             if (v > 1.0f && v < 3.0f) in->grip[off] = 1;
