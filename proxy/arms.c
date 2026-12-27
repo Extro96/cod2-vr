@@ -419,7 +419,7 @@ static void FromBends(const finger_bends_t *in, fingers_t *o)
 
 // The free hand's fingers: each as its sensor has it; without sensors the index closes with the trigger, the others with
 // the grip.
-// on = 0: back to the animation's. held: HAND_FIST, HAND_SLIDE = closed on what the reload has in the hand, whatever the sensors say.
+// on = 0: back to the animation's. held: HAND_OPEN, HAND_FIST, HAND_SLIDE = as the reload has the hand, whatever the sensors say.
 static void PoseFingers(animMat_t *mats, int on, int held, int hook, float grip, float trigger, const finger_bends_t *each, float dt)
 {
     int f, k, i;
@@ -430,7 +430,7 @@ static void PoseFingers(animMat_t *mats, int on, int held, int hook, float grip,
     if (on) {
         for (f = 0; f < 5; f++) for (i = 0; i < 5; i++) {
             float c = f == 0 ? trigger : grip, to = each ? real.v[f][i] : g_open.v[f][i] + c * (g_fist.v[f][i] - g_open.v[f][i]);
-            if (held != HAND_FREE) to = (held == HAND_SLIDE ? &g_onSlide : &g_fist)->v[f][i];
+            if (held != HAND_FREE) to = (held == HAND_SLIDE ? &g_onSlide : held == HAND_OPEN ? &g_open : &g_fist)->v[f][i];
             if (hook && f == 1 && fabsf(g_fist.v[f][i]) > fabsf(to)) to = g_fist.v[f][i];
             if (g_fingerW < 0.01f) g_fingerNow.v[f][i] = to;
             else g_fingerNow.v[f][i] += (each ? quick : a) * (to - g_fingerNow.v[f][i]);

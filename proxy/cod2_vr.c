@@ -3591,7 +3591,7 @@ static void SimShot(void)
         next = GetTickCount() + g_eyeShots;
         _snprintf(path, sizeof(path), "%s.%d.hud.bmp", g_userIni, n);
         if (g_hudSurf) SaveSurface(g_hudSurf, g_hudW, g_hudH, path);
-    } else if (n >= 10 || Reload_SimTime() < g_simShots[n]) return;
+    } else if (n >= SIM_SHOTS || Reload_SimTime() < g_simShots[n]) return;
     _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, n);
     SaveSurface(g_eyeSurf[0], g_eyeW, g_eyeH, path);
     n++;
