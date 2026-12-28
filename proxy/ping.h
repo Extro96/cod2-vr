@@ -67,7 +67,7 @@ static int PingAlone(const short *last, int nLast, const short *shot, int nShot,
         for (k = 0; k < PING_K; k++) {
             int lo = k > 8 ? k - 8 : 0, hi = k + 9 < PING_K ? k + 9 : PING_K;
             float n = (sum[hi] - sum[lo]) / (hi - lo), v = 1 - 2.56f * n / (re[k] * re[k] + im[k] * im[k] + 1e-6f);
-            float low = (k - 2150.0f * PING_N / 44100) / 3;   // nothing of the ping under its 2.4 kHz
+            float low = (k - (f * PING_HOP < 30000 ? 2150.0f : 500.0f) * PING_N / 44100) / 3;   // nothing of the ping under its 2.4 kHz; then the clip falls
             v = v > 0.0009f ? sqrtf(v) : 0.03f;
             gain[k] = v * (low < 0 ? 0 : low > 1 ? 1 : low);
         }
@@ -105,8 +105,35 @@ static void PingMix(float *out, int n, const float *x, int nx, float gain, int a
 #define PING_LATE  529                              // it starts 12 ms into the snap
 #define PING_ALL   (PING_LATE + PING_TAIL)
 
-// The whole sound (PING_ALL samples). snap: the BAR's reload.
-static int PingSound(const short *last, int nLast, const short *shot, int nShot, const short *snap, int nSnap, short *out)
+#define FALL_FROM  32413                            // the clip on the ground, 0.735 s into the last shot: a tick, the hit, its bounces
+#define FALL_ALL   38146
+
+#define CRACK_1    3748                             // the bolt drawn: the M1 carbine's, 85 ms
+#define CRACK_2    4259                             // and again, a little lower
+
+// The bolt's two cracks. carb: the M1 carbine's reload.
+static int CrackSounds(const short *carb, int nCarb, short *one, short *two)
+{
+    const int from = 101386;   // 2.299 s
+    float top = 1, x[CRACK_1];
+    int i, on;
+    if (nCarb < from + 2205 + CRACK_1) return 0;
+    for (i = 0; i < 2205; i++) if (fabsf((float)carb[from + i]) > top) top = fabsf((float)carb[from + i]);
+    for (on = 0; on < 2204 && fabsf((float)carb[from + on]) <= 0.25f * top; on++) ;
+    on = on > 60 ? on - 60 : 0;
+    for (i = 0; i < CRACK_1; i++) x[i] = carb[from + on + i] * (i < 50 ? i / 50.0f : 1.0f) * (CRACK_1 - i < 900 ? (CRACK_1 - i) / 900.0f : 1.0f);
+    for (top = 1, i = 0; i < CRACK_1; i++) if (fabsf(x[i]) > top) top = fabsf(x[i]);
+    for (i = 0; i < CRACK_1; i++) one[i] = (short)(x[i] * 13500 / top);
+    for (i = 0; i < CRACK_2; i++) {
+        float at = i * 0.88f;
+        int k = (int)at;
+        two[i] = k + 1 < CRACK_1 ? (short)((x[k] + (x[k + 1] - x[k]) * (at - k)) * 18000 / top) : 0;
+    }
+    return 1;
+}
+
+// The ping (PING_ALL samples) and the fall (FALL_ALL). snap: the BAR's reload.
+static int PingSound(const short *last, int nLast, const short *shot, int nShot, const short *snap, int nSnap, short *out, short *fall)
 {
     static const float note[9][3] = {   // Hz, share, seconds: measured in the ping
         { 2431, 1.0f, 0.62f }, { 2404, 0.45f, 0.75f }, { 2379, 0.12f, 0.50f }, { 5028, 0.50f, 0.42f }, { 5009, 0.25f, 0.50f },
@@ -115,7 +142,7 @@ static int PingSound(const short *last, int nLast, const short *shot, int nShot,
     const int first = 3880, len = PING_RATE * 42 / 100, w = PING_RATE / 50, from = 120348, cut = 6174;   // 0.088 s; 0.42 s; 20 ms; 2.729 s; 0.14 s
     float *y, *x, *o, *all, *bolt, top = 1, q;
     int i, k, on, n, ok = 0;
-    if (nLast < first + len || nSnap < from + cut) return 0;
+    if (nLast < FALL_FROM + FALL_ALL || nSnap < from + cut) return 0;
     y = (float *)calloc(nLast + 2 * PING_TAIL + PING_ALL + cut, sizeof(float));
     if (!y) return 0;
     x = y + nLast; o = x + PING_TAIL; all = o + PING_TAIL; bolt = all + PING_ALL;
@@ -149,6 +176,9 @@ static int PingSound(const short *last, int nLast, const short *shot, int nShot,
         PingMix(all, PING_ALL, x, PING_TAIL, 0.62f, PING_LATE);
         for (top = 0, i = 0; i < PING_ALL; i++) if (fabsf(all[i]) > top) top = fabsf(all[i]);
         for (i = 0; i < PING_ALL; i++) out[i] = (short)(all[i] * 30000 / top * (PING_ALL - i < 1323 ? (PING_ALL - i) / 1323.0f : 1.0f));
+        for (top = 1, i = 0; i < FALL_ALL; i++) if (fabsf(y[FALL_FROM + i]) > top) top = fabsf(y[FALL_FROM + i]);
+        for (i = 0; i < FALL_ALL; i++)
+            fall[i] = (short)(y[FALL_FROM + i] * 14000 / top * (i < 90 ? i / 90.0f : 1.0f) * (FALL_ALL - i < 6600 ? (FALL_ALL - i) / 6600.0f : 1.0f));
         ok = 1;
     }
     free(y);

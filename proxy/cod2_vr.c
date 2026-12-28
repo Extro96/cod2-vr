@@ -1908,50 +1908,63 @@ static DWORD SoundData(const char *name)
     return d && MEM(DWORD, d) == 1 && MEM(DWORD, d + 0x0c) == 44100 && MEM(DWORD, d + 0x10) == 16 && MEM(DWORD, d + 0x14) == 1 ? d : 0;
 }
 
-// The Garand's ping when its clip is thrown out by hand (reload.c), made out of the game's own sounds (ping.h): it only has it
-// inside the gun's last shot. The three are in the same levels.
-static void GarandPing(void)
+// A sound made here, given to the game as one of its own, with the volume, distances and channel of the one it is like.
+typedef struct { const char *like; int count; short *pcm; DWORD from, list[4], alias[17], file[4], data[9]; } made_t;
+static void PlayMade(made_t *m)
 {
-    static DWORD from, next, list[4], alias[17], file[4], data[9];
-    static short *pcm;
-    int want = Reload_Ping();
-    if (!InLevel()) return;
-    if (!want) {   // made ready as the level starts: too long for the moment it is heard
-        if (pcm || (int)(GetTickCount() - next) < 0) return;
-        next = GetTickCount() + 2000;
-    }
     __try {
-        DWORD src = FindSound("weap_m1garand_lastshot_plr"), d = SoundData("weap_m1garand_lastshot_plr");
-        if (!pcm) {
-            DWORD s = SoundData("weap_m1garand_fire_plr"), b = SoundData("weap_bar_reload_not_empty"), t = GetTickCount();
-            if (d && s && b) {
-                pcm = (short *)malloc(PING_ALL * sizeof(short));
-                if (pcm && !PingSound(MEM(const short *, d + 4), MEM(DWORD, d + 8) / 2, MEM(const short *, s + 4), MEM(DWORD, s + 8) / 2,
-                                      MEM(const short *, b + 4), MEM(DWORD, b + 8) / 2, pcm)) { free(pcm); pcm = NULL; }
-            }
-            if (pcm) Log("manual reload: the ping made in %u ms", GetTickCount() - t);
-        }
-        if (!pcm || !d) {
-            if (want) Log("manual reload: no ping in this level's sounds");
-            return;
-        }
-        if (from != d || list[1] != (DWORD)alias) {   // another level's: its volume, distances and curves
-            from = d;
-            memcpy(alias, (const void *)MEM(DWORD, src + 4), sizeof(alias));
-            data[0] = 1; data[1] = data[8] = (DWORD)pcm; data[2] = PING_ALL * 2; data[3] = 44100; data[4] = 16; data[5] = 1; data[6] = PING_ALL;
-            data[7] = MEM(DWORD, d + 0x1c);
-            file[0] = alias[0] = list[0] = (DWORD)"weap_m1garand_lastshot_plr";
-            file[1] = (DWORD)data; file[3] = 1;
-            alias[3] = (DWORD)file;
-            list[1] = (DWORD)alias; list[2] = 1; list[3] = 0;
+        DWORD src = FindSound(m->like), a = src ? MEM(DWORD, src + 4) : 0;
+        if (!a || !m->pcm) return;
+        if (m->from != a || strcmp((const char *)m->list[0], m->like)) {   // another level's
+            m->from = a;
+            memcpy(m->alias, (const void *)a, sizeof(m->alias));
+            m->data[0] = 1; m->data[1] = m->data[8] = (DWORD)m->pcm; m->data[2] = m->count * 2; m->data[3] = 44100; m->data[4] = 16;
+            m->data[5] = 1; m->data[6] = m->count; m->data[7] = 2;
+            m->file[0] = m->alias[0] = m->list[0] = (DWORD)m->like;
+            m->file[1] = (DWORD)m->data; m->file[3] = 1;
+            m->alias[3] = (DWORD)m->file;
+            m->list[1] = (DWORD)m->alias; m->list[2] = 1; m->list[3] = 0;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        Log("manual reload: fault in the ping");
+        Log("sound: fault on %s", m->like);
         return;
     }
+    PlayPlayerSound((DWORD)m->list);
+}
+
+// The Garand worked by hand (reload.c): the bolt's cracks, the clip's ping, the clip on the ground. Made out of the game's own
+// sounds (ping.h), all in the same levels: it only has the last two inside the gun's last shot. Each on a channel of its own.
+static void GarandSounds(void)
+{
+    static made_t ping = { "weap_m1garand_lastshot_plr", PING_ALL }, fall = { "weap_fraggrenade_pin", FALL_ALL },
+                  one = { "weap_m1carbine_reload", CRACK_1 }, two = { "weap_m1carbine_reload", CRACK_2 };
+    static short *pcm;
+    static DWORD next;
+    int want = Reload_GarandSounds();
+    if (!InLevel()) return;
+    if (!pcm && (int)(GetTickCount() - next) >= 0) {   // made ready as the level starts: too long for the moment they are heard
+        next = GetTickCount() + 2000;
+        __try {
+            DWORD d = SoundData("weap_m1garand_lastshot_plr"), s = SoundData("weap_m1garand_fire_plr"), b = SoundData("weap_bar_reload_not_empty");
+            DWORD c = SoundData("weap_m1carbine_reload"), t = GetTickCount();
+            if (d && s && b && c && (pcm = (short *)calloc(PING_ALL + FALL_ALL + CRACK_1 + CRACK_2, sizeof(short))) != NULL) {
+                ping.pcm = pcm; fall.pcm = pcm + PING_ALL; one.pcm = fall.pcm + FALL_ALL; two.pcm = one.pcm + CRACK_1;
+                if (!PingSound(MEM(const short *, d + 4), MEM(DWORD, d + 8) / 2, MEM(const short *, s + 4), MEM(DWORD, s + 8) / 2,
+                               MEM(const short *, b + 4), MEM(DWORD, b + 8) / 2, ping.pcm, fall.pcm)
+                    || !CrackSounds(MEM(const short *, c + 4), MEM(DWORD, c + 8) / 2, one.pcm, two.pcm)) Log("manual reload: the Garand's sounds are not the ones expected");
+                else Log("manual reload: the Garand's sounds made in %u ms", GetTickCount() - t);
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            Log("manual reload: fault in the Garand's sounds");
+        }
+    }
     if (!want) return;
-    Log("manual reload: ping");
-    PlayPlayerSound((DWORD)list);
+    Log("manual reload: sound%s%s%s%s%s", want & GAR_CRACK1 ? " crack 1" : "", want & GAR_CRACK2 ? " crack 2" : "", want & GAR_PING ? " ping" : "",
+        want & GAR_FALL ? " clip on the ground" : "", pcm ? "" : ": none in this level");
+    if (want & GAR_CRACK2) PlayMade(&two);
+    else if (want & GAR_CRACK1) PlayMade(&one);
+    if (want & GAR_PING) PlayMade(&ping);
+    if (want & GAR_FALL) PlayMade(&fall);
 }
 
 // The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's
@@ -3664,7 +3677,7 @@ static void ControllersFrame(void)
     UpdateTeleport(dt);
     UpdateHudMode();
     PinSound();
-    GarandPing();
+    GarandSounds();
     HoldFuse();
     UpdateGrenadeArc();
     UpdateDamageHaptics();

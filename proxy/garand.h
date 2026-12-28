@@ -19,7 +19,10 @@ static struct {
     int   fresh;            // just taken out: drawn as it is at once
     int   had;              // the rounds at the last frame
     int   reach, guard;     // the free hand is at the handle, or at the handguard (kept while its grip is closed)
-    int   shown, ping;
+    int   shown;
+    int   sounds;           // GAR_PING.. to be played
+    int   cracked;          // the bolt's cracks already heard on this pull (bits)
+    DWORD falling;          // when the clip thrown out by hand should be down, 0 = heard
     float turn;             // the clip in the hand: 0 = as the hand has it .. 1 = as the receiver takes it
     float palm0;            // along the barrel as it took the handle
     loose_t spent;          // the empty clip after the last shot
@@ -28,7 +31,9 @@ static struct {
 
 static void GarReset(void) { memset(&g_gar, 0, sizeof(g_gar)); g_gar.fresh = 1; }
 
-int Reload_Ping(void) { int p = g_gar.ping; g_gar.ping = 0; return p; }
+int Reload_GarandSounds(void) { int p = g_gar.sounds; g_gar.sounds = 0; return p; }
+
+static void GarLanded(void) { if (g_gar.falling) { g_gar.falling = 0; g_gar.sounds |= GAR_FALL; } }
 
 static void GarFrame(int clip)
 {
@@ -43,6 +48,8 @@ static void GarFrame(int clip)
         if (g_gar.had > 0) { g_gar.spent.on = g_gar.spent.from = 1; Log("manual reload: last shot, the bolt stays open"); }
     }
     g_gar.had = clip;
+    // the next clip was taken before it was down (one is drawn at a time): heard all the same
+    if (g_fall.on ? g_fall.down : (int)(GetTickCount() - g_gar.falling) >= 0) GarLanded();
     if (s->mag != MAG_HELD) g_gar.turn = 0;
 }
 
@@ -122,7 +129,7 @@ static void GarBolt(BYTE *dobj, animMat_t *mats, reload_in_t *in, const float *p
             if (g_gar.reach && !Controls_TwoHanded() && !Controls_Support()) {
                 g_slideHeld = 1;
                 g_gar.palm0 = along;
-                g_gar.shown = 0;
+                g_gar.shown = g_gar.cracked = 0;
                 XR_Haptic(g_off, 0.5f, 30);
             }
             if (g_slideHeld || g_gar.guard)
@@ -131,6 +138,10 @@ static void GarBolt(BYTE *dobj, animMat_t *mats, reload_in_t *in, const float *p
         if (g_slideHeld && s->mag == MAG_IN) {
             g_gar.k = (g_gar.palm0 - along) / g_spec->slideTravel;
             g_gar.k = g_gar.k < 0 ? 0 : g_gar.k > 1 ? 1 : g_gar.k;
+            if (g_gar.k < 0.05f) g_gar.cracked = 0;
+            else if (g_gar.k < 0.45f) g_gar.cracked &= ~2;
+            if (g_gar.k > 0.60f && !(g_gar.cracked & 2)) { g_gar.cracked = 3; g_gar.sounds |= GAR_CRACK2; }
+            else if (g_gar.k > 0.10f && !(g_gar.cracked & 1)) { g_gar.cracked |= 1; g_gar.sounds |= GAR_CRACK1; }
             if (g_gar.k > GAR_PEEK && !g_gar.shown) {
                 g_gar.shown = 1;
                 XR_Haptic(g_off, 0.25f, 15);
@@ -148,7 +159,8 @@ static void GarBolt(BYTE *dobj, animMat_t *mats, reload_in_t *in, const float *p
                 memset(&g_fall, 0, sizeof(g_fall));
                 g_fall.on = g_fall.from = 1;
                 g_gar.spent.on = 0;
-                g_gar.ping = 1;
+                g_gar.sounds |= GAR_PING;
+                g_gar.falling = (GetTickCount() + 1000) | 1;
                 XR_Haptic(g_off, 0.8f, 40);
                 XR_Haptic(DomHand(), 0.6f, 40);
             }

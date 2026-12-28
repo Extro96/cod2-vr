@@ -149,8 +149,8 @@ static int    g_reachGrip;           // the log: the grip then
 static int    g_takeHold;            // the magazine went home with the hand still closed on it: that hand holds the gun now
 static int    g_near;                // the held magazine is at the well (one tick of vibration)
 // The loose magazine: its middle, speed and axes (world; rot[j] = axis j). from: 1 = out of the gun, 2 = out of the hand.
-// thin: the axis that points up as it lies; half: how high its middle is then.
-typedef struct { int on, from, rest, thin; float half, pos[3], vel[3], rot[3][3], n[3]; DWORD since, last; } loose_t;
+// thin: the axis that points up as it lies; half: how high its middle is then. down: it has touched the ground.
+typedef struct { int on, from, rest, thin, down; float half, pos[3], vel[3], rot[3][3], n[3]; DWORD since, last; } loose_t;
 static loose_t g_fall;
 static struct { DWORD at; float pos[3], vel[3], rot[3][3]; } g_carry;   // the one in the hand (world), for the drop
 // The gun's own magazine taken out (kept): down along the well first, wherever the hand pulls, then into the hand.
@@ -652,6 +652,7 @@ static void FallMove(loose_t *l, float scale, float dt)
         return;
     }
     for (i = 0; i < 3; i++) l->pos[i] += (end[i] - l->pos[i]) * f + n[i] * 0.03f;
+    if (l == &g_fall && n[2] > 0.5f) l->down = 1;
     vn = Dot3(l->vel, n);
     if (n[2] > 0.7f && -vn < 1.2f * scale) {
         l->rest = 1;
