@@ -160,15 +160,13 @@ Chaque critère compte pour un quart du pourcentage :
 - **Son** : les bruits du rechargement, joués au moment du geste.
 - **Validé** : essayé au casque et approuvé.
 
-Les mitraillettes sont faites sur une branche à part, qui arrivera ici quand la MP44 sera validée.
-
 <!-- progress -->
-**Total : `██████░░░░░░░░░░░░░░` 29 %**
+**Total : `██████░░░░░░░░░░░░░░` 30 %**
 
 | Catégorie | Avancement | Armes validées |
 |---|---|---|
 | Pistolets | `███████████████░░░░░` 75 % | 4 / 4 |
-| Mitraillettes | `██████████████░░░░░░` 71 % | 5 / 6 |
+| Mitraillettes | `███████████████░░░░░` 75 % | 6 / 6 |
 | Fusils à chargeur | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 4 |
 | Fusils-mitrailleurs | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 2 |
 | Fusils à verrou | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 7 |
@@ -189,7 +187,7 @@ Les mitraillettes sont faites sur une branche à part, qui arrivera ici quand la
 | Arme | Avancement | Rechargement | Affichage | Son | Validé |
 |---|---|:-:|:-:|:-:|:-:|
 | MP40 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
-| MP44 | `████░░░░` 50 % | ✅ | ✅ | ⬜ | ⬜ |
+| MP44 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
 | Sten | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
 | Thompson | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
 | PPSh-41 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |

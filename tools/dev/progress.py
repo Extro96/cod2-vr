@@ -5,7 +5,7 @@ import pathlib, re
 CRITERIA = (("R", "Rechargement"), ("A", "Affichage"), ("S", "Son"), ("V", "Validé"))
 WEAPONS = {
     "Pistolets": {"TT-30": "RAV", "Colt M1911": "RAV", "Luger P08": "RAV", "Webley": "RAV"},
-    "Mitraillettes": {"MP40": "RAV", "MP44": "RA", "Sten": "RAV", "Thompson": "RAV", "PPSh-41": "RAV", "PPS-42": "RAV"},
+    "Mitraillettes": {"MP40": "RAV", "MP44": "RAV", "Sten": "RAV", "Thompson": "RAV", "PPSh-41": "RAV", "PPS-42": "RAV"},
     "Fusils à chargeur": {"Gewehr 43": "", "Gewehr 43 à lunette": "", "SVT-40": "", "M1 Carbine": ""},
     "Fusils-mitrailleurs": {"BAR": "", "Bren": ""},
     "Fusils à verrou": {"Kar98k": "", "Kar98k à lunette": "", "Lee-Enfield": "", "Lee-Enfield à lunette": "", "Mosin-Nagant": "",
