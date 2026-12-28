@@ -151,77 +151,77 @@ Everything else is in `cod2_vr.ini`, in the game folder, with a comment on each 
 
 The log is `cod2_vr.log` (under `Program Files` it lands in `%LOCALAPPDATA%\VirtualStore\...`).
 
-## À faire (fork d'Extro96)
+## To do (Extro96's fork)
 
-Liste d'Extro, commencée le 27/12/2026. Les lignes « Note » viennent d'une lecture du code, sans essai en jeu.
+Extro's list, started on 27 December 2026. The "Note" lines come from reading the code, not from trying it in the game.
 
-### Rechargement manuel
+### Manual reload
 
-Note : il existe pour le Tokarev (TT-30) seulement, sur la branche `manual_reload`, pas encore réunie à `main`.
-Les points de cette partie en dépendent.
+Note: it is on the `manual_reload` branch, not merged into `main` yet. The README of that branch shows how far it is, weapon by weapon.
+The items of this section depend on it.
 
-- [ ] Activation / désactivation du rechargement manuel
-  - [ ] Le bolt action est une autre configuration, juste en dessous
-  - Note : `manual_reload` a déjà un réglage dans `cod2_vr.ini` (`[ManualReload] Enabled`), rien de séparé pour le bolt action.
-- [ ] Surlignage des parties mobiles des armes lorsqu'un rechargement est nécessaire (possibilité d'utiliser le jaune
-      clignotant comme pour les objectifs ?)
-  - [ ] Le clignotement est une option à part, activable / désactivable
-- [ ] Retirer le chargeur et regarder dedans permet de voir le nombre de munitions restantes
-  - [ ] Ajouter des positions de prise sur la base des chargeurs pour les retirer (attention pour la MP40, je crois)
-  - [ ] Pour les fusils bolt action, il faut tirer le levier en arrière
-    - [ ] Cela ne consomme pas une balle
-  - [ ] Lâcher le bolt ou le chargeur les remet dans l'arme sans rechargement
+- [ ] Turn the manual reload on / off
+  - [ ] Bolt action is a separate setting, right below it
+  - Note: `manual_reload` already has a setting in `cod2_vr.ini` (`[ManualReload] Enabled`), nothing separate for bolt action.
+- [ ] Highlight the moving parts of the weapons when a reload is needed (maybe with the same blinking yellow as the
+      objectives?)
+  - [ ] The blinking is an option of its own, which can be turned on / off
+- [ ] Taking the magazine out and looking into it shows how many rounds are left
+  - [ ] Add grab points on the base of the magazines to take them out (careful with the MP40, I think)
+  - [ ] On bolt action rifles, the bolt has to be pulled back
+    - [ ] This does not use up a round
+  - [ ] Letting go of the bolt or the magazine puts it back in the weapon without a reload
 
-### Armes
+### Weapons
 
-- [ ] Les armes à mire tirent trop haut par rapport à la mire
-- [ ] Vérifier s'il y a le recul original du jeu FPS en plus du recul simulé pour la VR, et retirer le recul original
-  - Note : le mod garde bien le recul du jeu (arme et caméra) et le réduit de 80 % quand l'arme est tenue à deux mains
-    (`UpdateTwoHandKick`, `proxy/cod2_vr.c`). Aucun recul propre à la VR trouvé dans le code : si on retire celui du jeu, il
-    faudra sans doute en créer un. À confirmer en jeu.
-- [ ] Régler les lance-roquettes
-- [ ] Visée de sniper naturelle, comme dans les jeux VR standard
-  - Note : aujourd'hui, la vue zoomée du jeu s'affiche devant les yeux tant que la gâchette de la main libre est tenue.
-    Lecture proposée : approcher l'œil de la lunette et voir le zoom dans la lunette elle-même.
-- [x] Récupérer une arme de la main gauche ou la main droite la remplace pour l'épaule correspondante
+- [ ] Weapons with iron sights shoot too high compared with the sights
+- [ ] Check whether the original recoil of the flat game is there on top of the recoil simulated for VR, and remove the original one
+  - Note: the mod does keep the game's recoil (weapon and camera), and reduces it by 80% when the weapon is held with both hands
+    (`UpdateTwoHandKick`, `proxy/cod2_vr.c`). No recoil specific to VR was found in the code: if the game's is removed, one will
+    probably have to be made. To be confirmed in the game.
+- [ ] Adjust the rocket launchers
+- [ ] Natural sniper aiming, as in standard VR games
+  - Note: today, the game's zoomed view shows in front of the eyes as long as the free hand's trigger is held.
+    Suggested reading: bring the eye to the scope and see the zoom in the scope itself.
+- [x] A weapon picked up with the left or the right hand replaces the one on the matching shoulder
 
-### Mains et prises
+### Hands and grips
 
-- [ ] Avoir les deux mains libres. Si l'arme est lâchée au sol, elle retourne dans le dos
-  - Note : réalisable. Le jeu garde toujours une arme en main : il faut la cacher sans cacher les bras, et bloquer le tir.
-    À faire en premier, les deux points suivants s'appuient dessus.
-- [ ] Saisir une arme dans le dos la fait saisir par la poignée : la main qui la prend la garde et devient celle qui tire
-  - Note : réalisable. Aujourd'hui, la prise à l'épaule change d'arme, et celle-ci arrive toujours dans la main dominante,
-    même prise par l'autre main.
-- [ ] Pouvoir passer de gaucher à droitier à la volée en lançant l'arme en l'air. L'arme reprend sa position dans le dos si
-      elle touche le sol
-  - La main qui rattrape l'arme devient celle qui tire. Pas de passage direct d'une main à l'autre : seulement le lancer, ou
-    le choix de la main qui prend l'arme dans le dos.
-  - Note : réalisable. Le tir et l'arme en miroir marchent déjà des deux côtés ; restent le vol de l'arme, le rattrapage et
-    les boutons, qui dépendent de la main dominante.
-- [ ] Retirer la prise des jumelles sur le torse
-  - Note : déjà possible dans le launcher, page CONTROLS, « Chest » sur « Nothing » (`[Holsters] Chest=none`). Reste à le
-    faire par défaut. Les jumelles peuvent aller sur un bouton : le repérage pour l'artillerie s'en sert.
+- [ ] Have both hands free. A weapon dropped on the ground goes back to the player's back
+  - Note: feasible. The game always keeps a weapon in hand: it has to be hidden without hiding the arms, and firing blocked.
+    To be done first, the next two items build on it.
+- [ ] Grabbing a weapon from the back takes it by its grip: the hand that takes it keeps it and becomes the one that fires
+  - Note: feasible. Today, grabbing at the shoulder switches weapons, and the weapon always ends up in the dominant hand,
+    even when the other hand took it.
+- [ ] Switch between left-handed and right-handed on the fly by throwing the weapon in the air. The weapon goes back to the
+      player's back if it touches the ground
+  - The hand that catches the weapon becomes the one that fires. No direct pass from one hand to the other: only the throw, or
+    the choice of the hand that takes the weapon from the back.
+  - Note: feasible. Firing and the mirrored weapon already work on both sides; what remains is the weapon's flight, the catch
+    and the buttons, which depend on the dominant hand.
+- [ ] Remove the binoculars' grab point on the chest
+  - Note: already possible in the launcher, CONTROLS page, "Chest" set to "Nothing" (`[Holsters] Chest=none`). It remains to
+    make it the default. The binoculars can go on a button: spotting for the artillery uses them.
 
-### Tourelles et véhicules
+### Turrets and vehicles
 
-- [ ] Utilisation des tourelles fixes
-- [ ] Pilotage du char (je crois qu'il y a une mission)
+- [ ] Use of the fixed turrets
+- [ ] Driving the tank (I think there is a mission)
 
-### Options et confort
+### Options and comfort
 
-- [x] Ajouter une option gaucher si cela n'est pas le cas encore
-  - Note : elle existe déjà. Launcher, page CONTROLS, « Dominant hand » (`RightHanded=0` dans `[Controllers]`). L'arme
-    passe en main gauche, dessinée en miroir.
-- [ ] Enlever le contour noir qui apparaît quand on avance
-  - Note : c'est très probablement la vignette de confort contre le mal des transports, activée par défaut. Elle se coupe
-    déjà dans le launcher, page VR (`[Comfort] Vignette=0`). Reste à la désactiver par défaut.
-- [ ] Retirer la boussole et le compte de munitions du HUD visuel
-  - Note : réalisable. Les modes du HUD existants (`[HUD] HudMode`) les retirent déjà, mais avec la barre de vie ou les
-    sous-titres : il faut un mode qui ne retire que ces deux-là.
-- [ ] Ajouter la boussole sur l'avant-bras du joueur (intérieur de l'avant-bras)
-  - Note : réalisable. Les objectifs s'affichent déjà sur le dos de la main ; il faut dessiner la boussole à part du reste
-    du HUD.
+- [x] Add a left-handed option if there is none yet
+  - Note: it already exists. Launcher, CONTROLS page, "Dominant hand" (`RightHanded=0` in `[Controllers]`). The weapon
+    goes to the left hand, drawn mirrored.
+- [ ] Remove the black outline that appears when moving forward
+  - Note: this is most likely the comfort vignette against motion sickness, on by default. It can already be turned off
+    in the launcher, VR page (`[Comfort] Vignette=0`). It remains to turn it off by default.
+- [ ] Remove the compass and the ammo count from the HUD
+  - Note: feasible. The existing HUD modes (`[HUD] HudMode`) already remove them, but along with the health bar or the
+    subtitles: a mode that removes only these two is needed.
+- [ ] Add the compass on the player's forearm (inner side)
+  - Note: feasible. The objectives already show on the back of the hand; the compass has to be drawn apart from the rest
+    of the HUD.
 
 ## Releases
 
