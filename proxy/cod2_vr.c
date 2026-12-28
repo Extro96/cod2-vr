@@ -1899,98 +1899,47 @@ static void PinSound(void)
     if (snd) PlayPlayerSound(snd);
 }
 
-// The Garand's ping when its clip is thrown out by hand (reload.c). The game only has it inside its last shot's sound: taken from
-// there as the game has it in memory, without the shot (ping.h), and left to ring longer: its loudest moment through resonators at
-// its own notes.
+// A sound of this level the game has in memory as 44.1 kHz, 16 bits, one channel: its data (format, samples, bytes, rate, bits,
+// channels, count, block, samples). A name's list: name, sounds, count, next; a sound: 0x44 bytes, its file at +0xc; a file: name,
+// data, 0, loaded.
+static DWORD SoundData(const char *name)
+{
+    DWORD l = FindSound(name), f = l && MEM(DWORD, l + 4) ? MEM(DWORD, MEM(DWORD, l + 4) + 0x0c) : 0, d = f && MEM(DWORD, f + 0x0c) == 1 ? MEM(DWORD, f + 4) : 0;
+    return d && MEM(DWORD, d) == 1 && MEM(DWORD, d + 0x0c) == 44100 && MEM(DWORD, d + 0x10) == 16 && MEM(DWORD, d + 0x14) == 1 ? d : 0;
+}
+
+// The Garand's ping when its clip is thrown out by hand (reload.c), made out of the game's own sounds (ping.h): it only has it
+// inside the gun's last shot. The three are in the same levels.
 static void GarandPing(void)
 {
-    // the game's: a name's list (name, sounds, count, next); a sound (0x44 bytes, its file at +0xc); a file (name, data, 0, loaded);
-    // the data (format, samples, bytes, rate, bits, channels, count, block, samples)
-    static DWORD from, list[4], alias[17], file[4], data[9];
+    static DWORD from, next, list[4], alias[17], file[4], data[9];
     static short *pcm;
-    const float ring = 0.275f, take = 1.5f;   // seconds in the last shot: where it rings freely, and how much is kept from there
-    DWORD src, f, d, s;
-    static DWORD next;
     int want = Reload_Ping();
     if (!InLevel()) return;
-    if (!want) {   // made ready as the level starts: 40 ms, too long for the moment it is heard
+    if (!want) {   // made ready as the level starts: too long for the moment it is heard
         if (pcm || (int)(GetTickCount() - next) < 0) return;
         next = GetTickCount() + 2000;
     }
     __try {
-        src = FindSound("weap_m1garand_lastshot_plr");
-        f = src && MEM(DWORD, src + 4) ? MEM(DWORD, MEM(DWORD, src + 4) + 0x0c) : 0;
-        d = f && MEM(DWORD, f + 0x0c) == 1 ? MEM(DWORD, f + 4) : 0;
-        if (!d || MEM(DWORD, d) != 1 || MEM(DWORD, d + 0x10) != 16 || MEM(DWORD, d + 0x14) != 1
-            || MEM(DWORD, d + 8) < (DWORD)((ring + take) * MEM(DWORD, d + 0x0c)) * 2) {
+        DWORD src = FindSound("weap_m1garand_lastshot_plr"), d = SoundData("weap_m1garand_lastshot_plr");
+        if (!pcm) {
+            DWORD s = SoundData("weap_m1garand_fire_plr"), b = SoundData("weap_bar_reload_not_empty"), t = GetTickCount();
+            if (d && s && b) {
+                pcm = (short *)malloc(PING_ALL * sizeof(short));
+                if (pcm && !PingSound(MEM(const short *, d + 4), MEM(DWORD, d + 8) / 2, MEM(const short *, s + 4), MEM(DWORD, s + 8) / 2,
+                                      MEM(const short *, b + 4), MEM(DWORD, b + 8) / 2, pcm)) { free(pcm); pcm = NULL; }
+            }
+            if (pcm) Log("manual reload: the ping made in %u ms", GetTickCount() - t);
+        }
+        if (!pcm || !d) {
             if (want) Log("manual reload: no ping in this level's sounds");
             return;
-        }
-        if (!pcm) {
-            static const float q[3] = { 0.5176f, 0.7071f, 1.9319f };   // 6 poles
-            const short *in = MEM(const short *, d + 4);
-            float rate = (float)MEM(DWORD, d + 0x0c), top = 1, *y;
-            DWORD plain = FindSound("weap_m1garand_fire_plr"), pf = plain && MEM(DWORD, plain + 4) ? MEM(DWORD, MEM(DWORD, plain + 4) + 0x0c) : 0;
-            int alone, first, n, all, had = (int)((ring + take) * rate), at = (int)(ring * rate), hit = (int)(0.2f * rate), i, k;
-            s = pf && MEM(DWORD, pf + 0x0c) == 1 ? MEM(DWORD, pf + 4) : 0;
-            alone = s && rate == 44100 && MEM(DWORD, s) == 1 && MEM(DWORD, s + 0x0c) == 44100 && MEM(DWORD, s + 0x10) == 16 && MEM(DWORD, s + 0x14) == 1;
-            first = alone ? (int)(0.088f * rate) : at;   // its strike, or without the plain shot what follows it
-            n = at - first + (int)(2.2f * rate);
-            all = first + n;
-            Log("manual reload: the ping %s", alone ? "with its strike" : "without its strike: no plain shot in this level's sounds");
-            y = (float *)malloc((all + n) * sizeof(float));   // and what rings
-            pcm = (short *)malloc(n * sizeof(short));
-            if (!y || !pcm) { free(y); free(pcm); pcm = NULL; return; }
-            for (i = 0; i < all; i++) y[i] = i < had ? in[i] : 0.0f;
-            if (alone) {
-                PingAlone(in, had, MEM(const short *, s + 4), (int)(MEM(DWORD, s + 8) / 2), y);
-                // the shot held the rest down (measured on what the two sounds share: 7 dB, all back at 0.225 s)
-                for (i = 0; i < (int)(0.225f * rate); i++) y[i] *= powf(2.2f, 1 - fmaxf(0, i / rate - 0.105f) / 0.12f);
-            } else for (k = 0; k < 3; k++) {
-                float o = 6.2831853f * 2150.0f / rate, al = sinf(o) / (2 * q[k]), c = cosf(o), b = (1 + c) / 2 / (1 + al);
-                float a1 = -2 * c / (1 + al), a2 = (1 - al) / (1 + al), x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-                for (i = 0; i < all; i++) {
-                    float x = y[i], v = b * (x - 2 * x1 + x2) - a1 * y1 - a2 * y2;
-                    x2 = x1; x1 = x; y2 = y1; y1 = v;
-                    y[i] = v;
-                }
-            }
-            {
-                static const float note[4][3] = { { 2411, 1.0f, 0.55f }, { 4091, 0.30f, 0.35f }, { 5038, 0.25f, 0.30f }, { 5684, 0.35f, 0.30f } };   // Hz, share, seconds
-                float *more = y + all, e = 0;
-                memset(more, 0, n * sizeof(float));
-                for (i = 0; i < hit; i++) e += y[at + i] * y[at + i] / hit;
-                for (k = 0; k < 4; k++) {
-                    int m2 = n - (at - first);
-                    float r = expf(-1 / (note[k][2] * rate)), c = 2 * r * cosf(6.2831853f * note[k][0] / rate), a, b, v, l = 0, g = 0;
-                    int pass, m = (int)(0.02f * rate);
-                    for (pass = 0; pass < 2; pass++) {   // how loud just after the hit, then at its share
-                        for (a = b = 0, i = 0; i < m2; i++) {
-                            v = (i < hit ? y[at + i] : 0) + c * a - r * r * b;
-                            b = a; a = v;
-                            if (pass) more[i] += g * v;
-                            else if (i >= hit && i < hit + m) l += v * v / m;
-                        }
-                        g = l > 0 ? 0.75f * note[k][1] * sqrtf(e / l) : 0;
-                    }
-                }
-                for (i = 0; at + i < all; i++) y[at + i] += more[i];
-            }
-            for (i = 0; i < n; i++) {   // a short way in, a longer one out
-                float w = i < 0.004f * rate ? i / (0.004f * rate) : i > n - 0.2f * rate ? (n - i) / (0.2f * rate) : 1.0f;
-                y[first + i] *= w;
-                if (fabsf(y[first + i]) > top) top = fabsf(y[first + i]);
-            }
-            for (i = 0; i < n; i++) pcm[i] = (short)(y[first + i] * 24000.0f / top);
-            free(y);
-            data[1] = data[8] = (DWORD)pcm;
-            data[2] = n * 2;
-            data[6] = n;
         }
         if (from != d || list[1] != (DWORD)alias) {   // another level's: its volume, distances and curves
             from = d;
             memcpy(alias, (const void *)MEM(DWORD, src + 4), sizeof(alias));
-            data[0] = 1; data[3] = MEM(DWORD, d + 0x0c); data[4] = 16; data[5] = 1; data[7] = MEM(DWORD, d + 0x1c);
+            data[0] = 1; data[1] = data[8] = (DWORD)pcm; data[2] = PING_ALL * 2; data[3] = 44100; data[4] = 16; data[5] = 1; data[6] = PING_ALL;
+            data[7] = MEM(DWORD, d + 0x1c);
             file[0] = alias[0] = list[0] = (DWORD)"weap_m1garand_lastshot_plr";
             file[1] = (DWORD)data; file[3] = 1;
             alias[3] = (DWORD)file;

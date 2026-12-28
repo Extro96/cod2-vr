@@ -1,6 +1,7 @@
 // The M1 Garand's ping alone, out of its last shot's sound (cod2_vr.c, GarandPing). That sound is the plain shot, sample for sample
 // (SHOT_AHEAD of them cut from its start), with the ping laid over it from 0.09 s: what the plain shot has at each moment and pitch
-// is taken out, and the ping keeps its strike.
+// is taken out. The game held the ping down under the shot, so it swells: it is made to strike and die away, to ring longer at its
+// own notes, and starts on the spring that throws the clip out: the BAR's bolt slammed home, from its reload.
 #pragma once
 #include <math.h>
 #include <stdlib.h>
@@ -81,4 +82,75 @@ static int PingAlone(const short *last, int nLast, const short *shot, int nShot,
     }
     free(noise);
     return 1;
+}
+
+static float PingRms(const float *x, int from, int to)
+{
+    float e = 0;
+    int i;
+    for (i = from; i < to; i++) e += x[i] * x[i];
+    return sqrtf(e / (to - from));
+}
+
+static void PingMix(float *out, int n, const float *x, int nx, float gain, int at)
+{
+    float top = 1;
+    int i;
+    for (i = 0; i < nx; i++) if (fabsf(x[i]) > top) top = fabsf(x[i]);
+    for (i = 0; i < nx && at + i < n; i++) out[at + i] += x[i] * gain / top;
+}
+
+#define PING_RATE  44100
+#define PING_TAIL  (PING_RATE * 11 / 5)             // the ping, 2.2 s
+#define PING_LATE  529                              // it starts 12 ms into the snap
+#define PING_ALL   (PING_LATE + PING_TAIL)
+
+// The whole sound (PING_ALL samples). snap: the BAR's reload.
+static int PingSound(const short *last, int nLast, const short *shot, int nShot, const short *snap, int nSnap, short *out)
+{
+    static const float note[9][3] = {   // Hz, share, seconds: measured in the ping
+        { 2431, 1.0f, 0.62f }, { 2404, 0.45f, 0.75f }, { 2379, 0.12f, 0.50f }, { 5028, 0.50f, 0.42f }, { 5009, 0.25f, 0.50f },
+        { 5122, 0.20f, 0.30f }, { 5687, 0.55f, 0.36f }, { 5663, 0.25f, 0.40f }, { 4091, 0.45f, 0.33f }
+    };
+    const int first = 3880, len = PING_RATE * 42 / 100, w = PING_RATE / 50, from = 120348, cut = 6174;   // 0.088 s; 0.42 s; 20 ms; 2.729 s; 0.14 s
+    float *y, *x, *o, *all, *bolt, top = 1, q;
+    int i, k, on, n, ok = 0;
+    if (nLast < first + len || nSnap < from + cut) return 0;
+    y = (float *)calloc(nLast + 2 * PING_TAIL + PING_ALL + cut, sizeof(float));
+    if (!y) return 0;
+    x = y + nLast; o = x + PING_TAIL; all = o + PING_TAIL; bolt = all + PING_ALL;
+    if (PingAlone(last, nLast, shot, nShot, y)) {
+        for (i = 0; i < len; i++) {   // its own loudness evened out, then dying away from the strike
+            float fade = i < len - 1300 ? 1.0f : (len - i) / 1300.0f;
+            int a = i > w ? i - w : 0, b = i + w < len ? i + w : len;
+            if (i % 16 == 0 || i < 16) q = PingRms(y + first, a, b) + 300;
+            x[i] = y[first + i] / q * expf(-i / (0.40f * PING_RATE)) * fade;
+        }
+        for (k = 0; k < 9; k++) {
+            float r = expf(-1 / (note[k][2] * PING_RATE)), t = 6.2831853f * note[k][0] / PING_RATE, c = r * cosf(t), s = r * sinf(t), re = 0, im = 0;
+            for (i = 0; i < PING_TAIL; i++) {
+                float v = re * c - im * s + (i < PING_RATE / 4 ? x[i] : 0);
+                im = re * s + im * c;
+                re = v;
+                o[i] += im * note[k][1];
+            }
+        }
+        q = PingRms(o, PING_RATE / 10, PING_RATE / 5);
+        q = q > 0 ? 0.5f * PingRms(x, 0, 8820) / q : 0;
+        for (i = 0; i < PING_TAIL; i++) x[i] += q * o[i];
+        for (i = 0; i < 2205; i++) if (fabsf((float)snap[from + i]) > top) top = fabsf((float)snap[from + i]);
+        for (on = 0; on < 2204 && fabsf((float)snap[from + on]) <= 0.25f * top; on++) ;
+        on = on > 60 ? on - 60 : 0;
+        n = cut - on;
+        for (i = 0; i < n; i++) bolt[i] = snap[from + on + i] * (i < 50 ? i / 50.0f : 1.0f) * (n - i < 1323 ? (n - i) / 1323.0f : 1.0f);
+        // (PingMix leaves peaks under 1 alone: x is around 1, brought up first)
+        for (i = 0; i < PING_TAIL; i++) x[i] *= 1000;
+        PingMix(all, PING_ALL, bolt, n, 1.0f, 0);
+        PingMix(all, PING_ALL, x, PING_TAIL, 0.62f, PING_LATE);
+        for (top = 0, i = 0; i < PING_ALL; i++) if (fabsf(all[i]) > top) top = fabsf(all[i]);
+        for (i = 0; i < PING_ALL; i++) out[i] = (short)(all[i] * 30000 / top * (PING_ALL - i < 1323 ? (PING_ALL - i) / 1323.0f : 1.0f));
+        ok = 1;
+    }
+    free(y);
+    return ok;
 }
