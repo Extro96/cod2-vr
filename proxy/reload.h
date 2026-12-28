@@ -26,6 +26,8 @@ int  Reload_Install(void);              // the engine's own reload start is aske
 void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun);   // once per controller frame, before the buttons
 int  Reload_Button(int down);           // the reload button: 1 = taken (the game's +reload must not run)
 int  Reload_Trigger(int down);          // the trigger: 1 = taken, it lets the slide go and does not fire
+int  Reload_MagInReach(void);           // the free hand is at a magazine that can be held (instead of the handguard)
+int  Reload_TakeHold(void);             // once: a magazine pushed home, the hand still closed on it: it holds the gun
 int  Reload_WantsOffHand(void);         // the free hand belongs to the reload: no holsters, handguard or gestures with it
 void Reload_OffGrip(int down, int atPouch);   // the free hand's grip this frame, while Reload_WantsOffHand
 void Reload_PoseWeapon(BYTE *dobj, reload_in_t *in);     // the magazine and slide bones, before the weapon is drawn

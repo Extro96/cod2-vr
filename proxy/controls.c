@@ -161,6 +161,8 @@ int Controls_DominantHand(void) { return ccfg.rightHanded ? 1 : 0; }
 static vr_pose_t g_gun;             // the gun's pose this frame (Controls_GunHand)
 static int    g_gunValid, g_twoHand, g_offGripWas;
 static int    g_support;            // the off hand's grip closed against the gun hand (Controls_Support)
+static int    g_magHold;            // g_twoHand, by the magazine (Reload_MagInReach): where that hand is from the gun's, left and up
+static float  g_magAt[2];
 #define SUPPORT_REACH 0.13f         // metres between the controllers
 static float  g_fwdSmooth[3];
 static int    g_smoothInit;
@@ -202,10 +204,33 @@ static float HandsApart(const vr_pose_t *a, const vr_pose_t *b)
 // The free hand belongs to a manual reload. Not while a hand has a grenade: its throw and its pin come first.
 static int ReloadHand(void) { return g_grenadeHand < 0 && Reload_WantsOffHand(); }
 
+// From the gun hand's controller to the point of the barrel's line the off hand holds.
+static void HoldLine(const vr_pose_t *d, const vr_pose_t *o, float f[3])
+{
+    int i;
+    for (i = 0; i < 3; i++) {
+        f[i] = o->pos[i] - d->pos[i];
+        f[i] -= g_magHold ? d->axis[1][i] * g_magAt[0] + d->axis[2][i] * g_magAt[1] : -d->axis[2][i] * ccfg.twoHandGripHeight;
+    }
+}
+
+// The off hand on the magazine: the gun stays as it is at that moment, and turns with both hands from there.
+static int HoldMag(const vr_pose_t *d, const vr_pose_t *o)
+{
+    float v[3];
+    int i;
+    for (i = 0; i < 3; i++) v[i] = o->pos[i] - d->pos[i];
+    if (v[0] * d->axis[0][0] + v[1] * d->axis[0][1] + v[2] * d->axis[0][2] < 0.08f) return 0;
+    for (i = 0; i < 2; i++) g_magAt[i] = v[0] * d->axis[i + 1][0] + v[1] * d->axis[i + 1][1] + v[2] * d->axis[i + 1][2];
+    g_twoHand = g_magHold = 1;
+    g_smoothInit = 0;
+    return 1;
+}
+
 static void UpdateGunPose(int dom, int off, float dt)
 {
     const vr_pose_t *d = &g_in.hand[dom], *o = &g_in.hand[off];
-    int gripDown = g_in.grip[off] > (g_twoHand ? 0.35f : 0.65f), i;
+    int gripDown = g_in.grip[off] > (g_twoHand ? 0.35f : 0.65f), i, stay = Reload_TakeHold();
     float f[3], l[3], up[3];
     g_gunValid = g_in.handValid[dom];
     if (!g_gunValid) { g_twoHand = g_support = 0; g_offGripWas = gripDown; g_aimInit = 0; return; }
@@ -214,6 +239,8 @@ static void UpdateGunPose(int dom, int off, float dt)
     if (g_grenadeHand == dom) { g_twoHand = g_support = 0; g_offGripWas = gripDown; }
     // taken at the press only: a grip pressed away from the gun is the off hand's own button (melee)
     if (!ccfg.twoHanded || !g_in.handValid[off] || !gripDown || ReloadHand()) g_twoHand = g_support = 0;
+    else if (stay && !g_twoHand && !g_support && HoldMag(d, o)) ;
+    else if (!g_offGripWas && !g_twoHand && !g_support && Reload_MagInReach() && HoldMag(d, o)) XR_Haptic(off, 0.4f, 30);
     else if (!g_offGripWas && !g_twoHand && !g_support && HandsApart(d, o) < SUPPORT_REACH) {
         // beside the gun hand, as a pistol is held in both hands: too near for the line between the hands to aim
         g_support = 1;
@@ -224,6 +251,7 @@ static void UpdateGunPose(int dom, int off, float dt)
         XR_Haptic(off, 0.4f, 30);
     }
     if (g_twoHand) g_aimInit = 0;
+    else g_magHold = 0;
     g_offGripWas = gripDown;
     if (!g_twoHand) {
         // one hand: AimSmoothing, a plain filter of the barrel's direction and its up (steadier aim, a little lag)
@@ -241,7 +269,7 @@ static void UpdateGunPose(int dom, int off, float dt)
         for (i = 0; i < 3; i++) { g_gun.axis[0][i] = f[i]; g_gun.axis[1][i] = l[i]; g_gun.axis[2][i] = up[i]; }
         return;
     }
-    for (i = 0; i < 3; i++) f[i] = o->pos[i] + d->axis[2][i] * ccfg.twoHandGripHeight - d->pos[i];
+    HoldLine(d, o, f);
     if (Norm(f) < 0.05f) return;
     if (ccfg.twoHandStab > 0) {
         // small motions (tremor) damped a lot; the further the gun turns from where it is steadied,
@@ -278,6 +306,7 @@ int Controls_GunHand(vr_pose_t *out)
 
 int Controls_TwoHanded(void) { return g_in.active && g_gunValid && g_twoHand; }
 const finger_bends_t *Controls_Fingers(int h) { return g_in.active && g_in.handValid[h] && g_in.fingersValid[h] ? &g_in.fingers[h] : NULL; }
+int Controls_MagHold(void) { return Controls_TwoHanded() && g_magHold; }
 int Controls_Support(void) { return g_in.active && g_gunValid && g_support; }
 void Controls_HandInput(int h, float *grip, float *trigger)
 {
