@@ -1318,8 +1318,8 @@ static void CueStroke(const float a[3], const float b[3], const float n[3], floa
     for (i = 0; i < 6; i++) { memcpy(g_cueV[g_cueN].p, q[tri[i]], 12); g_cueV[g_cueN++].col = col; }
 }
 
-// A magazine taken out to be looked at (reload.c): "5+1" above it, the rounds in it and the one in the chamber. Turned to the eyes.
-static void RoundsCue(const float at[3], const float eye[3], int rounds, int chamber)
+// A magazine taken out to be looked at (reload.c): "6+42" above it, the rounds in the gun and those on the belt. Turned to the eyes.
+static void RoundsCue(const float at[3], const float eye[3], int inGun, int onBelt)
 {
     // the strokes of the digits and of the plus, on a grid of 2 x 4 halves (left to right, bottom to top)
     static const float seg[9][4] = { { 0, 4, 2, 4 }, { 2, 4, 2, 2 }, { 2, 2, 2, 0 }, { 0, 0, 2, 0 }, { 0, 2, 0, 0 }, { 0, 4, 0, 2 }, { 0, 2, 2, 2 },
@@ -1336,7 +1336,7 @@ static void RoundsCue(const float at[3], const float eye[3], int rounds, int cha
     if ((l = sqrtf(Dot(r, r))) < 0.05f) return;   // straight above or below the eyes
     for (i = 0; i < 3; i++) r[i] /= l;
     Cross(r, f, u);
-    len = _snprintf(text, sizeof(text), chamber ? "%d+%d" : "%d", rounds, chamber);
+    len = _snprintf(text, sizeof(text), "%d+%d", inGun, onBelt);
     if (len <= 0 || len >= (int)sizeof(text)) return;
     for (pass = 0; pass < 2; pass++)   // a dark edge, then the digits before it
         for (k = 0; k < len; k++) {
@@ -1538,7 +1538,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         if (a.cue) PinCue(a.cue, a.pin);
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 1, &r);
     }
-    if (r.showRounds) RoundsCue(r.roundsAt, r.eye, r.rounds, r.chamber);
+    if (r.showRounds) RoundsCue(r.roundsAt, r.eye, r.inGun, r.onBelt);
 }
 
 // The view weapon's animations (a reload above all) move the game's camera by their tag_camera bone (0x4af1f0). In the

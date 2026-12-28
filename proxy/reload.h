@@ -15,8 +15,8 @@ typedef struct {
     float eye[3];               // the player's eyes (world)
     float offHand[3];           // cm: the wrist from the free controller ([Hands] OffHandX / Y / Z)
     hand_pose_t hand;           // out: what the free hand does (arms.c)
-    int   showRounds;           // out: the magazine is out to be looked at: what is in it, and in the chamber
-    int   rounds, chamber;
+    int   showRounds;           // out: the magazine is out to be looked at: the rounds of the gun (in it and in the chamber),
+    int   inGun, onBelt;        // and the others the player carries
     float roundsAt[3];          // (world) above it
 } reload_in_t;
 

@@ -741,8 +741,8 @@ static void Pose(BYTE *dobj, reload_in_t *in)
             if (s->kept && g_out.clear) {
                 float top[3];
                 in->showRounds = 1;
-                in->rounds = s->rounds;
-                in->chamber = clip > 0;
+                in->inGun = s->rounds + clip;
+                in->onBelt = reserve > s->rounds ? reserve - s->rounds : 0;   // the magazine's wait in the reserve
                 Out((const float (*)[3])magR, g_spec->magAxis, top);
                 for (i = 0; i < 3; i++) top[i] = pos[i] + top[i] * 0.5f * g_spec->magLen;
                 Out(in->ax, top, in->roundsAt);
