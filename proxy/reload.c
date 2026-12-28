@@ -131,6 +131,8 @@ static struct { int enabled, simulate, simWeapon, blink; float insertCm, slideCm
 static wstate_t g_w[MAX_WEAPONS];
 static const spec_t *g_spec;         // the weapon in the hand, NULL = not one of ours
 static int    g_index, g_off, g_active, g_pressTaken, g_trigTaken;
+static int    g_byDom;               // GUN_OFF: the free hand is the gun hand, the other one holds the gun
+static int    g_away;                // GUN_AWAY: the gun is on the back
 static int    g_gripWas, g_slideHeld, g_slidePress;
 static float  g_slideStart, g_slidePull;
 // MAG_PUSH. Two controllers meet before two hands would: the free one moves the magazine more than it moves itself
@@ -162,9 +164,11 @@ static struct {
 static struct { int on, direct; DWORD at; float pos[3], rot[3][3]; } g_back;   // let go: on its way back (model space from its first frame)
 static const float g_palm[3] = { 3.2f, -0.2f, 0.9f };   // the middle of the hand from the wrist bone, in its frame
 static float  g_simSlide[3];         // the same to the slide's grip, held back
+#define ELBOW_DOM 0.35f   // the gun hand works on its own side: its arm raised as much as the other would hide the gun
 static float  g_simPalm[3], g_simMag[3], g_simAxis[3];   // from the free controller to the palm and to the magazine held
 static float  g_simWell[3];          // metres from the gun hand to the seated magazine, in its axes (Simulate)
 static int    g_simWellOk;
+static float  g_simLast[3];          // where the gun hand was (Simulate=9)
 
 static float g_simT = -1;
 float g_simShots[SIM_SHOTS] = { 0.7f, 3.15f, 3.35f, 3.9f, 5.2f, 6.9f, 7.02f, 7.15f, 14.0f, 17.75f, 18.05f, 18.9f, 19.2f, 21.2f, 24.2f };   // Simulate: the pictures
@@ -192,6 +196,10 @@ void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*g
     }
     if (rcfg.simulate == 6) {
         static const float at[SIM_SHOTS] = { 0.8f, 1.9f, 2.3f, 2.7f, 3.5f, 4.5f, 5.2f, 6.25f, 8.2f, 9.3f, 15.7f, 17.5f, 19.2f, 19.8f, 20.6f };
+        memcpy(g_simShots, at, sizeof(at));
+    }
+    if (rcfg.simulate == 9) {
+        static const float at[SIM_SHOTS] = { 1.4f, 2.3f, 2.8f, 3.5f, 4.75f, 6.6f, 7.3f, 7.75f, 8.4f, 9.6f, 11.7f, 13.0f, 15.2f, 16.4f, 18.0f };
         memcpy(g_simShots, at, sizeof(at));
     }
     if (rcfg.simulate == 8) {
@@ -252,7 +260,11 @@ static void FillClip(void)
     Log("manual reload: %s ready, %d in the gun, %d in reserve", g_spec->name, *c, *r);
 }
 
-static int DomHand(void) { return 1 - g_off; }
+static int DomHand(void) { return 1 - g_off; }   // the hand that holds the gun
+// The free hand is on the gun. (GUN_OFF: Controls_TwoHanded and Controls_Support tell how the other one holds it)
+static int OnGun(void) { return !g_byDom && (Controls_TwoHanded() || Controls_Support()); }
+// Only the Garand is reloaded by the gun hand too.
+static int DomReloads(void) { return g_spec && g_spec->enbloc; }
 
 // How far below its place the magazine starts to be in the gun: a pistol's is as long as the grip.
 static int Straight(void) { return g_spec->smg || g_spec->enbloc; }   // the hand that has the magazine takes it all the way in
@@ -298,12 +310,31 @@ static void Seat(void)
 }
 
 // ---- once per controller frame --------------------------------------------------------------------------------------
-void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun)
+int Reload_HandBusy(void)
+{
+    const wstate_t *s = &g_w[g_index > 0 && g_index < MAX_WEAPONS ? g_index : 0];
+    return g_active && g_byDom && (g_slideHeld || s->mag == MAG_HELD || (s->mag == MAG_PUSH && !g_push.away));
+}
+
+void Reload_GunDropped(void)
+{
+    if (g_index > 0 && g_index < MAX_WEAPONS && (g_w[g_index].mag == MAG_HELD || g_w[g_index].mag == MAG_PUSH)) {
+        Log("manual reload: the gun dropped, the magazine with it");
+        g_w[g_index].mag = MAG_OUT;
+    }
+    GarReset();
+    g_slideHeld = 0; g_slidePull = 0; g_near = 0; g_fall.on = 0; g_back.on = 0; g_magReach = g_takeHold = 0;
+}
+
+void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun, int gunIn)
 {
     BYTE *ps = VR_PlayerClient();
     int w, clip, reserve;
     wstate_t *s;
+    if (offHand != g_off) g_gripWas = 1;   // the other hand is the free one now: a grip already closed is no press
     g_off = offHand;
+    g_byDom = gunIn == GUN_OFF;
+    g_away = gunIn == GUN_AWAY;
     if (!ps) {   // no level: every gun is whole again
         memset(g_w, 0, sizeof(g_w));
         RevReset();
@@ -323,7 +354,7 @@ void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun)
         GarReset();
         g_slideHeld = 0; g_slidePull = 0; g_near = 0; g_fall.on = 0; g_back.on = 0; g_magReach = g_takeHold = 0;
     }
-    g_active = rcfg.enabled && controllersActive && g_spec && !(MEM(int, ps + PS_OFS_pmFlags) & (PMF_BINOCULARS | 0x10));
+    g_active = rcfg.enabled && controllersActive && g_spec && !g_away && !(MEM(int, ps + PS_OFS_pmFlags) & (PMF_BINOCULARS | 0x10));
     if (!rcfg.simulate || fmodf(g_simT, 24.5f) < 19.05f || fmodf(g_simT, 24.5f) > 19.3f) Proxy_SetTwoSidedGun(g_active ? g_spec->verts : NULL);
     Proxy_SetTint(NULL, 0, 0);
     if (!g_spec || !Rounds(&clip, &reserve)) return;
@@ -420,7 +451,7 @@ int Reload_WantsOffHand(void)
 {
     int clip, reserve;
     const wstate_t *s = &g_w[g_index > 0 && g_index < MAX_WEAPONS ? g_index : 0];
-    if (!g_active || !Rounds(&clip, &reserve)) return 0;
+    if (!g_active || (g_byDom && !DomReloads()) || !Rounds(&clip, &reserve)) return 0;
     if (g_spec->revolver) return RevBusy();
     if (g_spec->enbloc) return GarWants(reserve);
     return s->mag == MAG_HELD || s->mag == MAG_PUSH || (s->mag == MAG_OUT && reserve > 0) || s->needRack;
@@ -431,7 +462,7 @@ void Reload_OffGrip(int down, int atPouch)
     int press = down && !g_gripWas;
     wstate_t *s;
     g_gripWas = down;
-    if (!g_active) return;
+    if (!g_active || (g_byDom && !DomReloads())) return;
     if (g_spec->revolver) {
         int clip, reserve;
         if (Rounds(&clip, &reserve)) RevGrip(press, down, atPouch, reserve + clip);
@@ -472,7 +503,7 @@ void Reload_OffGrip(int down, int atPouch)
 // ---- the engine's reload starts -------------------------------------------------------------------------------------
 int __cdecl Reload_Blocks(const BYTE *ps)
 {
-    return g_active && MEM(int, ps + PS_OFS_weapon) == g_index;
+    return (g_active || (g_away && g_spec && rcfg.enabled)) && MEM(int, ps + PS_OFS_weapon) == g_index;
 }
 
 static const DWORD g_startReload = ADDR_PM_StartReload;
@@ -581,6 +612,19 @@ static animMat_t *FindBone(BYTE *dobj, animMat_t *mats, const char *name)
 }
 
 int Reload_Racking(void) { return g_active && g_w[g_index].needRack; }
+
+int Reload_GripWrist(BYTE *dobj, float at[3])
+{
+    __try {
+        BYTE *skel = MEM(BYTE *, dobj + DOBJ_OFS_skel);
+        const animMat_t *b = skel ? FindBone(dobj, (animMat_t *)(skel + SKEL_OFS_mats), "j_wrist_ri") : NULL;
+        if (!b) return 0;
+        memcpy(at, b->t, sizeof(b->t));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return 1;
+}
 
 int Reload_GripBase(BYTE *dobj, float at[3])
 {
@@ -734,11 +778,15 @@ static void Carry(const reload_in_t *in, const float centre[3], const float r[3]
     g_carry.at = now;
 }
 
-// The wrist on a part of the gun: h = its place, x and z in the part's frame (spec_t); r, t = the part.
-static void HandOn(const float h[3][3], const float r[3][3], const float t[3], float wr[3][3], float wt[3])
+// The wrist on a part of the gun: h = its place, x and z in the part's frame (spec_t); r, t = the part. The numbers are the
+// model's left hand's; its right one (g_byDom) is that hand mirrored across the part. In the skeleton its wrist's axes are then the
+// mirrored ones turned round (its fingers go along -x), so that the same finger angles serve both.
+static void HandOn(const float hLeft[3][3], const float r[3][3], const float t[3], float wr[3][3], float wt[3])
 {
-    float x[3], y[3], z[3], l, d;
+    float x[3], y[3], z[3], l, d, h[3][3];
     int i;
+    memcpy(h, hLeft, sizeof(h));
+    if (g_byDom) for (i = 0; i < 3; i++) h[i][1] = -h[i][1];
     l = sqrtf(Dot3(h[1], h[1]));
     for (i = 0; i < 3; i++) x[i] = h[1][i] / l;
     d = Dot3(h[2], x);
@@ -746,6 +794,7 @@ static void HandOn(const float h[3][3], const float r[3][3], const float t[3], f
     l = sqrtf(Dot3(z, z));
     for (i = 0; i < 3; i++) z[i] /= l;
     y[0] = z[1] * x[2] - z[2] * x[1]; y[1] = z[2] * x[0] - z[0] * x[2]; y[2] = z[0] * x[1] - z[1] * x[0];
+    if (g_byDom) for (i = 0; i < 3; i++) { x[i] = -x[i]; z[i] = -z[i]; }
     Out(r, x, wr[0]); Out(r, y, wr[1]); Out(r, z, wr[2]);
     Out(r, h[0], wt);
     for (i = 0; i < 3; i++) wt[i] += t[i];
@@ -843,7 +892,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
     if (haveOff) {
         float w[3], offR[3][3], gunR[3][3], rel[3];
         for (i = 0; i < 3; i++)
-            w[i] = in->offPos[i] - in->org[i] + (in->offAxis[0][i] * in->offHand[0] + in->offAxis[1][i] * in->offHand[1] + in->offAxis[2][i] * in->offHand[2]) * cm;
+            w[i] = in->offPos[i] - in->org[i] + (in->offAxis[0][i] * in->offHand[0] + in->offAxis[1][i] * (g_byDom ? -in->offHand[1] : in->offHand[1]) + in->offAxis[2][i] * in->offHand[2]) * cm;
         for (i = 0; i < 3; i++) wrist[i] = Dot3(w, in->ax[i]);
         for (i = 0; i < 3; i++) w[i] = in->offReal[i] - in->org[i];
         for (i = 0; i < 3; i++) ctrl[i] = Dot3(w, in->ax[i]);
@@ -868,7 +917,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
         if (g_spec->enbloc) {   // the other way round: the hand as its controller has it (arms.c, FreeHand), the clip in it
             static const float one[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
             float h[3][3], hl[3][3], unused[3];
-            for (i = 0; i < 3; i++) { h[0][i] = offR[0][i]; h[1][i] = offR[2][i]; }
+            for (i = 0; i < 3; i++) { h[0][i] = g_byDom ? -offR[0][i] : offR[0][i]; h[1][i] = g_byDom ? -offR[2][i] : offR[2][i]; }
             for (i = 0; i < 3; i++) h[2][i] = h[0][(i + 1) % 3] * h[1][(i + 2) % 3] - h[0][(i + 2) % 3] * h[1][(i + 1) % 3];
             HandOn(g_spec->magHand, one, zero, hl, unused);
             for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) magR[j][i] = h[0][i] * hl[0][j] + h[1][i] * hl[1][j] + h[2][i] * hl[2][j];
@@ -885,7 +934,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
             float f[3], u[3], l[3];
             for (i = 0; i < 3; i++) { f[i] = Dot3(in->offAxis[0], in->ax[i]); u[i] = Dot3(in->offAxis[2], in->ax[i]); }
             for (i = 0; i < 3; i++) l[i] = f[(i + 1) % 3] * u[(i + 2) % 3] - f[(i + 2) % 3] * u[(i + 1) % 3];
-            for (i = 0; i < 3; i++) palm[i] = wrist[i] + f[i] * g_palm[0] + u[i] * g_palm[1] + l[i] * g_palm[2];
+            for (i = 0; i < 3; i++) palm[i] = wrist[i] + f[i] * g_palm[0] + u[i] * g_palm[1] + l[i] * (g_byDom ? -g_palm[2] : g_palm[2]);
         }
         GarBolt(dobj, mats, in, haveOff ? palm : NULL, &clip, &reserve);
     }
@@ -939,16 +988,17 @@ static void Pose(BYTE *dobj, reload_in_t *in)
     if (rcfg.simulate && haveOff) {
         // Simulate: where the well and the slide are from the gun hand, the palm and the magazine from the free controller (metres)
         float w[3], e[3], sl[3], m[3];
+        const float *from = g_byDom ? in->offReal : in->offPos;   // (GripShift, cod2_vr.c)
         Out((const float (*)[3])slideR, g_spec->slideGrip, sl);
         for (i = 0; i < 3; i++) sl[i] += slideT[i];
         Out((const float (*)[3])magR, g_spec->magCentre, m);
         for (i = 0; i < 3; i++) m[i] += magT[i];
-#define FROM(p, from, axes, out) do { Out(in->ax, p, w); for (i = 0; i < 3; i++) e[i] = w[i] + in->org[i] - from[i]; \
+#define FROM(p, base, axes, out) do { Out(in->ax, p, w); for (i = 0; i < 3; i++) e[i] = w[i] + in->org[i] - base[i]; \
         for (i = 0; i < 3; i++) out[i] = Dot3(e, axes[i]) / in->worldScale; } while (0)
         FROM(seat, in->gunPos, in->gunAxis, g_simWell);
         FROM(sl, in->gunPos, in->gunAxis, g_simSlide);
-        FROM(palm, in->offPos, in->offAxis, g_simPalm);
-        FROM(m, in->offPos, in->offAxis, g_simMag);
+        FROM(palm, from, in->offAxis, g_simPalm);
+        FROM(m, from, in->offAxis, g_simMag);
 #undef FROM
         Out(in->ax, axis, w);
         for (i = 0; i < 3; i++) g_simAxis[i] = Dot3(w, in->gunAxis[i]);
@@ -1023,7 +1073,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
             AxesToQuat((const float (*)[3])magR, clipB);
             Carry(in, pos, (const float (*)[3])magR);
             in->hand.fingers = g_spec->smg == 1 ? HAND_ANIM : g_spec->enbloc ? HAND_CLIP : HAND_FIST;
-            in->hand.elbow = g_spec->enbloc ? g_gar.turn : 0;
+            in->hand.elbow = g_spec->enbloc ? g_gar.turn * (g_byDom ? ELBOW_DOM : 1.0f) : 0;
             in->hand.placed = 1;
             HandOn(g_spec->magHand, (const float (*)[3])magR, clipB->t, in->hand.r, in->hand.t);
             if (s->kept && g_out.clear) {
@@ -1105,7 +1155,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
             for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) h[j][i] = g_spec->magHand[j][i] + (g_spec->palmHand[j][i] - g_spec->magHand[j][i]) * k;
             for (i = 0; i < 3; i++) h[0][i] -= g_spec->magAxis[i] * ((g_spec->enbloc ? 0 : sinf(k * 3.14159f)) + gap * k);
             in->hand.fingers = g_spec->enbloc ? HAND_THUMB : HAND_OPEN;
-            in->hand.elbow = g_spec->enbloc ? 1.0f : 0;
+            in->hand.elbow = g_spec->enbloc ? (g_byDom ? ELBOW_DOM : 1.0f) : 0;
             in->hand.placed = 1;
             HandOn((const float (*)[3])h, (const float (*)[3])seatR, clipB->t, in->hand.r, in->hand.t);
         }
@@ -1145,6 +1195,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
 void Reload_PoseWeapon(BYTE *dobj, reload_in_t *in)
 {
     if (!g_active || !dobj) return;
+    if (g_byDom && !DomReloads()) in->offValid = 0;   // that hand does nothing with this gun
     __try {
         if (g_spec->revolver) RevPose(dobj, in);
         else Pose(dobj, in);
@@ -1211,7 +1262,7 @@ void Reload_SimInput(vr_input_t *in, int dom)
     for (i = 0; i < 3; i++) g->axis[i][i] = o->axis[i][i] = 1;
     g->pos[0] = 0.40f; g->pos[1] = dom ? -0.08f : 0.08f; g->pos[2] = -0.15f;
     o->pos[0] = 0.15f; o->pos[1] = dom ? 0.25f : -0.25f; o->pos[2] = -0.70f;
-    if (!g_active) {   // the pistol first
+    if (!g_active && !g_away) {   // the pistol first
         static DWORD next;
         start = 0;
         if (GetTickCount() >= next) {
@@ -1291,6 +1342,68 @@ void Reload_SimInput(vr_input_t *in, int dom)
         if (TAP(2.5f) || TAP(4.2f) || TAP(5.5f) || TAP(18.5f)) in->buttons |= VRB_B;
         if (n < (int)(sizeof(at) / sizeof(at[0])) && t >= at[n] && Rounds(&clip, &reserve)) {
             Log("simulate: %.1f s: %d in the gun, %d in reserve, %s, %d cases, top %.0f deg/s", at[n], clip, reserve, g_rev.open ? "open" : "closed", g_rev.held, g_rev.top);
+            n++;
+        }
+        return;
+    }
+    if (rcfg.simulate == 9) {   // the gun left in the free hand: the bolt and a new clip with the gun hand; the gun on the back
+        // both hands on it from 0.8 s; the gun hand leaves at 1.8, at the bolt until 5.2, to the waist, over the gun until 8.6, back at 9.2;
+        // leaves again at 11.0, the other hand opens at 12.0 (on the back); a grip at the shoulder at 14.0; one tap of the trigger near the grip after a last leave
+        static const float at[] = { 1.4f, 2.4f, 3.6f, 4.2f, 5.1f, 5.9f, 7.2f, 7.9f, 8.7f, 9.8f, 10.4f, 11.7f, 12.6f, 13.5f, 14.6f, 15.3f, 17.0f, 17.6f, 18.4f };
+        static int n;
+        int clip, reserve, mode = 0;   // 1: on the bolt, 2: with the clip, 3: beside the gun, 4: at the waist, 5: at the shoulder
+        float s1 = dom ? 1.0f : -1.0f, h[3], to[3], pull = 0, dn = 0, k = 1, an = 0.6f, c = cosf(an), sn = s1 * sinf(an), q, ax[3][3];
+        static float from[3];
+        static int was;
+        static float since;
+        if (round) return;
+        g->pos[0] = 0.24f; g->pos[1] = -s1 * 0.02f; g->pos[2] = -0.20f;
+        memcpy(h, g->pos, sizeof(h));
+        for (i = 0; i < 3; i++) { q = g->axis[i][0] * c - g->axis[i][1] * sn; g->axis[i][1] = g->axis[i][0] * sn + g->axis[i][1] * c; g->axis[i][0] = q; }
+        memcpy(ax, g->axis, sizeof(ax));
+#define AT(v, f, l, u) for (i = 0; i < 3; i++) v[i] = h[i] + ax[0][i] * (f) + ax[1][i] * (l) + ax[2][i] * (u)
+        AT(o->pos, 0.34f, s1 * 0.01f, -0.04f);
+        memcpy(o->axis, ax, sizeof(ax));
+        if (t > 0.8f && t < 12.0f) in->grip[off] = 1;
+        if (t > 15.8f) in->grip[off] = 1;
+        if (t > 12.0f && t < 15.5f) { o->pos[2] -= 0.12f; o->pos[1] += s1 * 0.12f; }
+        if (g_byDom) { vr_pose_t gp; if (Controls_GunHand(&gp)) { memcpy(h, gp.pos, sizeof(h)); memcpy(ax, gp.axis, sizeof(ax)); } }
+        mode = t < 1.8f ? 0 : t < 5.2f ? 1 : t < 6.1f ? 4 : t < 8.6f ? 2 : t < 11.0f ? 0 : t < 13.6f ? 3 : t < 14.4f ? 5 : t < 16.6f ? 0 : t < 17.3f ? 3 : 0;
+        if (mode == 1 && g_specs[rcfg.simWeapon].enbloc && g_simWellOk) {
+            pull = t < 3.0f ? 0 : t < 3.4f ? (t - 3.0f) / 0.4f * 0.5f : t < 3.8f ? 0.5f : t < 4.3f ? 0 : t < 4.7f ? (t - 4.3f) / 0.4f * 1.05f : 1.05f;
+            if ((t > 2.7f && t < 3.8f) || (t > 4.1f && t < 5.0f)) in->grip[dom] = 1;
+            if (g_byDom) { float p[3]; for (i = 0; i < 3; i++) p[i] = g_simSlide[i] - g_simPalm[i]; p[0] -= pull * 0.0254f * g_specs[rcfg.simWeapon].slideTravel; AT(to, p[0], p[1], p[2]); }
+            else AT(to, 0.18f, -s1 * 0.10f, 0.06f);
+        } else if (mode == 2) {
+            dn = t < 6.9f ? 0.16f - 0.095f * (t - 6.1f) / 0.8f : t < 7.6f ? 0.065f : t < 8.2f ? 0.065f * (8.2f - t) / 0.6f : 0;
+            {
+                float f2 = cosf(0.6f), u2 = sinf(0.6f), v[3][3];
+                for (i = 0; i < 3; i++) { v[0][i] = ax[0][i] * f2 - ax[2][i] * u2; v[1][i] = ax[1][i]; v[2][i] = ax[2][i] * f2 + ax[0][i] * u2; }
+                memcpy(g->axis, v, sizeof(v));
+            }
+            if (g_byDom) {
+                float p[3];
+                for (i = 0; i < 3; i++) p[i] = g_simWell[i] - g_simAxis[i] * dn;
+                AT(to, p[0], p[1], p[2]);
+                for (i = 0; i < 3; i++) to[i] -= g->axis[0][i] * g_simMag[0] + g->axis[1][i] * g_simMag[1] + g->axis[2][i] * g_simMag[2];
+            } else AT(to, 0.1f, 0, 0.1f);
+        } else if (mode == 3 || mode == 1) AT(to, 0.10f, -s1 * 0.20f, 0.05f);   // (1: no bolt for the gun hand)
+        else if (mode == 4) { to[0] = 0.12f; to[1] = -s1 * 0.22f; to[2] = -0.72f; }
+        else if (mode == 5) { to[0] = -0.15f; to[1] = -s1 * 0.2f; to[2] = -0.10f; }
+        else memcpy(to, h, sizeof(to));
+        if (mode != was) { was = mode; since = t; memcpy(from, g_simLast, sizeof(from)); }
+        k = (t - since) / 0.4f;
+        k = k > 1 ? 1 : k * k * (3 - 2 * k);
+        for (i = 0; i < 3; i++) g->pos[i] = t < 1.0f ? h[i] : from[i] + (to[i] - from[i]) * k;
+        memcpy(g_simLast, g->pos, sizeof(g_simLast));
+#undef AT
+        if ((t > 5.7f && t < 7.3f) || (t > 14.0f && t < 14.3f)) in->grip[dom] = 1;
+        if (TAP(0.3f) || TAP(1.1f) || TAP(2.6f) || TAP(10.0f) || TAP(11.5f) || TAP(13.0f) || TAP(15.0f) || TAP(17.4f)) in->trigger[dom] = 1;
+        if (TAP(2.5f) || TAP(11.7f)) in->buttons |= VRB_B;
+        if (n < (int)(sizeof(at) / sizeof(at[0])) && t >= at[n] && Rounds(&clip, &reserve)) {
+            Log("simulate: %.1f s: gun %s, %d in the gun, %d in reserve, state %d, bolt %.0f%% open%s, two hands %d", at[n],
+                Controls_GunIn() == GUN_DOM ? "in the gun hand" : Controls_GunIn() == GUN_OFF ? "in the other hand" : "on the back", clip, reserve, g_w[g_index].mag,
+                100 * g_gar.k, g_slideHeld ? " in the hand" : "", Controls_TwoHanded());
             n++;
         }
         return;

@@ -5,7 +5,7 @@
 enum { PIN_IN, PIN_PULLED, PIN_GONE };
 enum { CUE_NONE, CUE_RING, CUE_CORD };   // a grenade whose model has no pin of its own: what is drawn for it
 // The free hand's fingers and place, asked by the manual reload (HAND_FREE: its own, as without a reload).
-enum { HAND_FREE, HAND_OPEN, HAND_FIST, HAND_SLIDE, HAND_LOADER, HAND_BOLT, HAND_CLIP, HAND_THUMB, HAND_ANIM };   // HAND_ANIM: the animation's, as they hold the gun
+enum { HAND_FREE, HAND_OPEN, HAND_FIST, HAND_SLIDE, HAND_LOADER, HAND_BOLT, HAND_CLIP, HAND_THUMB, HAND_ANIM, HAND_BOLT_DOM };   // HAND_ANIM: the animation's, as they hold the gun
 typedef struct {
     int   fingers;          // HAND_*
     int   placed;           // the wrist goes to t, r (model space; r[j] = axis j) instead of the controller's place
@@ -41,6 +41,12 @@ typedef struct {
     float offHandAngles[3]; // degrees around the free controller's forward, left and up axes
     float dt;
     const hand_pose_t *hand;    // what the free hand does (reload.c), NULL = as the animation and the controller have it
+    int   handIsGun;        // ... it is the gun hand's (the gun is held by the other one)
+    int   gunFree;          // the gun hand has let go: it goes to its own controller, as the free hand does
+    int   gunAway;          // no gun: on the player's back, not drawn
+    int   domValid;         // the gun hand's controller (world), its fingers
+    float domPos[3], domAxis[3][3], domGrip, domTrigger;
+    const finger_bends_t *domFingers;
 } arms_in_t;
 
 // dobj: the view weapon's; org / ax: its entity's final place (the model space's frame in the world)

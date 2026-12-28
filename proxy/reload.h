@@ -6,6 +6,7 @@
 typedef struct {
     const float *org;           // the view weapon entity: origin and axes (world)
     const float (*ax)[3];
+    int   byDom;                // the free hand is the gun hand (the gun is held by the other one): hand is then for the model's right one
     int   offValid;             // the free hand's controller (world)
     float offPos[3], offAxis[3][3];   // as drawn (PalmReach in cod2_vr.c) ...
     float offReal[3];           // ... and where the controller really is
@@ -23,7 +24,11 @@ typedef struct {
 
 void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float));
 int  Reload_Install(void);              // the engine's own reload start is asked first (Reload_Blocks)
-void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun);   // once per controller frame, before the buttons
+// once per controller frame, before the buttons. gunIn: GUN_* (controls.h). offHand: the hand that is free then: with the gun
+// left in the other one (GUN_OFF) it is the gun hand
+void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun, int gunIn);
+void Reload_GunDropped(void);           // both hands let go of the gun
+int  Reload_HandBusy(void);             // the free hand has a part of the gun or a magazine
 int  Reload_Button(int down);           // the reload button: 1 = taken (the game's +reload must not run)
 int  Reload_Trigger(int down);          // the trigger: 1 = taken, it lets the slide go and does not fire
 int  Reload_MagInReach(void);           // the free hand is at a magazine that can be held (instead of the handguard)
@@ -37,6 +42,7 @@ enum { GAR_PING = 1, GAR_CRACK1 = 2, GAR_CRACK2 = 4, GAR_FALL = 8, GAR_LAID = 16
 int  Reload_GarandSounds(void);         // once each: the bolt drawn by hand (two cracks), the clip thrown out, on the ground;
                                         // a new one laid on the gun, sliding down (twice), then in; the bolt slammed shut, or from a little open
 int  Reload_Racking(void);              // the slide is the next thing to take
+int  Reload_GripWrist(BYTE *dobj, float at[3]);  // the wrist of the hand round the grip (model space), as the animation has it
 int  Reload_GripBase(BYTE *dobj, float at[3]);   // the bottom of a pistol's grip (model space), from the hand that holds it. 0 = not a pistol
 int  Reload_SimOn(void);                // [ManualReload] Simulate: scripted hands (FakeHeadset tests)
 float Reload_SimTime(void);             // seconds into the scripted sequence, < 0 = not started

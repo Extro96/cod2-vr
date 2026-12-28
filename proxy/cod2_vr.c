@@ -1392,6 +1392,22 @@ static void PalmReach(BYTE *dobj, const float org[3], const float ax[3][3], cons
     for (k = 0; k < 3; k++) for (i = 0; i < 3; i++) off[i] += gunAxis[k][i] * shift[k] * cm;
 }
 
+// The gun hand that has let go of a gun the other one holds: drawn from where it was on the grip, for the same reason (the grip is
+// before the controller), so that it leaves the grip and comes back to it, and finds the bolt, where they are seen. Its own place
+// again 60 cm away.
+static void GripShift(BYTE *dobj, const float org[3], const float ax[3][3], const float gun[3], const float gunAxis[3][3], const float real[3], float pos[3])
+{
+    float cm = cfg.worldScale / 100.0f, wr[3], d[3], w;
+    int i;
+    if (!Reload_GripWrist(dobj, wr)) return;
+    for (i = 0; i < 3; i++) d[i] = real[i] - gun[i];
+    w = (60.0f - sqrtf(Dot(d, d)) / cm) / 30.0f;
+    w = w < 0 ? 0 : w > 1 ? 1 : w;
+    for (i = 0; i < 3; i++)
+        pos[i] += w * (org[i] + ax[0][i] * wr[0] + ax[1][i] * wr[1] + ax[2][i] * wr[2] - gun[i] -
+                       (gunAxis[0][i] * cfg.offHand[0] - gunAxis[1][i] * cfg.offHand[1] + gunAxis[2][i] * cfg.offHand[2]) * cm);
+}
+
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
 {
     const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
@@ -1402,8 +1418,11 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     static DWORD nextDiag;
     static int diags;
     float base[3];
-    int inLeft;
+    int inLeft, gunIn = Controls_GunIn();
     reload_in_t r;
+    float domPos[3], domAxis[3][3];   // the gun hand's own controller, when it is not on the gun
+    int domValid = 0;
+    Controls_GunDrawn();
     if (g_mode != MODE_VR || !GunPose(&gun)) { Proxy_SetMirrorGun(0); return; }
     if (fabsf(Dot(rd->viewaxis[0], rd->viewaxis[0]) - 1.0f) > 0.05f) return;   // not a view (should not happen)
     inLeft = !Controls_DominantHand();
@@ -1464,12 +1483,28 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         TrackingToWorld(g_head.pos, base, body, r.eye);
         RotateZ(g_head.axis[0], body, r.headFwd);
         memcpy(r.offHand, cfg.offHand, sizeof(r.offHand));
-        if (Controls_HandPose(Controls_DominantHand() ? 0 : 1, &off)) {
+        if (gunIn != GUN_DOM && Controls_HandPose(Controls_DominantHand(), &off)) {
+            float real[3];
+            domValid = 1;
+            TrackingToWorld(off.pos, base, body, domPos);
+            for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, domAxis[k]);
+            memcpy(real, domPos, sizeof(real));
+            if (gunIn == GUN_OFF && Controls_GrenadeHand() < 0 && w > 0 && w < 256)
+                GripShift(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, hand, (const float (*)[3])hax, real, domPos);
+            if (gunIn == GUN_OFF) {
+                r.byDom = r.offValid = 1;
+                memcpy(r.offReal, real, sizeof(r.offReal));
+                memcpy(r.offPos, domPos, sizeof(r.offPos));
+                memcpy(r.offAxis, domAxis, sizeof(r.offAxis));
+            }
+        }
+        if (gunIn == GUN_OFF) r.byDom = 1;
+        else if (Controls_HandPose(Controls_DominantHand() ? 0 : 1, &off)) {
             r.offValid = 1;
             TrackingToWorld(off.pos, base, body, r.offPos);
             for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, r.offAxis[k]);
             memcpy(r.offReal, r.offPos, sizeof(r.offReal));
-            if (w > 0 && w < 256)
+            if (w > 0 && w < 256 && gunIn == GUN_DOM)
                 PalmReach(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, hand, (const float (*)[3])hax,
                           (const float (*)[3])r.offAxis, r.offPos);
         }
@@ -1491,10 +1526,20 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             a.offValid = 1;
             TrackingToWorld(off.pos, base, body, a.offPos);
             for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, a.offAxis[k]);
-            if (r.offValid && Controls_GrenadeHand() < 0) memcpy(a.offPos, r.offPos, sizeof(a.offPos));
+            if (r.offValid && !r.byDom && Controls_GrenadeHand() < 0) memcpy(a.offPos, r.offPos, sizeof(a.offPos));
         }
         a.hand = &r.hand;
-        a.twoHanded = Controls_TwoHanded();
+        a.handIsGun = r.byDom;
+        a.twoHanded = Controls_TwoHanded() && Controls_GrenadeHand() < 0;
+        a.gunFree = gunIn != GUN_DOM && Controls_GrenadeHand() < 0;
+        a.gunAway = gunIn == GUN_AWAY;
+        a.domValid = domValid;
+        if (domValid) {
+            memcpy(a.domPos, domPos, sizeof(a.domPos));
+            memcpy(a.domAxis, domAxis, sizeof(a.domAxis));
+            Controls_HandInput(gunHand, &a.domGrip, &a.domTrigger);
+            a.domFingers = cfg.fingerTracking ? Controls_Fingers(gunHand) : NULL;
+        }
         memcpy(a.gunPos, hand, sizeof(a.gunPos));
         if (w > 0 && w <= MEM(int, ADDR_bg_numWeapons)) {
             const BYTE *def = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4);
@@ -1519,7 +1564,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         }
         a.rightHanded = gunHand;
         a.follow = cfg.offFollow;
-        a.support = a.follow && Controls_Support();
+        a.support = a.follow && Controls_Support() && Controls_GrenadeHand() < 0;
         memcpy(a.freeAngles, cfg.freeAngles, sizeof(a.freeAngles));
         Controls_HandInput(1 - gunHand, &a.offGrip, &a.offTrigger);
         a.offFingers = cfg.fingerTracking ? Controls_Fingers(1 - gunHand) : NULL;
@@ -1540,6 +1585,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         if (a.cue) PinCue(a.cue, a.pin);
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 1, &r);
     }
+    else if (gunIn == GUN_AWAY && Controls_GrenadeHand() < 0) org[2] -= 20000.0f;   // no arms: nothing to see
     if (r.showRounds) RoundsCue(r.roundsAt, r.eye, r.inGun, r.onBelt, r.roundsSize);
 }
 
@@ -1725,7 +1771,7 @@ static void __cdecl VR_BulletFromGun(BYTE *wp, BYTE *attacker)
     vr_pose_t gun;
     float body, p[3], m[3], eye[3], fwd[3], left[3], up[3], f;
     int i;
-    if (g_mode != MODE_VR || !cfg.fireFromGun || attacker != (BYTE *)ADDR_g_entities || !wp || !g_lastWorld || !GunPose(&gun)) return;
+    if (g_mode != MODE_VR || !cfg.fireFromGun || attacker != (BYTE *)ADDR_g_entities || !wp || !g_lastWorld || Controls_GunIn() == GUN_AWAY || !GunPose(&gun)) return;
     body = BodyYaw(g_lastViewFwd);
     ShotOrigin(&gun, p);
     TrackingToWorld(p, g_lastViewOrg, body, m);
@@ -2294,8 +2340,8 @@ static void UpdateViewAngles(void)
         float hy = RAD(YawOf(g_head.axis[0]));
         dir[0] = cosf(hy) * 0.6428f; dir[1] = sinf(hy) * 0.6428f; dir[2] = 0.766f;
         hand = g_aimHand;
-    } else if (BinocularsUp()) {
-        // the binoculars: where the head looks (the spotting scripts aim along the view)
+    } else if (BinocularsUp() || (Controls_GunIn() == GUN_AWAY && (Controls_ThrowByHand() || !Controls_ThrowDir(throwDir)))) {
+        // the binoculars, or no gun in the hands: where the head looks (the spotting scripts aim along the view)
         for (i = 0; i < 3; i++) dir[i] = g_head.axis[0][i];
         hand = g_aimHand;   // not a change of the aim's source
     } else if (use && UseTargetAt(use, useAt)) {
@@ -2881,7 +2927,7 @@ static void UpdateCrosshair(void)
     vr_pose_t gun;
     float c[3], right[3], o[3], dist = cfg.converge, seen[3];
     int i;
-    if (!cfg.crosshair || !g_lastWorld || MenuActive() || !GunPose(&gun) || BinocularsUp() || g_scopeDrawn) return;
+    if (!cfg.crosshair || !g_lastWorld || MenuActive() || Controls_GunIn() == GUN_AWAY || !GunPose(&gun) || BinocularsUp() || g_scopeDrawn) return;
     for (i = 0; i < 3; i++) col[i] = cfg.crossColor[i] * cfg.crossAlpha;
     col[3] = cfg.crossAlpha;
     memcpy(o, gun.pos, 12);
@@ -3076,7 +3122,7 @@ static void SwingMelee(float dt)
     vr_pose_t gun;
     DWORD now = GetTickCount();
     int i, j, k, nearEnt = 0;
-    if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || !GunPose(&gun) ||
+    if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || Controls_GunIn() == GUN_AWAY || !GunPose(&gun) ||
         Controls_GrenadeHand() == Controls_DominantHand() || Reload_Open()) { prevValid = 0; return; }   // (a grenade in that hand: a throw is no blow)
     body = BodyYaw(g_lastViewFwd);
     for (k = 0; k < SWING_POINTS; k++) {

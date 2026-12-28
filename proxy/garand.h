@@ -6,6 +6,8 @@
 //   free grip at the waist           takes a new clip. Laid on the open receiver it stays there, the hand opens and its thumb comes on
 //                                    it (the game's own reload): pushed down, it goes in and the bolt goes forward by itself: ready
 //
+// Either hand does all this: with the gun left in the other one (GUN_OFF), the gun hand is the free one, as in the game's reload.
+//
 // The reload button does nothing. States: MAG_IN with rounds in the gun, MAG_OUT open and empty, MAG_HELD a clip in the hand, MAG_PUSH
 // on the receiver. In the
 // model j_stripper is the clip in the gun, empty; j_clip one with its rounds, hidden in the stock but during the game's reload.
@@ -31,6 +33,9 @@ static struct {
     loose_t spent;          // the empty clip after the last shot
     LONGLONG last, held;
 } g_gar;
+
+// The gun hand on the bolt's handle: the right hand of viewmodel_carbine_reload_empty (the same handle), mirrored as all of them are
+static const float g_garBoltDom[3][3] = { { -5.81f, -0.11f, -2.31f }, { 0.86f, 0.37f, 0.36f }, { 0.47f, -0.84f, -0.27f } };
 
 static void GarReset(void) { memset(&g_gar, 0, sizeof(g_gar)); g_gar.fresh = 1; }
 
@@ -70,7 +75,7 @@ static void GarFrame(int clip)
 
 static int GarWants(int reserve)
 {
-    int onGun = Controls_TwoHanded() || Controls_Support();
+    int onGun = OnGun();
     if (g_slideHeld || g_w[g_index].mag == MAG_HELD) return 1;
     if (onGun) return 0;
     return g_gar.reach || (g_w[g_index].mag != MAG_IN && reserve > 0 && !g_gar.guard);
@@ -131,7 +136,11 @@ static void GarBolt(BYTE *dobj, animMat_t *mats, reload_in_t *in, const float *p
         for (i = 0; i < 3; i++) d[i] = palm[i] - h[i];
         a = sqrtf(Dot3(d, d));
         along = Dot3(d, g[0]);
-        if (wr) {
+        if (g_byDom) {   // its own grip on the gun, which takes the gun again (controls.c)
+            float v[3];
+            for (i = 0; i < 3; i++) v[i] = in->offReal[i] - in->gunPos[i];
+            b = sqrtf(Dot3(v, v));
+        } else if (wr) {
             float r[3][3];
             QuatToAxes(wr, r);
             Out((const float (*)[3])r, g_palm, p);
@@ -143,14 +152,15 @@ static void GarBolt(BYTE *dobj, animMat_t *mats, reload_in_t *in, const float *p
             g_gar.guard = b < 12.0f * cm && !g_gar.reach;
         }
         if (g_gripWas && g_slidePress) {
-            if (g_gar.reach && !Controls_TwoHanded() && !Controls_Support()) {
+            if (g_gar.reach && !OnGun()) {
                 g_slideHeld = 1;
                 g_gar.palm0 = along;
                 g_gar.shown = g_gar.cracked = 0;
                 XR_Haptic(g_off, 0.5f, 30);
             }
             if (g_slideHeld || g_gar.guard)
-                Log("manual reload: grip, the palm %.0f cm from the bolt, %.0f from the handguard: %s", a / cm, b / cm, g_slideHeld ? "bolt" : "handguard");
+                Log("manual reload: grip, the palm %.0f cm from the bolt, %.0f from the %s: %s", a / cm, b / cm, g_byDom ? "grip" : "handguard",
+                    g_slideHeld ? "bolt" : g_byDom ? "grip" : "handguard");
         }
         if (g_slideHeld && s->mag == MAG_IN) {
             g_gar.k = (g_gar.palm0 - along) / g_spec->slideTravel;
@@ -230,9 +240,9 @@ static void GarBolt(BYTE *dobj, animMat_t *mats, reload_in_t *in, const float *p
     if (g_slideHeld) {
         float t[3];
         for (i = 0; i < 3; i++) t[i] = h[i] - g[0][i] * g_gar.k * g_spec->slideTravel;
-        in->hand.fingers = HAND_BOLT;
+        in->hand.fingers = g_byDom ? HAND_BOLT_DOM : HAND_BOLT;
         in->hand.placed = 1;
-        HandOn(g_spec->slideHand, (const float (*)[3])g, t, in->hand.r, in->hand.t);
+        HandOn(g_byDom ? g_garBoltDom : g_spec->slideHand, (const float (*)[3])g, t, in->hand.r, in->hand.t);
         if (*clip > 0 && g_gar.k > GAR_PEEK) {
             in->showRounds = 1;
             in->inGun = *clip;
