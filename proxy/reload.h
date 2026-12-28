@@ -12,22 +12,24 @@ typedef struct {
     float gunPos[3];            // the gun hand's controller (world)
     float gunAxis[3][3];        // the gun hand's controller axes (world)
     float worldScale;           // world units per metre
-    float eye[3];               // the player's eyes (world)
+    float eye[3], headFwd[3];   // the player's eyes, and the way the head looks (world)
     float offHand[3];           // cm: the wrist from the free controller ([Hands] OffHandX / Y / Z)
     hand_pose_t hand;           // out: what the free hand does (arms.c)
     int   showRounds;           // out: the magazine is out to be looked at: the rounds of the gun (in it and in the chamber),
     int   inGun, onBelt;        // and the others the player carries
+    float roundsSize;           // 0 = as beside a magazine
     float roundsAt[3];          // (world) above it
 } reload_in_t;
 
 void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float));
 int  Reload_Install(void);              // the engine's own reload start is asked first (Reload_Blocks)
-void Reload_Frame(int offHand, int controllersActive);   // once per controller frame, before the buttons
+void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun);   // once per controller frame, before the buttons
 int  Reload_Button(int down);           // the reload button: 1 = taken (the game's +reload must not run)
 int  Reload_Trigger(int down);          // the trigger: 1 = taken, it lets the slide go and does not fire
 int  Reload_WantsOffHand(void);         // the free hand belongs to the reload: no holsters, handguard or gestures with it
 void Reload_OffGrip(int down, int atPouch);   // the free hand's grip this frame, while Reload_WantsOffHand
 void Reload_PoseWeapon(BYTE *dobj, reload_in_t *in);     // the magazine and slide bones, before the weapon is drawn
+int  Reload_Open(void);                 // a revolver broken open: no blows with it
 int  Reload_Racking(void);              // the slide is the next thing to take
 int  Reload_GripBase(BYTE *dobj, float at[3]);   // the bottom of a pistol's grip (model space), from the hand that holds it. 0 = not a pistol
 int  Reload_SimOn(void);                // [ManualReload] Simulate: scripted hands (FakeHeadset tests)

@@ -346,6 +346,7 @@ typedef struct { float v[5][5]; } fingers_t;
 static const fingers_t g_open = { { { 2, 18, 18, 10 }, { 0, 20, 20, 12 }, { -5, 24, 22, 12 }, { -12, 28, 24, 12 }, { 38, 12, -17, -5, -10 } } };
 static const fingers_t g_fist = { { { -8, 70, 78, 45 }, { -16, 76, 80, 50 }, { -19, 72, 80, 45 }, { -20, 68, 70, 50 }, { 28, 34, 0, -12, -28 } } };     // also round a magazine
 static const fingers_t g_onSlide = { { { 0, 70, 48, 25 }, { -4, 68, 46, 25 }, { -9, 66, 44, 25 }, { -16, 62, 44, 25 }, { 20, 45, -10, -10, -25 } } };   // over a slide
+static const fingers_t g_onLoader = { { { -8, 48, 30, 20 }, { -10, 78, 69, 46 }, { -18, 83, 59, 30 }, { -29, 77, 62, 50 }, { 29, 60, 19, -21, -7 } } };   // a speedloader between thumb and index (viewmodel_webley_reload)
 static fingers_t g_fingerNow;
 static float g_fingerW;        // 0 = the animation's fingers, 1 = g_fingerNow
 static float g_freeW;          // 0 = the free hand as the animation has it (on the gun), 1 = at its controller
@@ -419,7 +420,7 @@ static void FromBends(const finger_bends_t *in, fingers_t *o)
 
 // The free hand's fingers: each as its sensor has it; without sensors the index closes with the trigger, the others with
 // the grip.
-// on = 0: back to the animation's. held: HAND_OPEN, HAND_FIST, HAND_SLIDE = as the reload has the hand, whatever the sensors say.
+// on = 0: back to the animation's. held: HAND_OPEN, HAND_FIST, HAND_SLIDE, HAND_LOADER = as the reload has the hand, whatever the sensors say.
 static void PoseFingers(animMat_t *mats, int on, int held, int hook, float grip, float trigger, const finger_bends_t *each, float dt)
 {
     int f, k, i;
@@ -430,7 +431,7 @@ static void PoseFingers(animMat_t *mats, int on, int held, int hook, float grip,
     if (on) {
         for (f = 0; f < 5; f++) for (i = 0; i < 5; i++) {
             float c = f == 0 ? trigger : grip, to = each ? real.v[f][i] : g_open.v[f][i] + c * (g_fist.v[f][i] - g_open.v[f][i]);
-            if (held != HAND_FREE) to = (held == HAND_SLIDE ? &g_onSlide : held == HAND_OPEN ? &g_open : &g_fist)->v[f][i];
+            if (held != HAND_FREE) to = (held == HAND_SLIDE ? &g_onSlide : held == HAND_LOADER ? &g_onLoader : held == HAND_OPEN ? &g_open : &g_fist)->v[f][i];
             if (hook && f == 1 && fabsf(g_fist.v[f][i]) > fabsf(to)) to = g_fist.v[f][i];
             if (g_fingerW < 0.01f) g_fingerNow.v[f][i] = to;
             else g_fingerNow.v[f][i] += (each ? quick : a) * (to - g_fingerNow.v[f][i]);

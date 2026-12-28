@@ -1319,14 +1319,14 @@ static void CueStroke(const float a[3], const float b[3], const float n[3], floa
 }
 
 // A magazine taken out to be looked at (reload.c): "6+42" above it, the rounds in the gun and those on the belt. Turned to the eyes.
-static void RoundsCue(const float at[3], const float eye[3], int inGun, int onBelt)
+static void RoundsCue(const float at[3], const float eye[3], int inGun, int onBelt, float size)
 {
     // the strokes of the digits and of the plus, on a grid of 2 x 4 halves (left to right, bottom to top)
     static const float seg[9][4] = { { 0, 4, 2, 4 }, { 2, 4, 2, 2 }, { 2, 2, 2, 0 }, { 0, 0, 2, 0 }, { 0, 2, 0, 0 }, { 0, 4, 0, 2 }, { 0, 2, 2, 2 },
                                      { 0.2f, 2, 1.8f, 2 }, { 1, 1.2f, 1, 2.8f } };
     static const WORD digit[10] = { 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f };
     char text[16];
-    float n[3], r[3], u[3], up[3] = { 0, 0, 1 }, f[3], l, cm = cfg.worldScale / 100.0f, unit = 0.5f * cm;
+    float n[3], r[3], u[3], up[3] = { 0, 0, 1 }, f[3], l, cm = cfg.worldScale / 100.0f * (size > 0 ? size : 1.0f), unit = 0.5f * cm;
     int i, j, k, pass, len;
     g_cueN = 0;
     for (i = 0; i < 3; i++) n[i] = eye[i] - at[i];
@@ -1461,6 +1461,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         memcpy(r.gunAxis, hax, sizeof(r.gunAxis));
         r.worldScale = cfg.worldScale;
         TrackingToWorld(g_head.pos, base, body, r.eye);
+        RotateZ(g_head.axis[0], body, r.headFwd);
         memcpy(r.offHand, cfg.offHand, sizeof(r.offHand));
         if (Controls_HandPose(Controls_DominantHand() ? 0 : 1, &off)) {
             r.offValid = 1;
@@ -1538,7 +1539,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         if (a.cue) PinCue(a.cue, a.pin);
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 1, &r);
     }
-    if (r.showRounds) RoundsCue(r.roundsAt, r.eye, r.inGun, r.onBelt);
+    if (r.showRounds) RoundsCue(r.roundsAt, r.eye, r.inGun, r.onBelt, r.roundsSize);
 }
 
 // The view weapon's animations (a reload above all) move the game's camera by their tag_camera bone (0x4af1f0). In the
@@ -2271,7 +2272,7 @@ static void FakeEyes(void)
         e->tanUp = 0.88f;
         e->tanDown = -1.20f;
     }
-    if (Reload_SimOn() && Reload_SimOn() != 4 && Reload_SimTime() > 3.0f && Reload_SimTime() < 3.98f) {   // the simulated reload: the ground looked at
+    if (Reload_SimOn() && Reload_SimOn() < 4 && Reload_SimTime() > 3.0f && Reload_SimTime() < 3.98f) {   // the simulated reload: the ground looked at
         static const float down[3][3] = { { 0.5f, 0, -0.866f }, { 0, 1, 0 }, { 0.866f, 0, 0.5f } };
         memcpy(g_head.axis, down, sizeof(down));
         for (k = 0; k < 2; k++) memcpy(g_eyes[k].axis, down, sizeof(down));
@@ -2984,7 +2985,7 @@ static void SwingMelee(float dt)
     DWORD now = GetTickCount();
     int i, j, k, nearEnt = 0;
     if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || !GunPose(&gun) ||
-        Controls_GrenadeHand() == Controls_DominantHand()) { prevValid = 0; return; }   // (a grenade in that hand: a throw is no blow)
+        Controls_GrenadeHand() == Controls_DominantHand() || Reload_Open()) { prevValid = 0; return; }   // (a grenade in that hand: a throw is no blow)
     body = BodyYaw(g_lastViewFwd);
     for (k = 0; k < SWING_POINTS; k++) {
         float s = -0.3f + 0.8f * k / (SWING_POINTS - 1);   // metres along the gun from the grip
