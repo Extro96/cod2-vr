@@ -249,14 +249,74 @@ static PFN_DIP o_DrawIndexedPrimitive;
 // far wall of the slide closes the view. The arms keep their cull: a sleeve open near the eye must not show its inside.
 static const int *g_twoSided;   // vertex counts, 0 at the end; NULL = off
 
+// A part to be taken blinks (Proxy_SetTint): its triangles once more over themselves, in one colour.
+static const tintpart_t *g_tint;
+static float g_tintAlpha;
+static int   g_tintThrough;
+
+static void Tint(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
+{
+    static const struct { D3DRENDERSTATETYPE s; DWORD v; } rs[] = {
+        { D3DRS_ALPHABLENDENABLE, TRUE }, { D3DRS_SRCBLEND, D3DBLEND_SRCALPHA }, { D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA },
+        { D3DRS_BLENDOP, D3DBLENDOP_ADD }, { D3DRS_ZWRITEENABLE, FALSE }, { D3DRS_ZFUNC, D3DCMP_LESSEQUAL },
+        { D3DRS_ALPHATESTENABLE, FALSE }, { D3DRS_FOGENABLE, FALSE }, { D3DRS_TEXTUREFACTOR, 0 },
+    };
+    static const struct { DWORD stage; D3DTEXTURESTAGESTATETYPE s; DWORD v; } ts[] = {
+        { 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1 }, { 0, D3DTSS_COLORARG1, D3DTA_TFACTOR }, { 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1 },
+        { 0, D3DTSS_ALPHAARG1, D3DTA_TFACTOR }, { 1, D3DTSS_COLOROP, D3DTOP_DISABLE }, { 1, D3DTSS_ALPHAOP, D3DTOP_DISABLE },
+    };
+    enum { NRS = sizeof(rs) / sizeof(rs[0]), NTS = sizeof(ts) / sizeof(ts[0]) };
+    DWORD oldR[NRS], oldT[NTS], blend = 0;
+    IDirect3DPixelShader9 *ps = NULL;
+    const tintpart_t *p;
+    int i, begun = 0;
+    if (type != D3DPT_TRIANGLELIST) return;
+    for (p = g_tint; p->verts; p++) {
+        if (p->verts != (int)numV || p->first + p->tris > (int)prims) continue;
+        if (!begun) {
+            IDirect3DDevice9_GetRenderState(d, D3DRS_ALPHABLENDENABLE, &blend);
+            if (blend) return;   // a light's pass over the first one: once is enough
+            begun = 1;
+            IDirect3DDevice9_GetPixelShader(d, &ps);
+            for (i = 0; i < NRS; i++) {
+                IDirect3DDevice9_GetRenderState(d, rs[i].s, &oldR[i]);
+                o_SetRenderState(d, rs[i].s, rs[i].s == D3DRS_ZFUNC && g_tintThrough ? D3DCMP_ALWAYS : rs[i].s == D3DRS_TEXTUREFACTOR ? (DWORD)(g_tintAlpha * 255) << 24 | 0xffd010 : rs[i].v);
+            }
+            for (i = 0; i < NTS; i++) {
+                IDirect3DDevice9_GetTextureStageState(d, ts[i].stage, ts[i].s, &oldT[i]);
+                IDirect3DDevice9_SetTextureStageState(d, ts[i].stage, ts[i].s, ts[i].v);
+            }
+            IDirect3DDevice9_SetPixelShader(d, NULL);
+        }
+        o_DrawIndexedPrimitive(d, type, base, minV, numV, start + 3 * p->first, p->tris);
+    }
+    if (!begun) return;
+    for (i = 0; i < NRS; i++) o_SetRenderState(d, rs[i].s, oldR[i]);
+    for (i = 0; i < NTS; i++) IDirect3DDevice9_SetTextureStageState(d, ts[i].stage, ts[i].s, oldT[i]);
+    IDirect3DDevice9_SetPixelShader(d, ps);
+    if (ps) IDirect3DPixelShader9_Release(ps);
+}
+
+void Proxy_SetTint(const tintpart_t *parts, float alpha, int through)
+{
+    g_tintThrough = through;
+    g_tintAlpha = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
+    g_tint = alpha > 0.01f ? parts : NULL;
+}
+
 static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
 {
     const int *n = g_gunPass ? g_twoSided : NULL;
     HRESULT hr;
     while (n && *n && *n != (int)numV) n++;
-    if (!n || !*n || g_cullAsked == D3DCULL_NONE) return o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    if (!n || !*n || g_cullAsked == D3DCULL_NONE) {
+        hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+        if (n && *n && g_tint) Tint(d, type, base, minV, numV, start, prims);
+        return hr;
+    }
     o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);
     hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    if (g_tint) Tint(d, type, base, minV, numV, start, prims);
     o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
     return hr;
 }

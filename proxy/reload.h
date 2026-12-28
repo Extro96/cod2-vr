@@ -15,6 +15,9 @@ typedef struct {
     float eye[3];               // the player's eyes (world)
     float offHand[3];           // cm: the wrist from the free controller ([Hands] OffHandX / Y / Z)
     hand_pose_t hand;           // out: what the free hand does (arms.c)
+    int   showRounds;           // out: the magazine is out to be looked at: what is in it, and in the chamber
+    int   rounds, chamber;
+    float roundsAt[3];          // (world) above it
 } reload_in_t;
 
 void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float));
@@ -36,4 +39,4 @@ float VR_TraceItem(const float start[3], const float end[3], float half, float n
 BYTE *VR_PlayerClient(void);            // the server's playerState of the player, NULL = no level
 void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in);
 #define SIM_SHOTS 15
-extern const float g_simShots[SIM_SHOTS];      // when the pictures of the simulation are taken
+extern float g_simShots[SIM_SHOTS];      // when the pictures of the simulation are taken

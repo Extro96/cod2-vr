@@ -207,6 +207,12 @@ static const wchar_t *const g_difficultyHints[] = {
     L"God mode: you never die.",
 };
 static option_t g_modOpts[] = {
+    { L"Manual reload", L"(Beta) You change the magazine with your hands: the reload button drops it, take a new one at your waist and push it in. With both hands on a pistol, the button takes the magazine out to see what is left in it. TT-30 only for now.",
+      "ManualReload", 2, { L"Off", L"On (beta)" }, { "Enabled=0", "Enabled=1" }, 0 },
+    { L"Manual reload: bolt-action rifles", L"The bolt worked by hand and the rounds pushed in, a choice of its own.",
+      "ManualReload", 2, { L"Off", L"On" }, { "BoltAction=0", "BoltAction=1" }, 0, 0, 0, 0, NULL, SOON_LATER },
+    { L"Blinking parts", L"With manual reload: the part to take next blinks in yellow (the magazine of an empty gun, the slide held back).",
+      "ManualReload", 2, { L"Off", L"On" }, { "Blink=0", "Blink=1" }, 1 },
     { L"Custom difficulty", L"A difficulty the original game does not have.", "Mods", 5, { L"Normal", L"Real life", L"Perma death", L"Real life + perma death", L"God mode" },
       { "Difficulty=0", "Difficulty=1", "Difficulty=2", "Difficulty=3", "Difficulty=4" }, 0, 0, 0, 0, g_difficultyHints, SOON_LATER },
     { L"Blood", L"Off: no blood. On: the game's own blood. Gore: much more blood, spraying and falling from every hit.",
@@ -215,7 +221,7 @@ static option_t g_modOpts[] = {
       "Mods", 3, { L"Off", L"Full reserve", L"No reloading" }, { "InfiniteAmmo=0", "InfiniteAmmo=1", "InfiniteAmmo=2" }, 0, 0, 0, 0, NULL, SOON_LATER },
 };
 #define NUM_MOD (int)(sizeof(g_modOpts) / sizeof(g_modOpts[0]))
-#define MOD_DIFFICULTY 0
+#define MOD_DIFFICULTY 3
 
 static char g_dir[MAX_PATH], g_gameIni[MAX_PATH], g_userIni[MAX_PATH];
 static int  g_haveGame, g_haveMod;
@@ -1849,11 +1855,6 @@ static void DrawDescriptionBox(HDC dc, option_t *opts, int hint)
     Text(dc, g_fSmall, hint >= 0 ? COL_TEXT : COL_DIM, x0 + P(14), y0 + P(7), x1 - P(14), y1 - P(6), s, DT_WORDBREAK);
 }
 
-static void DrawOptions(HDC dc, option_t *opts, int n, int rowH, int top)
-{
-    DrawHint(dc, opts, DrawRows(dc, opts, 0, n, rowH, top));
-}
-
 // GRAPHICS: the main settings, then the post-processing ones under their own title.
 static void DrawGraphics(HDC dc)
 {
@@ -2052,7 +2053,7 @@ static void Paint(HWND wnd, HDC wdc)
             DrawDescriptionBox(dc, g_vrOpts, h1 >= 0 ? h1 : h2);
         } else if (g_page == PAGE_MODS) {
             DrawPageTitle(dc, L"MODS", L"Things the original game does not have. Used the next time the game starts.");
-            DrawOptions(dc, g_modOpts, NUM_MOD, 40, 100);
+            DrawDescriptionBox(dc, g_modOpts, DrawRows(dc, g_modOpts, 0, NUM_MOD, 40, 100));
             if (g_modOpts[MOD_DIFFICULTY].cur >= 0 && !g_modOpts[MOD_DIFFICULTY].soon)   // what the chosen difficulty does, always in view
                 Text(dc, g_fSmall, COL_STEEL, P(60), P(100 + NUM_MOD * 40 + 12), P(950), P(100 + NUM_MOD * 40 + 60),
                      g_difficultyHints[g_modOpts[MOD_DIFFICULTY].cur], DT_WORDBREAK);

@@ -1302,6 +1302,57 @@ static void PinCue(int cue, int pin)
     }
 }
 
+static void CueStroke(const float a[3], const float b[3], const float n[3], float half, float lift, DWORD col)
+{
+    float d[3], s[3], l, q[4][3];
+    static const int tri[6] = { 0, 1, 2, 0, 2, 3 };
+    int i;
+    for (i = 0; i < 3; i++) d[i] = b[i] - a[i];
+    if ((l = sqrtf(Dot(d, d))) < 1e-5f || g_cueN + 6 > CUE_MAX) return;
+    for (i = 0; i < 3; i++) d[i] *= half / l;
+    Cross(n, d, s);
+    for (i = 0; i < 3; i++) {
+        q[0][i] = a[i] - d[i] - s[i] + n[i] * lift; q[1][i] = a[i] - d[i] + s[i] + n[i] * lift;
+        q[2][i] = b[i] + d[i] + s[i] + n[i] * lift; q[3][i] = b[i] + d[i] - s[i] + n[i] * lift;
+    }
+    for (i = 0; i < 6; i++) { memcpy(g_cueV[g_cueN].p, q[tri[i]], 12); g_cueV[g_cueN++].col = col; }
+}
+
+// A magazine taken out to be looked at (reload.c): "5+1" above it, the rounds in it and the one in the chamber. Turned to the eyes.
+static void RoundsCue(const float at[3], const float eye[3], int rounds, int chamber)
+{
+    // the strokes of the digits and of the plus, on a grid of 2 x 4 halves (left to right, bottom to top)
+    static const float seg[9][4] = { { 0, 4, 2, 4 }, { 2, 4, 2, 2 }, { 2, 2, 2, 0 }, { 0, 0, 2, 0 }, { 0, 2, 0, 0 }, { 0, 4, 0, 2 }, { 0, 2, 2, 2 },
+                                     { 0.2f, 2, 1.8f, 2 }, { 1, 1.2f, 1, 2.8f } };
+    static const WORD digit[10] = { 0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f };
+    char text[16];
+    float n[3], r[3], u[3], up[3] = { 0, 0, 1 }, f[3], l, cm = cfg.worldScale / 100.0f, unit = 0.5f * cm;
+    int i, j, k, pass, len;
+    g_cueN = 0;
+    for (i = 0; i < 3; i++) n[i] = eye[i] - at[i];
+    if ((l = sqrtf(Dot(n, n))) < 1e-3f) return;
+    for (i = 0; i < 3; i++) { n[i] /= l; f[i] = -n[i]; }
+    Cross(f, up, r);
+    if ((l = sqrtf(Dot(r, r))) < 0.05f) return;   // straight above or below the eyes
+    for (i = 0; i < 3; i++) r[i] /= l;
+    Cross(r, f, u);
+    len = _snprintf(text, sizeof(text), chamber ? "%d+%d" : "%d", rounds, chamber);
+    if (len <= 0 || len >= (int)sizeof(text)) return;
+    for (pass = 0; pass < 2; pass++)   // a dark edge, then the digits before it
+        for (k = 0; k < len; k++) {
+            int m = text[k] == '+' ? 0x180 : digit[text[k] - '0'];
+            for (j = 0; j < 9; j++) {
+                float p[2][3], x0 = (k - (len - 1) * 0.5f) * 3.2f - 1.0f;
+                if (!(m >> j & 1)) continue;
+                for (i = 0; i < 3; i++) {
+                    p[0][i] = at[i] + (r[i] * (x0 + seg[j][0]) + u[i] * (seg[j][1] - 2)) * unit;
+                    p[1][i] = at[i] + (r[i] * (x0 + seg[j][2]) + u[i] * (seg[j][3] - 2)) * unit;
+                }
+                CueStroke(p[0], p[1], n, (pass ? 0.13f : 0.23f) * cm, pass ? 0.1f * cm : 0, pass ? 0xffffe9b0 : 0xff101010);
+            }
+        }
+}
+
 // The free hand under a pistol. The guns are drawn before the controller that holds them (WeaponOffset*, from its aim point:
 // for a Steam Frame the fist is 7 cm behind that point, the pistol's grip 4 cm before it), so the two controllers met with the
 // palm still well short of the grip. As the free hand's controller comes up under the other one, the hand drawn is led to the
@@ -1487,6 +1538,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         if (a.cue) PinCue(a.cue, a.pin);
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 1, &r);
     }
+    if (r.showRounds) RoundsCue(r.roundsAt, r.eye, r.rounds, r.chamber);
 }
 
 // The view weapon's animations (a reload above all) move the game's camera by their tag_camera bone (0x4af1f0). In the
@@ -2219,7 +2271,7 @@ static void FakeEyes(void)
         e->tanUp = 0.88f;
         e->tanDown = -1.20f;
     }
-    if (Reload_SimOn() && Reload_SimTime() > 3.0f && Reload_SimTime() < 3.98f) {   // the simulated reload: the ground looked at
+    if (Reload_SimOn() && Reload_SimOn() != 4 && Reload_SimTime() > 3.0f && Reload_SimTime() < 3.98f) {   // the simulated reload: the ground looked at
         static const float down[3][3] = { { 0.5f, 0, -0.866f }, { 0, 1, 0 }, { 0.866f, 0, 0.5f } };
         memcpy(g_head.axis, down, sizeof(down));
         for (k = 0; k < 2; k++) memcpy(g_eyes[k].axis, down, sizeof(down));
