@@ -3,13 +3,16 @@
 //   free grip at the bolt's handle   draws it back, at any time. A little open, it shows the rounds left; let go, it closes
 //   drawn all the way back           the clip is thrown out with its ping, its rounds go back to the belt; the bolt stays open, as
 //                                    after the last shot
-//   free grip at the waist           takes a new clip; pushed down into the open receiver, the bolt goes forward by itself: ready
+//   free grip at the waist           takes a new clip. Laid on the open receiver it stays there, the hand opens and its thumb comes on
+//                                    it (the game's own reload): pushed down, it goes in and the bolt goes forward by itself: ready
 //
-// The reload button does nothing. States: MAG_IN with rounds in the gun, MAG_OUT open and empty, MAG_HELD a clip in the hand. In the
+// The reload button does nothing. States: MAG_IN with rounds in the gun, MAG_OUT open and empty, MAG_HELD a clip in the hand, MAG_PUSH
+// on the receiver. In the
 // model j_stripper is the clip in the gun, empty; j_clip one with its rounds, hidden in the stock but during the game's reload.
 
 #define GAR_PEEK  0.15f     // of the bolt's way: from there on the rounds are shown
 #define GAR_EJECT 0.95f
+#define GAR_CATCH 1.0f      // inches before its place: the gun takes the clip from there
 
 static struct {
     float k;                // 0 = closed .. 1 = open, as drawn
@@ -17,9 +20,10 @@ static struct {
     int   had;              // the rounds at the last frame
     int   reach, guard;     // the free hand is at the handle, or at the handguard (kept while its grip is closed)
     int   shown, ping;
+    float turn;             // the clip in the hand: 0 = as the hand has it .. 1 = as the receiver takes it
     float palm0;            // along the barrel as it took the handle
     loose_t spent;          // the empty clip after the last shot
-    LONGLONG last;
+    LONGLONG last, held;
 } g_gar;
 
 static void GarReset(void) { memset(&g_gar, 0, sizeof(g_gar)); g_gar.fresh = 1; }
@@ -39,6 +43,7 @@ static void GarFrame(int clip)
         if (g_gar.had > 0) { g_gar.spent.on = g_gar.spent.from = 1; Log("manual reload: last shot, the bolt stays open"); }
     }
     g_gar.had = clip;
+    if (s->mag != MAG_HELD) g_gar.turn = 0;
 }
 
 static int GarWants(int reserve)
@@ -46,19 +51,41 @@ static int GarWants(int reserve)
     int onGun = Controls_TwoHanded() || Controls_Support();
     if (g_slideHeld || g_w[g_index].mag == MAG_HELD) return 1;
     if (onGun) return 0;
-    return g_gar.reach || (g_w[g_index].mag == MAG_OUT && reserve > 0 && !g_gar.guard);
+    return g_gar.reach || (g_w[g_index].mag != MAG_IN && reserve > 0 && !g_gar.guard);
 }
 
 // The clip's bone where it is in the gun, whatever the animation does with it. 0 = another weapon's model for a moment.
 static int GarSeat(BYTE *dobj, animMat_t *mats, animMat_t *clipB)
 {
-    static const float at[3] = { -2.65f, 0.01f, -0.67f };
+    static const float at[3] = { -2.0f, 0, -0.67f };   // (above the gun in its reload: x -2.1 .. -1.9)
     const animMat_t *gun = FindBone(dobj, mats, "j_gun");
     float g[3][3];
     if (!gun || !FindBone(dobj, mats, "j_stripper") || !FindBone(dobj, mats, "joint1")) return 0;
     QuatToAxes(gun, g);
     Place(clipB, (const float (*)[3])g, gun->t, at);
     return 1;
+}
+
+// The clip in the hand near the open receiver: turned and led over it, down to its mouth, then left there under the thumb.
+// along: from its place in the gun; pos, r: as the hand has it, out: as drawn.
+static void GarMouth(const float seat[3], const float axis[3], float along, const float ctrl[3], const float seatR[3][3], float pos[3], float r[3][3])
+{
+    float dt = Seconds(&g_gar.held);
+    int i, there = along > -g_spec->well;
+    if (dt > 0.05f) dt = 0.05f;
+    if (there) along = -g_spec->well;
+    g_gar.turn += ((g_near ? 1.0f : 0.0f) - g_gar.turn) * (1.0f - expf(-dt / 0.05f));
+    for (i = 0; i < 3; i++) pos[i] += (seat[i] + axis[i] * along - pos[i]) * g_gar.turn;
+    Mix((const float (*)[3])r, seatR, g_gar.turn, r);
+    if (!g_near || !there || g_gar.turn < 0.9f) return;
+    g_w[g_index].mag = MAG_PUSH;
+    memset(&g_push, 0, sizeof(g_push));
+    g_push.at = g_push.last = GetTickCount();
+    g_push.from = g_push.depth = g_push.shown = -g_spec->well;
+    memcpy(g_push.start, ctrl, sizeof(g_push.start));
+    g_push.touch = Dot3(ctrl, axis);
+    XR_Haptic(g_off, 0.4f, 25);
+    Log("manual reload: clip on the open gun, the thumb on it");
 }
 
 // The bolt: taken, drawn, let go. palm: the free hand's (model space), NULL = no hand.
