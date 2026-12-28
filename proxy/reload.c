@@ -1390,15 +1390,29 @@ void Reload_SimInput(vr_input_t *in, int dom)
         } else if (mode == 3 || mode == 1) AT(to, 0.10f, -s1 * 0.20f, 0.05f);   // (1: no bolt for the gun hand)
         else if (mode == 4) { to[0] = 0.12f; to[1] = -s1 * 0.22f; to[2] = -0.72f; }
         else if (mode == 5) { to[0] = -0.15f; to[1] = -s1 * 0.2f; to[2] = -0.10f; }
-        else memcpy(to, h, sizeof(to));
+        else { memcpy(to, h, sizeof(to)); if (t > 8.6f && t < 11.0f) to[2] += 0.06f; }
         if (mode != was) { was = mode; since = t; memcpy(from, g_simLast, sizeof(from)); }
         k = (t - since) / 0.4f;
         k = k > 1 ? 1 : k * k * (3 - 2 * k);
         for (i = 0; i < 3; i++) g->pos[i] = t < 1.0f ? h[i] : from[i] + (to[i] - from[i]) * k;
         memcpy(g_simLast, g->pos, sizeof(g_simLast));
 #undef AT
-        if ((t > 5.7f && t < 7.3f) || (t > 14.0f && t < 14.3f)) in->grip[dom] = 1;
-        if (TAP(0.3f) || TAP(1.1f) || TAP(2.6f) || TAP(10.0f) || TAP(11.5f) || TAP(13.0f) || TAP(15.0f) || TAP(17.4f)) in->trigger[dom] = 1;
+        if ((t > 5.7f && t < 7.3f) || (t > 14.0f && t < 16.6f)) in->grip[dom] = 1;
+        if ((t > 1.0f && t < 1.8f) || (t > 9.6f && t < 11.0f)) in->grip[dom] = 1;   // it has the gun; back 6 cm beside the grip at 9.0, closed at 9.6
+        {   // how far the gun jumps from one frame to the next
+            static float last[3];
+            static int have;
+            vr_pose_t gp;
+            if (Controls_GunHand(&gp)) {
+                q = 0;
+                for (i = 0; i < 3; i++) q += (gp.pos[i] - last[i]) * (gp.pos[i] - last[i]);
+                q = sqrtf(q);
+                if (t > 1.0f && have && Controls_GunIn() != GUN_AWAY && q > 0.004f) Log("simulate: %.2f s: the gun moved %.1f cm in a frame", t, q * 100);
+                memcpy(last, gp.pos, sizeof(last));
+                have = Controls_GunIn() != GUN_AWAY;
+            }
+        }
+        if (TAP(0.3f) || TAP(1.1f) || TAP(2.6f) || TAP(10.0f) || TAP(11.5f) || TAP(13.0f) || TAP(15.0f) || TAP(17.9f)) in->trigger[dom] = 1;
         if (TAP(2.5f) || TAP(11.7f)) in->buttons |= VRB_B;
         if (n < (int)(sizeof(at) / sizeof(at[0])) && t >= at[n] && Rounds(&clip, &reserve)) {
             Log("simulate: %.1f s: gun %s, %d in the gun, %d in reserve, state %d, bolt %.0f%% open%s, two hands %d", at[n],

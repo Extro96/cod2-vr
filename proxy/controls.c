@@ -252,13 +252,17 @@ static int HoldMag(const vr_pose_t *d, const vr_pose_t *o)
     return 1;
 }
 
+#define REGRIP_SECS 0.6f        // the gun taken a little beside its grip: how slowly that goes
+static float  g_regrip[3];          // from the gun hand's controller to the grip it took, until it is gone
 static void HoldGun(int dom, int off, float dt)
 {
-    const vr_pose_t *d = &g_in.hand[dom], *o = &g_in.hand[off];
+    vr_pose_t held = g_in.hand[dom];   // the gun hand, at the grip it took
+    const vr_pose_t *d = &held, *o = &g_in.hand[off];
     int gripDown = g_in.grip[off] > (g_twoHand ? 0.35f : 0.65f), i, stay = Reload_TakeHold();
     float f[3], l[3], up[3];
     g_gunValid = g_in.handValid[dom];
     if (!g_gunValid) { g_twoHand = g_support = 0; g_offGripWas = gripDown; g_aimInit = 0; return; }
+    for (i = 0; i < 3; i++) { g_regrip[i] *= expf(-dt / REGRIP_SECS); held.pos[i] += g_regrip[i]; }
     g_gun = *d;
     // a grenade in the gun hand: there is no gun to hold (the other hand's grip is on the pin)
     if (g_grenadeHand == dom) { g_twoHand = g_support = 0; g_offGripWas = gripDown; }
@@ -324,14 +328,13 @@ static void HoldGun(int dom, int off, float dt)
 
 // ---------------------------------------------------------------------------
 // The gun hand let go ([Controllers] FreeGunHand). While the other hand holds the gun too (handguard, magazine, or against the
-// gun hand), the gun hand is free as soon as it goes away from the grip with its own grip button open: no button to press, as
-// none is needed to hold the gun. The gun then stays in the other hand as it was held. It is taken again by its grip: the hand
-// closed or the trigger pressed there, or simply back there for a moment. When the other hand opens meanwhile, the gun goes to
-// the player's back: a grip at a shoulder takes it, as it takes any weapon.
+// gun hand), the gun hand's grip button decides: closed it has the gun, opened it is free at once, before it has moved, so the
+// gun is not dragged along; the gun then stays in the other hand as it was held. It is taken again by a grip closed (or the
+// trigger pressed) at its grip, never by coming near, and it does not jump into the hand: the way between them goes slowly.
+// A gun held without that button ever closed is let go by going away from it. When the other hand opens meanwhile, the gun goes
+// to the player's back: a grip at a shoulder takes it, as it takes any weapon.
 // ---------------------------------------------------------------------------
-#define TAKE_REACH  0.12f       // metres from the grip: where a press takes it
-#define BACK_REACH  0.06f       // ... where the hand has just to stay
-#define BACK_SECS   0.2f
+#define TAKE_REACH  0.14f       // metres from the grip: where a press takes it
 #define DROP_SECS   0.25f       // the other hand open this long: dropped (a grip that slips is not)
 #define EASE_SECS   0.12f
 #define HELD_N      64
@@ -344,8 +347,8 @@ static int    g_heldN;              // samples since both have it
 static float  g_heldT, g_apart, g_apartV[3];   // seconds; the way between the hands, slowly followed
 static float  g_easeT;              // from g_easeFrom to where the gun is now
 static vr_pose_t g_easeFrom;
-static int    g_wentAway;           // the gun hand has been away from the grip
-static float  g_backT, g_openT;
+static float  g_openT;
+static int    g_gripHad;            // while both have it, the gun hand closed: 1 = its grip button, 2 = its fingers only (sensors)
 static int    g_domGripEaten;       // the gun hand's grip took the gun: nothing else until it opens
 static int    g_notDrawn;           // frames since the view weapon was drawn
 
@@ -388,10 +391,11 @@ static void GunTo(int where, const char *why)
     g_gunIn = where;
     g_gunWeapon = GunWeapon();
     g_heldN = 0;
-    g_backT = g_openT = 0;
-    g_wentAway = 0;
+    g_openT = 0;
+    g_gripHad = 0;
     g_notDrawn = 0;
     if (where != GUN_DOM && g_btnDown[BT_PTRIGGER]) Cbuf("-attack\n");
+    if (where != GUN_DOM) memset(g_regrip, 0, sizeof(g_regrip));
     if (where == GUN_AWAY) { g_twoHand = g_support = g_magHold = 0; Reload_GunDropped(); }
 }
 
@@ -412,6 +416,14 @@ static int GunHandLeaves(int dom, int off, float dt)
     vr_pose_t r;
     float apart = HandsApart(d, o), a = 1.0f - expf(-dt / 1.2f), side = 0, along;
     int i, k, open = HandOpen(dom);
+    if (!g_heldN) g_gripHad = 0;
+    if (g_in.grip[dom] > 0.65f) g_gripHad = 1;
+    else if (!g_gripHad && open == 0) g_gripHad = 2;
+    if (g_gripHad && g_in.grip[dom] < 0.35f && g_in.trigger[dom] < 0.35f && (g_gripHad == 1 || open > 0)) {
+        PoseFrom(o, &g_gun, &g_offRel);
+        Log("gun: the gun hand opened (%s)", g_gripHad == 1 ? "its grip" : "its fingers");
+        return 2;
+    }
     PoseFrom(o, d, &r);
     if (!g_heldN) { g_heldT = 0; g_apart = apart; memcpy(g_apartV, r.pos, sizeof(g_apartV)); }
     g_heldT += dt;
@@ -458,7 +470,10 @@ static void UpdateGunPose(int dom, int off, float dt)
         HoldGun(dom, off, dt);
         if (!g_gunValid) { g_heldN = 0; g_easeT = 0; return; }
         if (!ccfg.freeGunHand || !(g_twoHand || g_support) || g_grenadeHand >= 0 || !g_in.handValid[off] || !ps || dt <= 0) g_heldN = 0;
-        else if (GunHandLeaves(dom, off, dt)) GunTo(GUN_OFF, "the gun hand went away");
+        else if ((i = GunHandLeaves(dom, off, dt)) != 0) {
+            GunTo(GUN_OFF, i == 2 ? "the gun hand let go" : "the gun hand went away");
+            if (i == 2) g_easeT = 0;   // it is where it was
+        }
     } else if (g_gunIn == GUN_AWAY) {
         g_gunValid = g_in.handValid[dom];
         if (g_gunValid) g_gun = g_in.hand[dom];
@@ -473,13 +488,13 @@ static void UpdateGunPose(int dom, int off, float dt)
         g_gunValid = 1;
         if (g_in.handValid[off]) PoseOn(&g_in.hand[off], &g_offRel, &g_gun);   // (not tracked for a moment: it stays where it was)
         far1 = g_in.handValid[dom] ? HandsApart(&g_in.hand[dom], &g_gun) : 9.0f;
-        if (far1 > 0.10f) g_wentAway = 1;
-        g_backT = g_wentAway && far1 < BACK_REACH ? g_backT + dt : 0;
         g_openT = held ? 0 : g_openT + dt;
-        if (!busy && far1 < TAKE_REACH && (gripPress || trigPress || g_backT > BACK_SECS || !held)) {
+        if (!busy && far1 < TAKE_REACH && (gripPress || trigPress || !held)) {
             if (grip) g_domGripEaten = 1;
             XR_Haptic(dom, 0.4f, 30);
-            GunTo(GUN_DOM, gripPress ? "its grip closed" : trigPress ? "the trigger" : held ? "back at the grip" : "the other hand let go");
+            GunTo(GUN_DOM, gripPress ? "its grip closed" : trigPress ? "the trigger" : "the other hand let go");
+            Log("gun: taken %.0f cm from its grip", far1 * 100);
+            for (i = 0; i < 3; i++) g_regrip[i] = g_gun.pos[i] - g_in.hand[dom].pos[i];
             g_smoothInit = 0;
             g_offGripWas = 1;
         } else if (g_openT > DROP_SECS) {
@@ -491,7 +506,7 @@ static void UpdateGunPose(int dom, int off, float dt)
     if (g_easeT > 0) {   // from the one hold to the other
         float w = g_easeT / EASE_SECS, f[3], l[3], u[3];
         for (i = 0; i < 3; i++) {
-            g_gun.pos[i] += (g_easeFrom.pos[i] - g_gun.pos[i]) * w;
+            if (g_gunIn == GUN_OFF) g_gun.pos[i] += (g_easeFrom.pos[i] - g_gun.pos[i]) * w;   // (taken again: g_regrip does it)
             f[i] = g_gun.axis[0][i] + (g_easeFrom.axis[0][i] - g_gun.axis[0][i]) * w;
             u[i] = g_gun.axis[2][i] + (g_easeFrom.axis[2][i] - g_gun.axis[2][i]) * w;
         }
@@ -1489,6 +1504,8 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     // (fr: the hand the reload listens to, zf: its grip is taken)
     fr = g_gunIn == GUN_OFF ? dom : off;
     zd = zo = 0;
+    // closed on the gun that both hands hold, or as it takes it again: not a press at a zone (the binoculars, at the chest)
+    if (fr == off && !g_zoneGrip[dom] && (g_domGripEaten || g_twoHand || g_support) && g_in.grip[dom] > 0.35f) g_gripWas[dom] = 1;
     if (fr == off) zd = pin == dom ? 1 : UpdateZone(dom);
     if (ReloadHand() && pin != fr && !g_zoneGrip[fr] && !(fr == dom && g_domGripEaten)) {
         // a manual reload under way: this grip takes the magazine at the waist (the lower back counts too, so that no
