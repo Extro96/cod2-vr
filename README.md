@@ -153,7 +153,7 @@ The log is `cod2_vr.log` (under `Program Files` it lands in `%LOCALAPPDATA%\Virt
 
 ## À faire (fork d'Extro96)
 
-Liste d'Extro du 27/12/2026. Les lignes « Note » viennent d'une lecture du code, sans essai en jeu.
+Liste d'Extro, commencée le 27/12/2026. Les lignes « Note » viennent d'une lecture du code, sans essai en jeu.
 
 ### Rechargement manuel
 
@@ -185,6 +185,22 @@ Les points de cette partie en dépendent.
     Lecture proposée : approcher l'œil de la lunette et voir le zoom dans la lunette elle-même.
 - [x] Récupérer une arme de la main gauche ou la main droite la remplace pour l'épaule correspondante
 
+### Mains et prises
+
+- [ ] Avoir les deux mains libres. Si l'arme est lâchée au sol, elle retourne dans le dos
+  - Note : réalisable. Le jeu garde toujours une arme en main : il faut la cacher sans cacher les bras, et bloquer le tir.
+    À faire en premier, les deux points suivants s'appuient dessus.
+- [ ] Saisir une arme dans le dos la fait saisir par la poignée
+  - Note : réalisable. Aujourd'hui, la prise à l'épaule change d'arme, et celle-ci arrive toujours dans la main dominante,
+    même prise par l'autre main.
+- [ ] Pouvoir passer de gaucher à droitier à la volée en lançant l'arme en l'air. L'arme reprend sa position dans le dos si
+      elle touche le sol
+  - Note : réalisable. Le tir et l'arme en miroir marchent déjà des deux côtés ; restent le vol de l'arme, le rattrapage et
+    les boutons, qui dépendent de la main dominante.
+- [ ] Retirer la prise des jumelles sur le torse
+  - Note : déjà possible dans le launcher, page CONTROLS, « Chest » sur « Nothing » (`[Holsters] Chest=none`). Reste à le
+    faire par défaut. Les jumelles peuvent aller sur un bouton : le repérage pour l'artillerie s'en sert.
+
 ### Tourelles et véhicules
 
 - [ ] Utilisation des tourelles fixes
@@ -198,6 +214,12 @@ Les points de cette partie en dépendent.
 - [ ] Enlever le contour noir qui apparaît quand on avance
   - Note : c'est très probablement la vignette de confort contre le mal des transports, activée par défaut. Elle se coupe
     déjà dans le launcher, page VR (`[Comfort] Vignette=0`). Reste à la désactiver par défaut.
+- [ ] Retirer la boussole et le compte de munitions du HUD visuel
+  - Note : réalisable. Les modes du HUD existants (`[HUD] HudMode`) les retirent déjà, mais avec la barre de vie ou les
+    sous-titres : il faut un mode qui ne retire que ces deux-là.
+- [ ] Ajouter la boussole sur l'avant-bras du joueur (intérieur de l'avant-bras)
+  - Note : réalisable. Les objectifs s'affichent déjà sur le dos de la main ; il faut dessiner la boussole à part du reste
+    du HUD.
 
 ## Releases
 
