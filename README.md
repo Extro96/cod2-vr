@@ -151,6 +151,91 @@ Everything else is in `cod2_vr.ini`, in the game folder, with a comment on each 
 
 The log is `cod2_vr.log` (under `Program Files` it lands in `%LOCALAPPDATA%\VirtualStore\...`).
 
+## Avancement du rechargement manuel
+
+Chaque critère compte pour un quart du pourcentage :
+
+- **Rechargement** : les gestes, le chargeur, la culasse et les mains.
+- **Affichage** : les munitions restantes et les pièces qui clignotent.
+- **Son** : les bruits du rechargement, joués au moment du geste.
+- **Validé** : essayé au casque et approuvé.
+
+Les mitraillettes sont faites sur une branche à part, qui arrivera ici quand la MP44 sera validée.
+
+<!-- progress -->
+**Total : `██████░░░░░░░░░░░░░░` 29 %**
+
+| Catégorie | Avancement | Armes validées |
+|---|---|---|
+| Pistolets | `███████████████░░░░░` 75 % | 4 / 4 |
+| Mitraillettes | `██████████████░░░░░░` 71 % | 5 / 6 |
+| Fusils à chargeur | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 4 |
+| Fusils-mitrailleurs | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 2 |
+| Fusils à verrou | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 7 |
+| M1 Garand | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 1 |
+| Lance-roquettes | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 1 |
+
+### Pistolets
+
+| Arme | Avancement | Rechargement | Affichage | Son | Validé |
+|---|---|:-:|:-:|:-:|:-:|
+| TT-30 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+| Colt M1911 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+| Luger P08 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+| Webley | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+
+### Mitraillettes
+
+| Arme | Avancement | Rechargement | Affichage | Son | Validé |
+|---|---|:-:|:-:|:-:|:-:|
+| MP40 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+| MP44 | `████░░░░` 50 % | ✅ | ✅ | ⬜ | ⬜ |
+| Sten | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+| Thompson | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+| PPSh-41 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+| PPS-42 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+
+### Fusils à chargeur
+
+| Arme | Avancement | Rechargement | Affichage | Son | Validé |
+|---|---|:-:|:-:|:-:|:-:|
+| Gewehr 43 | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Gewehr 43 à lunette | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| SVT-40 | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| M1 Carbine | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+
+### Fusils-mitrailleurs
+
+| Arme | Avancement | Rechargement | Affichage | Son | Validé |
+|---|---|:-:|:-:|:-:|:-:|
+| BAR | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Bren | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+
+### Fusils à verrou
+
+| Arme | Avancement | Rechargement | Affichage | Son | Validé |
+|---|---|:-:|:-:|:-:|:-:|
+| Kar98k | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Kar98k à lunette | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Lee-Enfield | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Lee-Enfield à lunette | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Mosin-Nagant | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Mosin-Nagant à lunette | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Springfield | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+
+### M1 Garand
+
+| Arme | Avancement | Rechargement | Affichage | Son | Validé |
+|---|---|:-:|:-:|:-:|:-:|
+| M1 Garand | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+
+### Lance-roquettes
+
+| Arme | Avancement | Rechargement | Affichage | Son | Validé |
+|---|---|:-:|:-:|:-:|:-:|
+| Panzerschreck | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+<!-- /progress -->
+
 ## À faire (fork d'Extro96)
 
 Liste d'Extro du 27/12/2026. Les lignes « Note » viennent d'une lecture du code, sans essai en jeu.
