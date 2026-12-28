@@ -1932,12 +1932,16 @@ static void PlayMade(made_t *m)
     PlayPlayerSound((DWORD)m->list);
 }
 
-// The Garand worked by hand (reload.c): the bolt's cracks, the clip's ping, the clip on the ground. Made out of the game's own
-// sounds (ping.h), all in the same levels: it only has the last two inside the gun's last shot. Each on a channel of its own.
+// The Garand worked by hand (reload.c): the bolt's cracks, the clip's ping, the clip on the ground, a new one in, the bolt shut. Made
+// out of the game's own sounds (ping.h), all in the same levels: it only has the ping and the fall inside the gun's last shot. What
+// may be heard together is on two channels.
 static void GarandSounds(void)
 {
     static made_t ping = { "weap_m1garand_lastshot_plr", PING_ALL }, fall = { "weap_fraggrenade_pin", FALL_ALL },
-                  one = { "weap_m1carbine_reload", CRACK_1 }, two = { "weap_m1carbine_reload", CRACK_2 };
+                  one = { "weap_m1carbine_reload", CRACK_1 }, two = { "weap_m1carbine_reload", CRACK_2 },
+                  laid = { "weap_m1carbine_reload", LAID_ALL }, in = { "weap_m1carbine_reload", IN_ALL },
+                  shut = { "weap_fraggrenade_pin", SHUT_ALL }, soft = { "weap_fraggrenade_pin", SHUT_ALL },
+                  slid1 = { "weap_m1carbine_reload", SLID_1 }, slid2 = { "weap_m1carbine_reload", SLID_2 };
     static short *pcm;
     static DWORD next;
     int want = Reload_GarandSounds();
@@ -1946,12 +1950,16 @@ static void GarandSounds(void)
         next = GetTickCount() + 2000;
         __try {
             DWORD d = SoundData("weap_m1garand_lastshot_plr"), s = SoundData("weap_m1garand_fire_plr"), b = SoundData("weap_bar_reload_not_empty");
-            DWORD c = SoundData("weap_m1carbine_reload"), t = GetTickCount();
-            if (d && s && b && c && (pcm = (short *)calloc(PING_ALL + FALL_ALL + CRACK_1 + CRACK_2, sizeof(short))) != NULL) {
+            DWORD c = SoundData("weap_m1carbine_reload"), o = SoundData("weap_m1garand_reload"), r = SoundData("weap_springfield_reload_loop"), t = GetTickCount();
+            if (d && s && b && c && o && r && (pcm = (short *)calloc(PING_ALL + FALL_ALL + CRACK_1 + CRACK_2 + LAID_ALL + IN_ALL + 2 * SHUT_ALL + SLID_1 + SLID_2, sizeof(short))) != NULL) {
                 ping.pcm = pcm; fall.pcm = pcm + PING_ALL; one.pcm = fall.pcm + FALL_ALL; two.pcm = one.pcm + CRACK_1;
+                laid.pcm = two.pcm + CRACK_2; in.pcm = laid.pcm + LAID_ALL; shut.pcm = in.pcm + IN_ALL; soft.pcm = shut.pcm + SHUT_ALL;
+                slid1.pcm = soft.pcm + SHUT_ALL; slid2.pcm = slid1.pcm + SLID_1;
                 if (!PingSound(MEM(const short *, d + 4), MEM(DWORD, d + 8) / 2, MEM(const short *, s + 4), MEM(DWORD, s + 8) / 2,
                                MEM(const short *, b + 4), MEM(DWORD, b + 8) / 2, ping.pcm, fall.pcm)
-                    || !CrackSounds(MEM(const short *, c + 4), MEM(DWORD, c + 8) / 2, one.pcm, two.pcm)) Log("manual reload: the Garand's sounds are not the ones expected");
+                    || !CrackSounds(MEM(const short *, c + 4), MEM(DWORD, c + 8) / 2, one.pcm, two.pcm)
+                    || !GarandReload(MEM(const short *, o + 4), MEM(DWORD, o + 8) / 2, laid.pcm, in.pcm, shut.pcm, soft.pcm)
+                    || !SlideSounds(MEM(const short *, r + 4), MEM(DWORD, r + 8) / 2, slid1.pcm, slid2.pcm)) Log("manual reload: the Garand's sounds are not the ones expected");
                 else Log("manual reload: the Garand's sounds made in %u ms", GetTickCount() - t);
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1959,12 +1967,19 @@ static void GarandSounds(void)
         }
     }
     if (!want) return;
-    Log("manual reload: sound%s%s%s%s%s", want & GAR_CRACK1 ? " crack 1" : "", want & GAR_CRACK2 ? " crack 2" : "", want & GAR_PING ? " ping" : "",
-        want & GAR_FALL ? " clip on the ground" : "", pcm ? "" : ": none in this level");
+    Log("manual reload: sound%s%s%s%s%s%s%s%s%s", want & GAR_CRACK1 ? " crack 1" : "", want & GAR_CRACK2 ? " crack 2" : "", want & GAR_PING ? " ping" : "",
+        want & GAR_FALL ? " clip on the ground" : "",
+        want & GAR_LAID ? " clip on the gun" : "", want & (GAR_SLIDE1 | GAR_SLIDE2) ? want & GAR_SLIDE2 ? " clip slides 2" : " clip slides 1" : "", want & GAR_IN ? " clip in" : "", want & (GAR_SHUT | GAR_SOFT) ? want & GAR_SHUT ? " bolt shut" : " bolt shut, soft" : "", pcm ? "" : ": none in this level");
     if (want & GAR_CRACK2) PlayMade(&two);
     else if (want & GAR_CRACK1) PlayMade(&one);
     if (want & GAR_PING) PlayMade(&ping);
     if (want & GAR_FALL) PlayMade(&fall);
+    if (want & GAR_IN) PlayMade(&in);
+    else if (want & GAR_SLIDE2) PlayMade(&slid2);
+    else if (want & GAR_SLIDE1) PlayMade(&slid1);
+    else if (want & GAR_LAID) PlayMade(&laid);
+    if (want & GAR_SHUT) PlayMade(&shut);
+    else if (want & GAR_SOFT) PlayMade(&soft);
 }
 
 // The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's

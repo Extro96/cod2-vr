@@ -22,6 +22,9 @@ static struct {
     int   shown;
     int   sounds;           // GAR_PING.. to be played
     int   cracked;          // the bolt's cracks already heard on this pull (bits)
+    float open;             // how far it went before it shuts
+    int   slid;             // the slides heard for this clip
+    DWORD seated;           // the clip went in: the bolt starts forward a moment later
     DWORD falling;          // when the clip thrown out by hand should be down, 0 = heard
     float turn;             // the clip in the hand: 0 = as the hand has it .. 1 = as the receiver takes it
     float palm0;            // along the barrel as it took the handle
@@ -34,6 +37,18 @@ static void GarReset(void) { memset(&g_gar, 0, sizeof(g_gar)); g_gar.fresh = 1; 
 int Reload_GarandSounds(void) { int p = g_gar.sounds; g_gar.sounds = 0; return p; }
 
 static void GarLanded(void) { if (g_gar.falling) { g_gar.falling = 0; g_gar.sounds |= GAR_FALL; } }
+
+static void GarIn(void) { g_gar.seated = GetTickCount(); g_gar.sounds |= GAR_IN; }
+static void GarDropped(void) { g_gar.falling = (GetTickCount() + 1000) | 1; }
+
+// The clip sliding down under the thumb: heard at two places of its way.
+static void GarSlides(void)
+{
+    float way = (g_push.shown + g_spec->well) / (g_spec->well - GAR_CATCH);
+    int at = way > 0.65f ? 2 : way > 0.25f ? 1 : 0;
+    if (at > g_gar.slid) g_gar.sounds |= at == 2 ? GAR_SLIDE2 : GAR_SLIDE1;
+    if (at > g_gar.slid) g_gar.slid = at;
+}
 
 static void GarFrame(int clip)
 {
@@ -92,6 +107,8 @@ static void GarMouth(const float seat[3], const float axis[3], float along, cons
     memcpy(g_push.start, ctrl, sizeof(g_push.start));
     g_push.touch = Dot3(ctrl, axis);
     XR_Haptic(g_off, 0.4f, 25);
+    g_gar.sounds |= GAR_LAID;
+    g_gar.slid = 0;
     Log("manual reload: clip on the open gun, the thumb on it");
 }
 
@@ -168,10 +185,15 @@ static void GarBolt(BYTE *dobj, animMat_t *mats, reload_in_t *in, const float *p
     } else g_gar.reach = 0;
 
     if (!g_slideHeld || s->mag != MAG_IN) {   // its spring, or the empty gun that keeps it open
-        to = *clip > 0 ? 0.0f : 1.0f;
+        to = *clip > 0 && GetTickCount() - g_gar.seated > 80 ? 0.0f : 1.0f;
         x = dt / (to > 0 ? 0.03f : 0.07f);
         if (g_gar.fresh) g_gar.k = to;
         else g_gar.k += to > g_gar.k ? (to - g_gar.k < x ? to - g_gar.k : x) : (g_gar.k - to < x ? to - g_gar.k : -x);
+    }
+    if (g_gar.k > g_gar.open) g_gar.open = g_gar.k;
+    if (g_gar.k <= 0 && g_gar.open > 0) {
+        if (!g_gar.fresh && g_gar.open > 0.05f) g_gar.sounds |= g_gar.open > 0.8f ? GAR_SHUT : GAR_SOFT;
+        g_gar.open = 0;
     }
     g_gar.fresh = 0;
     if (g_gar.k > 0 || g_slideHeld) {   // (closed, the shots' animation moves it)

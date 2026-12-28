@@ -263,7 +263,7 @@ static void RevGrip(int press, int down, int atPouch, int reserve), RevFrame(con
 static const tintpart_t *RevTint(int clip, int reserve);
 static int RevBusy(void), RevOpen(void);
 static float RevTintShare(void);
-static void GarReset(void), GarFrame(int clip);   // garand.h
+static void GarReset(void), GarFrame(int clip), GarIn(void), GarDropped(void);   // garand.h
 static int GarWants(int reserve);
 
 static void Chamber(void)
@@ -287,7 +287,7 @@ static void Seat(void)
     if (!Rounds(&clip, &reserve)) return;
     XR_Haptic(g_off, 0.9f, 45);
     XR_Haptic(DomHand(), 0.7f, 45);
-    if (g_spec->enbloc) { FillClip(); return; }   // the bolt goes forward by itself
+    if (g_spec->enbloc) { FillClip(); GarIn(); return; }   // the bolt goes forward by itself
     if (clip > 0) {
         Log("manual reload: magazine in");
         FillClip();
@@ -458,6 +458,7 @@ void Reload_OffGrip(int down, int atPouch)
         memset(&g_fall, 0, sizeof(g_fall));
         g_fall.on = 1;
         g_fall.from = 2;
+        if (g_spec->enbloc) GarDropped();
         Log("manual reload: magazine dropped");
     }
     if (!down && g_slideHeld) {
@@ -1096,6 +1097,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
             }
         }
         if (k >= 1) g_push.shown += (g_push.depth - g_push.shown) * (1.0f - expf(-dt / 0.03f));
+        if (g_spec->enbloc) GarSlides();
         for (i = 0; i < 3; i++) clipB->t[i] += axis[i] * g_push.shown;
         if (haveOff && !g_push.away) {
             // the hand opens and turns from the magazine's side to under it, a little away from it on the way

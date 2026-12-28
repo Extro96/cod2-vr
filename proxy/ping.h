@@ -132,6 +132,46 @@ static int CrackSounds(const short *carb, int nCarb, short *one, short *two)
     return 1;
 }
 
+#define LAID_ALL   600                              // the Garand's own reload: the clip touches, 0.820 s
+#define IN_ALL     6527                             // it goes in, 0.822 s
+#define SHUT_ALL   6615                             // the bolt slams shut, 0.970 s
+
+static void Cut(const short *from, int n, int in, int end, float peak, short *out)
+{
+    float top = 1;
+    int i;
+    for (i = 0; i < n; i++) if (fabsf((float)from[i]) > top) top = fabsf((float)from[i]);
+    for (i = 0; i < n; i++) out[i] = (short)(from[i] * peak / top * (i < in ? (float)i / in : 1.0f) * (n - i < end ? (float)(n - i) / end : 1.0f));
+}
+
+#define SLID_1     5800                             // a round slid in with the thumb, from the Springfield's reload
+#define SLID_2     6444                             // again, a little lower
+
+static int SlideSounds(const short *round, int nRound, short *one, short *two)
+{
+    int i;
+    if (nRound < 8720 + SLID_1) return 0;
+    Cut(round + 8720, SLID_1, 60, 1500, 11000, one);
+    for (i = 0; i < SLID_2; i++) {
+        float at = i * 0.9f;
+        int k = (int)at;
+        two[i] = k + 1 < SLID_1 ? (short)((one[k] + (one[k + 1] - one[k]) * (at - k)) * 1.25f) : 0;
+    }
+    return 1;
+}
+
+// own: the Garand's reload. soft: the bolt again, from a little open.
+static int GarandReload(const short *own, int nOwn, short *laid, short *in, short *shut, short *soft)
+{
+    if (nOwn < 42777 + SHUT_ALL) return 0;
+    Cut(own + 36200, LAID_ALL, 30, 200, 9000, laid);
+    Cut(own + 36250, IN_ALL, 60, 600, 22000, in);
+    // (silent for its first 20 ms)
+    Cut(own + 42777, SHUT_ALL, 60, 600, 24000, shut);
+    Cut(own + 42777, SHUT_ALL, 60, 600, 13000, soft);
+    return 1;
+}
+
 // The ping (PING_ALL samples) and the fall (FALL_ALL). snap: the BAR's reload.
 static int PingSound(const short *last, int nLast, const short *shot, int nShot, const short *snap, int nSnap, short *out, short *fall)
 {

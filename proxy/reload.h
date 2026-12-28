@@ -33,8 +33,9 @@ int  Reload_WantsOffHand(void);         // the free hand belongs to the reload: 
 void Reload_OffGrip(int down, int atPouch);   // the free hand's grip this frame, while Reload_WantsOffHand
 void Reload_PoseWeapon(BYTE *dobj, reload_in_t *in);     // the magazine and slide bones, before the weapon is drawn
 int  Reload_Open(void);                 // a revolver broken open: no blows with it
-enum { GAR_PING = 1, GAR_CRACK1 = 2, GAR_CRACK2 = 4, GAR_FALL = 8 };
-int  Reload_GarandSounds(void);         // once each: the bolt drawn by hand (two cracks), the clip thrown out, the clip on the ground
+enum { GAR_PING = 1, GAR_CRACK1 = 2, GAR_CRACK2 = 4, GAR_FALL = 8, GAR_LAID = 16, GAR_IN = 32, GAR_SHUT = 64, GAR_SOFT = 128, GAR_SLIDE1 = 256, GAR_SLIDE2 = 512 };
+int  Reload_GarandSounds(void);         // once each: the bolt drawn by hand (two cracks), the clip thrown out, on the ground;
+                                        // a new one laid on the gun, sliding down (twice), then in; the bolt slammed shut, or from a little open
 int  Reload_Racking(void);              // the slide is the next thing to take
 int  Reload_GripBase(BYTE *dobj, float at[3]);   // the bottom of a pistol's grip (model space), from the hand that holds it. 0 = not a pistol
 int  Reload_SimOn(void);                // [ManualReload] Simulate: scripted hands (FakeHeadset tests)
