@@ -1,0 +1,186 @@
+// The M1 Garand by hand, a part of reload.c (its weapon has spec_t.enbloc).
+//
+//   free grip at the bolt's handle   draws it back, at any time. A little open, it shows the rounds left; let go, it closes
+//   drawn all the way back           the clip is thrown out with its ping, its rounds go back to the belt; the bolt stays open, as
+//                                    after the last shot
+//   free grip at the waist           takes a new clip; pushed down into the open receiver, the bolt goes forward by itself: ready
+//
+// The reload button does nothing. States: MAG_IN with rounds in the gun, MAG_OUT open and empty, MAG_HELD a clip in the hand. In the
+// model j_stripper is the clip in the gun, empty; j_clip one with its rounds, hidden in the stock but during the game's reload.
+
+#define GAR_PEEK  0.15f     // of the bolt's way: from there on the rounds are shown
+#define GAR_EJECT 0.95f
+
+static struct {
+    float k;                // 0 = closed .. 1 = open, as drawn
+    int   fresh;            // just taken out: drawn as it is at once
+    int   had;              // the rounds at the last frame
+    int   reach, guard;     // the free hand is at the handle, or at the handguard (kept while its grip is closed)
+    int   shown, ping;
+    float palm0;            // along the barrel as it took the handle
+    loose_t spent;          // the empty clip after the last shot
+    LONGLONG last;
+} g_gar;
+
+static void GarReset(void) { memset(&g_gar, 0, sizeof(g_gar)); g_gar.fresh = 1; }
+
+int Reload_Ping(void) { int p = g_gar.ping; g_gar.ping = 0; return p; }
+
+static void GarFrame(int clip)
+{
+    wstate_t *s = &g_w[g_index];
+    if (clip > 0 && s->mag != MAG_IN) {
+        Log("manual reload: the gun was filled by the game (%d)", clip);
+        s->mag = MAG_IN;
+    } else if (clip <= 0 && s->mag == MAG_IN) {   // the last shot: the game has its ping
+        s->mag = MAG_OUT;
+        g_fall.on = 0;
+        memset(&g_gar.spent, 0, sizeof(g_gar.spent));
+        if (g_gar.had > 0) { g_gar.spent.on = g_gar.spent.from = 1; Log("manual reload: last shot, the bolt stays open"); }
+    }
+    g_gar.had = clip;
+}
+
+static int GarWants(int reserve)
+{
+    int onGun = Controls_TwoHanded() || Controls_Support();
+    if (g_slideHeld || g_w[g_index].mag == MAG_HELD) return 1;
+    if (onGun) return 0;
+    return g_gar.reach || (g_w[g_index].mag == MAG_OUT && reserve > 0 && !g_gar.guard);
+}
+
+// The clip's bone where it is in the gun, whatever the animation does with it. 0 = another weapon's model for a moment.
+static int GarSeat(BYTE *dobj, animMat_t *mats, animMat_t *clipB)
+{
+    static const float at[3] = { -2.65f, 0.01f, -0.67f };
+    const animMat_t *gun = FindBone(dobj, mats, "j_gun");
+    float g[3][3];
+    if (!gun || !FindBone(dobj, mats, "j_stripper") || !FindBone(dobj, mats, "joint1")) return 0;
+    QuatToAxes(gun, g);
+    Place(clipB, (const float (*)[3])g, gun->t, at);
+    return 1;
+}
+
+// The bolt: taken, drawn, let go. palm: the free hand's (model space), NULL = no hand.
+static void GarBolt(BYTE *dobj, animMat_t *mats, reload_in_t *in, const float *palm, int *clip, int *reserve)
+{
+    static const float shownAt[3] = { 1.5f, 0.0f, 1.6f }, stripperMid[3] = { 0, 0.05f, 0.2f }, stripperAt[3] = { -2.15f, -0.02f, -0.34f };
+    const animMat_t *gun = FindBone(dobj, mats, "j_gun"), *wr = FindBone(dobj, mats, "j_wrist_le");
+    animMat_t *bolt = FindBone(dobj, mats, "j_bolt"), *lug = FindBone(dobj, mats, "joint1"), *stripper = FindBone(dobj, mats, "j_stripper");
+    wstate_t *s = &g_w[g_index];
+    float g[3][3], h[3], p[3], a = 1e9f, b = 1e9f, cm = in->worldScale / 100.0f, dt = Seconds(&g_gar.last), to, x;
+    int i;
+    QuatToAxes(gun, g);
+    Out((const float (*)[3])g, g_spec->boltAt, h);
+    for (i = 0; i < 3; i++) h[i] += gun->t[i];
+    if (dt > 0.1f) dt = 0.1f;
+
+    if (palm) {
+        float d[3], along;
+        for (i = 0; i < 3; i++) d[i] = palm[i] - h[i];
+        a = sqrtf(Dot3(d, d));
+        along = Dot3(d, g[0]);
+        if (wr) {
+            float r[3][3];
+            QuatToAxes(wr, r);
+            Out((const float (*)[3])r, g_palm, p);
+            for (i = 0; i < 3; i++) p[i] += wr->t[i];
+            b = FromLine(palm, p, g[0], -3.0f, 10.0f);
+        }
+        if (!g_gripWas) {
+            g_gar.reach = s->mag == MAG_IN && *clip > 0 && a < rcfg.slideCm * cm && a < b;
+            g_gar.guard = b < 12.0f * cm && !g_gar.reach;
+        }
+        if (g_gripWas && g_slidePress) {
+            if (g_gar.reach && !Controls_TwoHanded() && !Controls_Support()) {
+                g_slideHeld = 1;
+                g_gar.palm0 = along;
+                g_gar.shown = 0;
+                XR_Haptic(g_off, 0.5f, 30);
+            }
+            if (g_slideHeld || g_gar.guard)
+                Log("manual reload: grip, the palm %.0f cm from the bolt, %.0f from the handguard: %s", a / cm, b / cm, g_slideHeld ? "bolt" : "handguard");
+        }
+        if (g_slideHeld && s->mag == MAG_IN) {
+            g_gar.k = (g_gar.palm0 - along) / g_spec->slideTravel;
+            g_gar.k = g_gar.k < 0 ? 0 : g_gar.k > 1 ? 1 : g_gar.k;
+            if (g_gar.k > GAR_PEEK && !g_gar.shown) {
+                g_gar.shown = 1;
+                XR_Haptic(g_off, 0.25f, 15);
+                Log("manual reload: bolt opened, %d in the gun, %d in reserve", *clip, *reserve);
+            }
+            if (g_gar.k >= GAR_EJECT) {
+                BYTE *ps = VR_PlayerClient();
+                g_gar.k = 1;
+                *Reserve(ps, g_index) += *clip;
+                *Clip(ps, g_index) = 0;
+                *reserve += *clip;
+                Log("manual reload: clip out with %d rounds, %d in reserve", *clip, *reserve);
+                *clip = g_gar.had = 0;
+                s->mag = MAG_OUT;
+                memset(&g_fall, 0, sizeof(g_fall));
+                g_fall.on = g_fall.from = 1;
+                g_gar.spent.on = 0;
+                g_gar.ping = 1;
+                XR_Haptic(g_off, 0.8f, 40);
+                XR_Haptic(DomHand(), 0.6f, 40);
+            }
+        }
+    } else g_gar.reach = 0;
+
+    if (!g_slideHeld || s->mag != MAG_IN) {   // its spring, or the empty gun that keeps it open
+        to = *clip > 0 ? 0.0f : 1.0f;
+        x = dt / (to > 0 ? 0.03f : 0.07f);
+        if (g_gar.fresh) g_gar.k = to;
+        else g_gar.k += to > g_gar.k ? (to - g_gar.k < x ? to - g_gar.k : x) : (g_gar.k - to < x ? to - g_gar.k : -x);
+    }
+    g_gar.fresh = 0;
+    if (g_gar.k > 0 || g_slideHeld) {   // (closed, the shots' animation moves it)
+        static const float lugAt[3] = { -3.64f, 0.47f, 1.42f };
+        float at[3];
+        memcpy(at, g_spec->boltAt, sizeof(at));
+        at[0] -= g_gar.k * g_spec->slideTravel;
+        Place(bolt, (const float (*)[3])g, gun->t, at);
+        memcpy(at, lugAt, sizeof(at));
+        x = g_gar.k * g_spec->slideTravel;
+        at[0] -= x > 2.04f ? 2.04f : x;
+        Place(lug, (const float (*)[3])g, gun->t, at);
+    }
+
+    // the empty clip: only on its way after the last shot
+    if (g_gar.spent.on && g_gar.spent.from) {
+        loose_t *l = &g_gar.spent;
+        float w[3];
+        int j;
+        for (i = 0; i < 3; i++) w[i] = stripperAt[i] + stripperMid[i];
+        Out((const float (*)[3])g, w, p);
+        for (i = 0; i < 3; i++) p[i] += gun->t[i];
+        Out(in->ax, p, w);
+        for (i = 0; i < 3; i++) l->pos[i] = in->org[i] + w[i];
+        for (j = 0; j < 3; j++) Out(in->ax, g[j], l->rot[j]);
+        for (i = 0; i < 3; i++) l->vel[i] = (l->rot[2][i] * 2.6f - l->rot[1][i] * 0.6f - l->rot[0][i] * 0.2f) * in->worldScale;
+        l->thin = 1;
+        l->half = 0.35f;
+        l->since = l->last = GetTickCount();
+        l->from = 0;
+    }
+    if (!g_gar.spent.on || !Loose(in, &g_gar.spent, stripperMid, stripper)) Hide(stripper);
+
+    if (g_slideHeld) {
+        float t[3];
+        for (i = 0; i < 3; i++) t[i] = h[i] - g[0][i] * g_gar.k * g_spec->slideTravel;
+        in->hand.fingers = HAND_BOLT;
+        in->hand.placed = 1;
+        HandOn(g_spec->slideHand, (const float (*)[3])g, t, in->hand.r, in->hand.t);
+        if (*clip > 0 && g_gar.k > GAR_PEEK) {
+            in->showRounds = 1;
+            in->inGun = *clip;
+            in->onBelt = *reserve;
+            Out((const float (*)[3])g, shownAt, p);
+            for (i = 0; i < 3; i++) p[i] += gun->t[i];
+            Out(in->ax, p, in->roundsAt);
+            for (i = 0; i < 3; i++) in->roundsAt[i] += in->org[i];
+            in->roundsAt[2] += 11.0f * cm;   // over the hand and the arm
+        }
+    }
+}

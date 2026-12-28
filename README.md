@@ -160,7 +160,7 @@ Each criterion counts for a third of the percentage:
 - **Sound**: the sounds of the reload, played as the gesture is made.
 
 <!-- progress -->
-**Total: `█████░░░░░░░░░░░░░░░` 27%**
+**Total: `██████░░░░░░░░░░░░░░` 29%**
 
 | Category | Progress |
 |---|---|
@@ -169,7 +169,7 @@ Each criterion counts for a third of the percentage:
 | Magazine rifles | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Light machine guns | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Bolt action rifles | `░░░░░░░░░░░░░░░░░░░░` 0% |
-| M1 Garand | `░░░░░░░░░░░░░░░░░░░░` 0% |
+| M1 Garand | `█████████████░░░░░░░` 67% |
 | Rocket launchers | `░░░░░░░░░░░░░░░░░░░░` 0% |
 
 ### Pistols
@@ -224,7 +224,7 @@ Each criterion counts for a third of the percentage:
 
 | Weapon | Progress | Reload | Display | Sound |
 |---|---|:-:|:-:|:-:|
-| M1 Garand | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| M1 Garand | `█████░░░` 67% | ✅ | ✅ | ⬜ |
 
 ### Rocket launchers
 

@@ -10,7 +10,7 @@ WEAPONS = {
     "Light machine guns": {"BAR": "", "Bren": ""},
     "Bolt action rifles": {"Kar98k": "", "Kar98k (scoped)": "", "Lee-Enfield": "", "Lee-Enfield (scoped)": "", "Mosin-Nagant": "",
                         "Mosin-Nagant (scoped)": "", "Springfield": ""},
-    "M1 Garand": {"M1 Garand": ""},
+    "M1 Garand": {"M1 Garand": "RD"},
     "Rocket launchers": {"Panzerschreck": ""},
 }
 

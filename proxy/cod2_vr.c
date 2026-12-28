@@ -1863,23 +1863,21 @@ static __declspec(naked) void hk_OffhandThrow(void)
     }
 }
 
-static void PinSound(void)
+// The game's sound of that name (0x745d30: 1024 lists by name), 0 = not loaded in this level.
+static DWORD FindSound(const char *name)
 {
-    int w = ViewWeaponIndex(), snd;
-    if (!Controls_PinPulled() || !InLevel() || w <= 0 || w > MEM(int, ADDR_bg_numWeapons)) return;
-    snd = MEM(int, ADDR_weaponInfo + w * WEAPONINFO_SIZE + WEAPONINFO_OFS_pullbackSound);
-    if (!snd) {   // the German and Russian ones have none: the American one's (the sound aliases: 0x745d30, 1024 lists by name)
-        DWORD k, a;
-        __try {
-            for (k = 0; k < 1024 && !snd; k++)
-                for (a = MEM(DWORD, ADDR_soundAliases + k * 4); a; a = MEM(DWORD, a + 0x0c))
-                    if (MEM(const char *, a) && !_stricmp(MEM(const char *, a), "weap_fraggrenade_pin")) { snd = (int)a; break; }
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            snd = 0;
-        }
+    DWORD k, a;
+    __try {
+        for (k = 0; k < 1024; k++)
+            for (a = MEM(DWORD, ADDR_soundAliases + k * 4); a; a = MEM(DWORD, a + 0x0c))
+                if (MEM(const char *, a) && !_stricmp(MEM(const char *, a), name)) return a;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    Log("grenade: pin sound %s", snd ? "played" : "missing");
-    if (!snd) return;
+    return 0;
+}
+
+static void PlayPlayerSound(DWORD snd)
+{
     __asm {
         pushad
         mov eax, snd
@@ -1888,6 +1886,82 @@ static void PinSound(void)
         call ecx
         popad
     }
+}
+
+static void PinSound(void)
+{
+    int w = ViewWeaponIndex(), snd;
+    if (!Controls_PinPulled() || !InLevel() || w <= 0 || w > MEM(int, ADDR_bg_numWeapons)) return;
+    snd = MEM(int, ADDR_weaponInfo + w * WEAPONINFO_SIZE + WEAPONINFO_OFS_pullbackSound);
+    if (!snd) snd = FindSound("weap_fraggrenade_pin");   // the German and Russian ones have none: the American one's
+    Log("grenade: pin sound %s", snd ? "played" : "missing");
+    if (snd) PlayPlayerSound(snd);
+}
+
+// The Garand's ping when its clip is thrown out by hand (reload.c). The game only has it inside its last shot's sound: taken from
+// there as the game has it in memory, without the shot (what comes before, and all that is below the ping's 2.4 kHz).
+static void GarandPing(void)
+{
+    // the game's: a name's list (name, sounds, count, next); a sound (0x44 bytes, its file at +0xc); a file (name, data, 0, loaded);
+    // the data (format, samples, bytes, rate, bits, channels, count, block, samples)
+    static DWORD from, list[4], alias[17], file[4], data[9];
+    static short *pcm;
+    const float start = 0.275f, length = 1.25f;
+    DWORD src, f, d;
+    if (!Reload_Ping() || !InLevel()) return;
+    __try {
+        src = FindSound("weap_m1garand_lastshot_plr");
+        f = src && MEM(DWORD, src + 4) ? MEM(DWORD, MEM(DWORD, src + 4) + 0x0c) : 0;
+        d = f && MEM(DWORD, f + 0x0c) == 1 ? MEM(DWORD, f + 4) : 0;
+        if (!d || MEM(DWORD, d) != 1 || MEM(DWORD, d + 0x10) != 16 || MEM(DWORD, d + 0x14) != 1
+            || MEM(DWORD, d + 8) < (DWORD)((start + length) * MEM(DWORD, d + 0x0c)) * 2) {
+            Log("manual reload: no ping in this level's sounds");
+            return;
+        }
+        if (!pcm) {
+            static const float q[3] = { 0.5176f, 0.7071f, 1.9319f };   // 6 poles
+            const short *in = MEM(const short *, d + 4);
+            float rate = (float)MEM(DWORD, d + 0x0c), top = 1, *y;
+            int first = (int)(start * rate), n = (int)(length * rate), all = first + n, i, k;
+            y = (float *)malloc(all * sizeof(float));
+            pcm = (short *)malloc(n * sizeof(short));
+            if (!y || !pcm) { free(y); free(pcm); pcm = NULL; return; }
+            for (i = 0; i < all; i++) y[i] = in[i];
+            for (k = 0; k < 3; k++) {
+                float o = 6.2831853f * 2150.0f / rate, al = sinf(o) / (2 * q[k]), c = cosf(o), b = (1 + c) / 2 / (1 + al);
+                float a1 = -2 * c / (1 + al), a2 = (1 - al) / (1 + al), x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+                for (i = 0; i < all; i++) {
+                    float x = y[i], v = b * (x - 2 * x1 + x2) - a1 * y1 - a2 * y2;
+                    x2 = x1; x1 = x; y2 = y1; y1 = v;
+                    y[i] = v;
+                }
+            }
+            for (i = 0; i < n; i++) {   // a short way in, a longer one out
+                float w = i < 0.004f * rate ? i / (0.004f * rate) : i > n - 0.2f * rate ? (n - i) / (0.2f * rate) : 1.0f;
+                y[first + i] *= w;
+                if (fabsf(y[first + i]) > top) top = fabsf(y[first + i]);
+            }
+            for (i = 0; i < n; i++) pcm[i] = (short)(y[first + i] * 24000.0f / top);
+            free(y);
+            data[1] = data[8] = (DWORD)pcm;
+            data[2] = n * 2;
+            data[6] = n;
+        }
+        if (from != d || list[1] != (DWORD)alias) {   // another level's: its volume, distances and curves
+            from = d;
+            memcpy(alias, (const void *)MEM(DWORD, src + 4), sizeof(alias));
+            data[0] = 1; data[3] = MEM(DWORD, d + 0x0c); data[4] = 16; data[5] = 1; data[7] = MEM(DWORD, d + 0x1c);
+            file[0] = alias[0] = list[0] = (DWORD)"weap_m1garand_lastshot_plr";
+            file[1] = (DWORD)data; file[3] = 1;
+            alias[3] = (DWORD)file;
+            list[1] = (DWORD)alias; list[2] = 1; list[3] = 0;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        Log("manual reload: fault in the ping");
+        return;
+    }
+    Log("manual reload: ping");
+    PlayPlayerSound((DWORD)list);
 }
 
 // The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's
@@ -3600,6 +3674,7 @@ static void ControllersFrame(void)
     UpdateTeleport(dt);
     UpdateHudMode();
     PinSound();
+    GarandPing();
     HoldFuse();
     UpdateGrenadeArc();
     UpdateDamageHaptics();
