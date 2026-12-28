@@ -190,11 +190,13 @@ Les points de cette partie en dépendent.
 - [ ] Avoir les deux mains libres. Si l'arme est lâchée au sol, elle retourne dans le dos
   - Note : réalisable. Le jeu garde toujours une arme en main : il faut la cacher sans cacher les bras, et bloquer le tir.
     À faire en premier, les deux points suivants s'appuient dessus.
-- [ ] Saisir une arme dans le dos la fait saisir par la poignée
+- [ ] Saisir une arme dans le dos la fait saisir par la poignée : la main qui la prend la garde et devient celle qui tire
   - Note : réalisable. Aujourd'hui, la prise à l'épaule change d'arme, et celle-ci arrive toujours dans la main dominante,
     même prise par l'autre main.
 - [ ] Pouvoir passer de gaucher à droitier à la volée en lançant l'arme en l'air. L'arme reprend sa position dans le dos si
       elle touche le sol
+  - La main qui rattrape l'arme devient celle qui tire. Pas de passage direct d'une main à l'autre : seulement le lancer, ou
+    le choix de la main qui prend l'arme dans le dos.
   - Note : réalisable. Le tir et l'arme en miroir marchent déjà des deux côtés ; restent le vol de l'arme, le rattrapage et
     les boutons, qui dépendent de la main dominante.
 - [ ] Retirer la prise des jumelles sur le torse
