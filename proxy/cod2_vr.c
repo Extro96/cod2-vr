@@ -2028,6 +2028,46 @@ static void GarandSounds(void)
     else if (want & GAR_SOFT) PlayMade(&soft);
 }
 
+// A bolt action rifle's (bolt.h): its own rechamber and reload, cut into what each movement is heard to do. One after the other on
+// two channels, so that the next never cuts the last.
+static void BoltSounds(void)
+{
+    static made_t made[BOLT_CUTS][2];
+    static short *pcm;
+    static DWORD next;
+    static int turn;
+    static const char *name[BOLT_CUTS] = { "up", "drawn", "at its stop", "case", "forward", "home", "locked", "clip on the gun", "rounds slide", "rounds in", "clip off" };
+    int want = Reload_BoltSounds(), i;
+    if (!InLevel()) return;
+    if (!pcm && (int)(GetTickCount() - next) >= 0) {
+        next = GetTickCount() + 2000;
+        __try {
+            DWORD a = SoundData("weap_kar98k_rechamber"), b = SoundData("weap_kar98k_reload");
+            short *out[BOLT_CUTS], *p;
+            int all = 0;
+            for (i = 0; i < BOLT_CUTS; i++) all += g_boltCuts[i].n;
+            if (a && b && (pcm = p = (short *)calloc(all, sizeof(short))) != NULL) {
+                for (i = 0; i < BOLT_CUTS; i++) {
+                    out[i] = p;
+                    made[i][0].like = "weap_kar98k_rechamber"; made[i][1].like = "weap_fraggrenade_pin";
+                    made[i][0].count = made[i][1].count = g_boltCuts[i].n;
+                    made[i][0].pcm = made[i][1].pcm = p;
+                    p += g_boltCuts[i].n;
+                }
+                Log("manual reload: the bolt's sounds %s", BoltCuts(MEM(const short *, a + 4), MEM(DWORD, a + 8) / 2, MEM(const short *, b + 4), MEM(DWORD, b + 8) / 2, out)
+                    ? "made" : "are not the ones expected");
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            Log("manual reload: fault in the bolt's sounds");
+        }
+    }
+    for (i = 0; i < BOLT_CUTS; i++) {
+        if (!(want >> i & 1)) continue;
+        Log("manual reload: sound of the bolt, %s%s", name[i], pcm ? "" : ": none in this level");
+        PlayMade(&made[i][turn++ & 1]);
+    }
+}
+
 // The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's
 // starts as it leaves the hand: held, it never goes off there.
 static void HoldFuse(void)
@@ -2410,7 +2450,7 @@ static void FakeEyes(void)
         e->tanUp = 0.88f;
         e->tanDown = -1.20f;
     }
-    if (Reload_SimOn() && Reload_SimOn() < 4 && Reload_SimTime() > 3.0f && Reload_SimTime() < 3.98f) {   // the simulated reload: the ground looked at
+    if (Reload_SimOn() && ((Reload_SimOn() < 4 && Reload_SimTime() > 3.0f && Reload_SimTime() < 3.98f) || Reload_SimOn() == 10)) {   // the simulated reload: the ground looked at
         static const float down[3][3] = { { 0.5f, 0, -0.866f }, { 0, 1, 0 }, { 0.866f, 0, 0.5f } };
         memcpy(g_head.axis, down, sizeof(down));
         for (k = 0; k < 2; k++) memcpy(g_eyes[k].axis, down, sizeof(down));
@@ -3739,6 +3779,7 @@ static void ControllersFrame(void)
     UpdateHudMode();
     PinSound();
     GarandSounds();
+    BoltSounds();
     HoldFuse();
     UpdateGrenadeArc();
     UpdateDamageHaptics();

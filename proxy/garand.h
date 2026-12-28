@@ -37,6 +37,7 @@ static struct {
 // The gun hand on the bolt's handle: the right hand of viewmodel_carbine_reload_empty (the same handle), mirrored as all of them are
 static const float g_garBoltDom[3][3] = { { -5.81f, -0.11f, -2.31f }, { 0.86f, 0.37f, 0.36f }, { 0.47f, -0.84f, -0.27f } };
 
+static void BoltLaid(void);   // bolt.h
 static void GarReset(void) { memset(&g_gar, 0, sizeof(g_gar)); g_gar.fresh = 1; }
 
 int Reload_GarandSounds(void) { int p = g_gar.sounds; g_gar.sounds = 0; return p; }
@@ -112,7 +113,8 @@ static void GarMouth(const float seat[3], const float axis[3], float along, cons
     memcpy(g_push.start, ctrl, sizeof(g_push.start));
     g_push.touch = Dot3(ctrl, axis);
     XR_Haptic(g_off, 0.4f, 25);
-    g_gar.sounds |= GAR_LAID;
+    if (g_spec->bolt) BoltLaid();
+    else g_gar.sounds |= GAR_LAID;
     g_gar.slid = 0;
     Log("manual reload: clip on the open gun, the thumb on it");
 }

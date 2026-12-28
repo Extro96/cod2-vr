@@ -172,6 +172,27 @@ static int GarandReload(const short *own, int nOwn, short *laid, short *in, shor
     return 1;
 }
 
+// ---- a bolt action rifle's bolt and clip, cut out of the Kar98k's rechamber and reload (samples: 44.1 kHz) ----
+typedef struct { int from, n, end; float peak; } cut_t;
+#define BOLT_CUTS 11
+// in the order of BLT_*: the first six and the lock from the rechamber, the others from the reload; the case and the clip are a tick
+static const cut_t g_boltCuts[BOLT_CUTS] = {
+    { 14460, 2500, 300, 12000 }, { 16900, 1560, 250, 15000 }, { 18430, 3500, 700, 24000 }, { 23930, 1900, 500, 7000 },
+    { 29230, 1900, 250, 11000 }, { 31060, 4100, 700, 23000 }, { 35980, 2600, 700, 16000 },
+    { 66370, 1980, 300, 9000 }, { 68350, 2650, 400, 14000 }, { 70900, 4800, 1200, 21000 }, { 23930, 1900, 500, 10000 } };
+
+static int BoltCuts(const short *re, int nRe, const short *load, int nLoad, short **out)
+{
+    int i;
+    for (i = 0; i < BOLT_CUTS; i++) {
+        int own = i >= 7 && i < 10;
+        const cut_t *c = &g_boltCuts[i];
+        if (c->from + c->n > (own ? nLoad : nRe)) return 0;
+        Cut((own ? load : re) + c->from, c->n, 40, c->end, c->peak, out[i]);
+    }
+    return 1;
+}
+
 // The ping (PING_ALL samples) and the fall (FALL_ALL). snap: the BAR's reload.
 static int PingSound(const short *last, int nLast, const short *shot, int nShot, const short *snap, int nSnap, short *out, short *fall)
 {

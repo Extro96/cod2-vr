@@ -23,7 +23,7 @@ typedef struct {
 } reload_in_t;
 
 void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float));
-int  Reload_Install(void);              // the engine's own reload start is asked first (Reload_Blocks)
+int  Reload_Install(void);              // the engine's own reload start and rechamber are asked first (Reload_Blocks)
 // once per controller frame, before the buttons. gunIn: GUN_* (controls.h). offHand: the hand that is free then: with the gun
 // left in the other one (GUN_OFF) it is the gun hand
 void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun, int gunIn);
@@ -41,6 +41,10 @@ int  Reload_Open(void);                 // a revolver broken open: no blows with
 enum { GAR_PING = 1, GAR_CRACK1 = 2, GAR_CRACK2 = 4, GAR_FALL = 8, GAR_LAID = 16, GAR_IN = 32, GAR_SHUT = 64, GAR_SOFT = 128, GAR_SLIDE1 = 256, GAR_SLIDE2 = 512 };
 int  Reload_GarandSounds(void);         // once each: the bolt drawn by hand (two cracks), the clip thrown out, on the ground;
                                         // a new one laid on the gun, sliding down (twice), then in; the bolt slammed shut, or from a little open
+enum { BLT_LIFT = 1, BLT_PULL = 2, BLT_STOP = 4, BLT_CASE = 8, BLT_PUSH = 16, BLT_FRONT = 32, BLT_LOCK = 64, BLT_LAID = 128, BLT_SLIDE = 256, BLT_IN = 512, BLT_STRIP = 1024 };
+int  Reload_BoltSounds(void);           // once each: a rifle's bolt turned up, drawn, at its stop, the case out, pushed forward, home,
+                                        // turned down; a clip laid on the gun, its rounds going down, in, the empty clip thrown off
+int  Reload_BoltNear(void);             // the gun hand is at the bolt, not at the grip: its press is not to take the gun again
 int  Reload_Racking(void);              // the slide is the next thing to take
 int  Reload_GripWrist(BYTE *dobj, float at[3]);  // the wrist of the hand round the grip (model space), as the animation has it
 int  Reload_GripBase(BYTE *dobj, float at[3]);   // the bottom of a pistol's grip (model space), from the hand that holds it. 0 = not a pistol

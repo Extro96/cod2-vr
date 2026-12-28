@@ -259,6 +259,15 @@
 #define PS_OFS_ammoclip            0x318
 #define PS_OFS_weapons             0x518        // a bit a weapon
 #define PS_OFS_weaponslots         0x528        // bytes: [1] primary, [2] primaryb
+// weaponrechamber: a bit a weapon, set by its shot (0x4deaef) when weaponDef boltAction (+0x328) is, cleared by the game's own
+// rechamber: 0x4dd700 (ESI = ps, a delta time pushed), called from PM_Weapon only. It returns 1 when it is the end of it.
+#define PS_OFS_weaponrechamber     0x530
+#define ADDR_PM_Rechamber          0x004dd700
+#define ADDR_PM_Rechamber_call     0x004dfcb1
+#define PS_OFS_eventSequence       0x80
+#define PS_OFS_events              0x84         // [4], by the sequence
+#define PS_OFS_eventParms          0x94
+#define EV_EJECT_BRASS             0xa2         // (0x4dd799, as the bolt comes back)
 #define WEAPDEF_OFS_ammoIndex      0x1c8
 #define WEAPDEF_OFS_clipIndex      0x1d0
 #define WEAPDEF_OFS_clipSize       0x1d8

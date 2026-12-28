@@ -489,7 +489,7 @@ static void UpdateGunPose(int dom, int off, float dt)
         if (g_in.handValid[off]) PoseOn(&g_in.hand[off], &g_offRel, &g_gun);   // (not tracked for a moment: it stays where it was)
         far1 = g_in.handValid[dom] ? HandsApart(&g_in.hand[dom], &g_gun) : 9.0f;
         g_openT = held ? 0 : g_openT + dt;
-        if (!busy && far1 < TAKE_REACH && (gripPress || trigPress || !held)) {
+        if (!busy && far1 < TAKE_REACH && ((gripPress && !Reload_BoltNear()) || trigPress || !held)) {
             if (grip) g_domGripEaten = 1;
             XR_Haptic(dom, 0.4f, 30);
             GunTo(GUN_DOM, gripPress ? "its grip closed" : trigPress ? "the trigger" : "the other hand let go");

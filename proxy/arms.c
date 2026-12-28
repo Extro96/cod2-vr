@@ -354,6 +354,10 @@ static const fingers_t g_onBolt = { { { -4, 72, 92, 65 }, { -8, 74, 92, 62 }, { 
 static const fingers_t g_onClip = { { { -8, 30, 70, 38 }, { -10, 46, 79, 1 }, { -7, 53, 72, 9 }, { -12, 42, 74, 10 }, { 55, 4, -54, -31, -9 } } };
 static const fingers_t g_thumb = { { { -5, 16, 12, 19 }, { -10, 29, 11, -16 }, { -10, 30, 8, -11 }, { -13, 25, 18, 3 }, { 44, 14, -60, -25, 19 } } };
 static const fingers_t g_onBoltDom = { { { -1, 36, 31, 48 }, { -4, 39, 44, 43 }, { -4, 46, 35, 30 }, { -8, 44, 32, 36 }, { 29, 16, -33, -11, -33 } } };   // the gun hand on a handle on its own side (viewmodel_carbine_reload_empty)
+// a bolt action rifle's (viewmodel_kar98_rechamber and _reload, its right hand): on the bolt's handle, a clip of five held, pushed down
+static const fingers_t g_onKnobDom = { { { -13, 28, 85, 24 }, { -14, 42, 97, 17 }, { 0, 39, 75, 49 }, { 5, 18, 37, 42 }, { 30, 21, -33, -63, 11 } } };
+static const fingers_t g_onStrip = { { { -16, -6, 50, 21 }, { -9, 57, 100, 43 }, { -1, 61, 92, 31 }, { 1, 43, 94, 58 }, { 2, 49, 14, -8, -3 } } };
+static const fingers_t g_stripIn = { { { -17, -11, 8, 21 }, { -11, 12, 58, 44 }, { -4, 11, 58, 5 }, { -9, -1, 55, 15 }, { 26, 51, -5, 2, 9 } } };
 // Per side: 0 = le, the free hand; 1 = ri, the gun hand when it has let go
 static struct {
     fingers_t fingerNow;
@@ -443,7 +447,7 @@ static void PoseFingers(animMat_t *mats, int s, int on, int held, int hook, floa
     if (on) {
         for (f = 0; f < 5; f++) for (i = 0; i < 5; i++) {
             float c = f == 0 ? trigger : grip, to = each ? real.v[f][i] : g_open.v[f][i] + c * (g_fist.v[f][i] - g_open.v[f][i]);
-            if (held != HAND_FREE) to = (held == HAND_SLIDE ? &g_onSlide : held == HAND_LOADER ? &g_onLoader : held == HAND_BOLT ? &g_onBolt : held == HAND_BOLT_DOM ? &g_onBoltDom : held == HAND_CLIP ? &g_onClip : held == HAND_THUMB ? &g_thumb : held == HAND_OPEN ? &g_open : &g_fist)->v[f][i];
+            if (held != HAND_FREE) to = (held == HAND_SLIDE ? &g_onSlide : held == HAND_LOADER ? &g_onLoader : held == HAND_BOLT ? &g_onBolt : held == HAND_BOLT_DOM ? &g_onBoltDom : held == HAND_CLIP ? &g_onClip : held == HAND_THUMB ? &g_thumb : held == HAND_KNOB_DOM ? &g_onKnobDom : held == HAND_STRIP ? &g_onStrip : held == HAND_STRIP_IN ? &g_stripIn : held == HAND_OPEN ? &g_open : &g_fist)->v[f][i];
             if (hook && f == 1 && fabsf(g_fist.v[f][i]) > fabsf(to)) to = g_fist.v[f][i];
             if (g_side[s].fingerW < 0.01f) g_side[s].fingerNow.v[f][i] = to;
             else g_side[s].fingerNow.v[f][i] += (each ? quick : a) * (to - g_side[s].fingerNow.v[f][i]);
