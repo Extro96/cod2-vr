@@ -1,32 +1,32 @@
 # The progress bars of the manual reload in README.md, between the two marks. Edit WEAPONS, then: python tools/dev/progress.py
-# One letter per criterion done: R = reload by hand, A = display (rounds left, blinking), S = sound, V = validated in the headset
+# One letter per criterion done: R = reload by hand, D = display (rounds left, blinking), S = sound
 import pathlib, re
 
-CRITERIA = (("R", "Rechargement"), ("A", "Affichage"), ("S", "Son"), ("V", "Validé"))
+CRITERIA = (("R", "Reload"), ("D", "Display"), ("S", "Sound"))
 WEAPONS = {
-    "Pistolets": {"TT-30": "RAV", "Colt M1911": "RAV", "Luger P08": "RAV", "Webley": "RAV"},
-    "Mitraillettes": {"MP40": "RAV", "MP44": "RAV", "Sten": "RAV", "Thompson": "RAV", "PPSh-41": "RAV", "PPS-42": "RAV"},
-    "Fusils à chargeur": {"Gewehr 43": "", "Gewehr 43 à lunette": "", "SVT-40": "", "M1 Carbine": ""},
-    "Fusils-mitrailleurs": {"BAR": "", "Bren": ""},
-    "Fusils à verrou": {"Kar98k": "", "Kar98k à lunette": "", "Lee-Enfield": "", "Lee-Enfield à lunette": "", "Mosin-Nagant": "",
-                        "Mosin-Nagant à lunette": "", "Springfield": ""},
+    "Pistols": {"TT-30": "RD", "Colt M1911": "RD", "Luger P08": "RD", "Webley": "RD"},
+    "Submachine guns": {"MP40": "RD", "MP44": "RD", "Sten": "RD", "Thompson": "RD", "PPSh-41": "RD", "PPS-42": "RD"},
+    "Magazine rifles": {"Gewehr 43": "", "Gewehr 43 (scoped)": "", "SVT-40": "", "M1 Carbine": ""},
+    "Light machine guns": {"BAR": "", "Bren": ""},
+    "Bolt action rifles": {"Kar98k": "", "Kar98k (scoped)": "", "Lee-Enfield": "", "Lee-Enfield (scoped)": "", "Mosin-Nagant": "",
+                        "Mosin-Nagant (scoped)": "", "Springfield": ""},
     "M1 Garand": {"M1 Garand": ""},
-    "Lance-roquettes": {"Panzerschreck": ""},
+    "Rocket launchers": {"Panzerschreck": ""},
 }
 
 
 def bar(done, total, width):
     full = round(width * done / total)
-    return f"`{'█' * full}{'░' * (width - full)}` {round(100 * done / total)} %"
+    return f"`{'█' * full}{'░' * (width - full)}` {round(100 * done / total)}%"
 
 
 n = len(CRITERIA)
 every = [w for c in WEAPONS.values() for w in c.values()]
-out = [f"**Total : {bar(sum(map(len, every)), n * len(every), 20)}**", "", "| Catégorie | Avancement | Armes validées |", "|---|---|---|"]
+out = [f"**Total: {bar(sum(map(len, every)), n * len(every), 20)}**", "", "| Category | Progress |", "|---|---|"]
 for name, c in WEAPONS.items():
-    out.append(f"| {name} | {bar(sum(map(len, c.values())), n * len(c), 20)} | {sum('V' in w for w in c.values())} / {len(c)} |")
+    out.append(f"| {name} | {bar(sum(map(len, c.values())), n * len(c), 20)} |")
 for name, c in WEAPONS.items():
-    out += ["", f"### {name}", "", "| Arme | Avancement | " + " | ".join(t for _, t in CRITERIA) + " |", "|---|---|" + ":-:|" * n]
+    out += ["", f"### {name}", "", "| Weapon | Progress | " + " | ".join(t for _, t in CRITERIA) + " |", "|---|---|" + ":-:|" * n]
     out += [f"| {w} | {bar(len(d), n, 8)} | " + " | ".join("✅" if k in d else "⬜" for k, _ in CRITERIA) + " |" for w, d in c.items()]
 
 path = pathlib.Path(__file__).resolve().parents[2] / "README.md"

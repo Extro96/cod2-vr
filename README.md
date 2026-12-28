@@ -151,136 +151,159 @@ Everything else is in `cod2_vr.ini`, in the game folder, with a comment on each 
 
 The log is `cod2_vr.log` (under `Program Files` it lands in `%LOCALAPPDATA%\VirtualStore\...`).
 
-## Avancement du rechargement manuel
+## Manual reload progress
 
-Chaque critère compte pour un quart du pourcentage :
+Each criterion counts for a third of the percentage:
 
-- **Rechargement** : les gestes, le chargeur, la culasse et les mains.
-- **Affichage** : les munitions restantes et les pièces qui clignotent.
-- **Son** : les bruits du rechargement, joués au moment du geste.
-- **Validé** : essayé au casque et approuvé.
+- **Reload**: the gestures, the magazine, the bolt and the hands.
+- **Display**: the rounds left and the parts that blink.
+- **Sound**: the sounds of the reload, played as the gesture is made.
 
 <!-- progress -->
-**Total : `██████░░░░░░░░░░░░░░` 30 %**
+**Total: `█████░░░░░░░░░░░░░░░` 27%**
 
-| Catégorie | Avancement | Armes validées |
-|---|---|---|
-| Pistolets | `███████████████░░░░░` 75 % | 4 / 4 |
-| Mitraillettes | `███████████████░░░░░` 75 % | 6 / 6 |
-| Fusils à chargeur | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 4 |
-| Fusils-mitrailleurs | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 2 |
-| Fusils à verrou | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 7 |
-| M1 Garand | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 1 |
-| Lance-roquettes | `░░░░░░░░░░░░░░░░░░░░` 0 % | 0 / 1 |
+| Category | Progress |
+|---|---|
+| Pistols | `█████████████░░░░░░░` 67% |
+| Submachine guns | `█████████████░░░░░░░` 67% |
+| Magazine rifles | `░░░░░░░░░░░░░░░░░░░░` 0% |
+| Light machine guns | `░░░░░░░░░░░░░░░░░░░░` 0% |
+| Bolt action rifles | `░░░░░░░░░░░░░░░░░░░░` 0% |
+| M1 Garand | `░░░░░░░░░░░░░░░░░░░░` 0% |
+| Rocket launchers | `░░░░░░░░░░░░░░░░░░░░` 0% |
 
-### Pistolets
+### Pistols
 
-| Arme | Avancement | Rechargement | Affichage | Son | Validé |
-|---|---|:-:|:-:|:-:|:-:|
-| TT-30 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
-| Colt M1911 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
-| Luger P08 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
-| Webley | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+| Weapon | Progress | Reload | Display | Sound |
+|---|---|:-:|:-:|:-:|
+| TT-30 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| Colt M1911 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| Luger P08 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| Webley | `█████░░░` 67% | ✅ | ✅ | ⬜ |
 
-### Mitraillettes
+### Submachine guns
 
-| Arme | Avancement | Rechargement | Affichage | Son | Validé |
-|---|---|:-:|:-:|:-:|:-:|
-| MP40 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
-| MP44 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
-| Sten | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
-| Thompson | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
-| PPSh-41 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
-| PPS-42 | `██████░░` 75 % | ✅ | ✅ | ⬜ | ✅ |
+| Weapon | Progress | Reload | Display | Sound |
+|---|---|:-:|:-:|:-:|
+| MP40 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| MP44 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| Sten | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| Thompson | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| PPSh-41 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| PPS-42 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
 
-### Fusils à chargeur
+### Magazine rifles
 
-| Arme | Avancement | Rechargement | Affichage | Son | Validé |
-|---|---|:-:|:-:|:-:|:-:|
-| Gewehr 43 | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| Gewehr 43 à lunette | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| SVT-40 | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| M1 Carbine | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Weapon | Progress | Reload | Display | Sound |
+|---|---|:-:|:-:|:-:|
+| Gewehr 43 | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Gewehr 43 (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| SVT-40 | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| M1 Carbine | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
 
-### Fusils-mitrailleurs
+### Light machine guns
 
-| Arme | Avancement | Rechargement | Affichage | Son | Validé |
-|---|---|:-:|:-:|:-:|:-:|
-| BAR | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| Bren | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Weapon | Progress | Reload | Display | Sound |
+|---|---|:-:|:-:|:-:|
+| BAR | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Bren | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
 
-### Fusils à verrou
+### Bolt action rifles
 
-| Arme | Avancement | Rechargement | Affichage | Son | Validé |
-|---|---|:-:|:-:|:-:|:-:|
-| Kar98k | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| Kar98k à lunette | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| Lee-Enfield | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| Lee-Enfield à lunette | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| Mosin-Nagant | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| Mosin-Nagant à lunette | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
-| Springfield | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Weapon | Progress | Reload | Display | Sound |
+|---|---|:-:|:-:|:-:|
+| Kar98k | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Kar98k (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Lee-Enfield | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Lee-Enfield (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Mosin-Nagant | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Mosin-Nagant (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Springfield | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
 
 ### M1 Garand
 
-| Arme | Avancement | Rechargement | Affichage | Son | Validé |
-|---|---|:-:|:-:|:-:|:-:|
-| M1 Garand | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Weapon | Progress | Reload | Display | Sound |
+|---|---|:-:|:-:|:-:|
+| M1 Garand | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
 
-### Lance-roquettes
+### Rocket launchers
 
-| Arme | Avancement | Rechargement | Affichage | Son | Validé |
-|---|---|:-:|:-:|:-:|:-:|
-| Panzerschreck | `░░░░░░░░` 0 % | ⬜ | ⬜ | ⬜ | ⬜ |
+| Weapon | Progress | Reload | Display | Sound |
+|---|---|:-:|:-:|:-:|
+| Panzerschreck | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
 <!-- /progress -->
 
-## À faire (fork d'Extro96)
+## To do (Extro96's fork)
 
-Liste d'Extro du 27/12/2026. Les lignes « Note » viennent d'une lecture du code, sans essai en jeu.
+Extro's list, started on 27 December 2026. The "Note" lines come from reading the code, not from trying it in the game.
 
-### Rechargement manuel
+### Manual reload
 
-Note : il existe pour le Tokarev (TT-30) seulement, sur la branche `manual_reload`, pas encore réunie à `main`.
-Les points de cette partie en dépendent.
+Note: it is on the `manual_reload` branch, not merged into `main` yet. The README of that branch shows how far it is, weapon by weapon.
+The items of this section depend on it.
 
-- [ ] Activation / désactivation du rechargement manuel
-  - [ ] Le bolt action est une autre configuration, juste en dessous
-  - Note : `manual_reload` a déjà un réglage dans `cod2_vr.ini` (`[ManualReload] Enabled`), rien de séparé pour le bolt action.
-- [ ] Surlignage des parties mobiles des armes lorsqu'un rechargement est nécessaire (possibilité d'utiliser le jaune
-      clignotant comme pour les objectifs ?)
-  - [ ] Le clignotement est une option à part, activable / désactivable
-- [ ] Retirer le chargeur et regarder dedans permet de voir le nombre de munitions restantes
-  - [ ] Ajouter des positions de prise sur la base des chargeurs pour les retirer (attention pour la MP40, je crois)
-  - [ ] Pour les fusils bolt action, il faut tirer le levier en arrière
-    - [ ] Cela ne consomme pas une balle
-  - [ ] Lâcher le bolt ou le chargeur les remet dans l'arme sans rechargement
+- [ ] Turn the manual reload on / off
+  - [ ] Bolt action is a separate setting, right below it
+  - Note: `manual_reload` already has a setting in `cod2_vr.ini` (`[ManualReload] Enabled`), nothing separate for bolt action.
+- [ ] Highlight the moving parts of the weapons when a reload is needed (maybe with the same blinking yellow as the
+      objectives?)
+  - [ ] The blinking is an option of its own, which can be turned on / off
+- [ ] Taking the magazine out and looking into it shows how many rounds are left
+  - [ ] Add grab points on the base of the magazines to take them out (careful with the MP40, I think)
+  - [ ] On bolt action rifles, the bolt has to be pulled back
+    - [ ] This does not use up a round
+  - [ ] Letting go of the bolt or the magazine puts it back in the weapon without a reload
 
-### Armes
+### Weapons
 
-- [ ] Les armes à mire tirent trop haut par rapport à la mire
-- [ ] Vérifier s'il y a le recul original du jeu FPS en plus du recul simulé pour la VR, et retirer le recul original
-  - Note : le mod garde bien le recul du jeu (arme et caméra) et le réduit de 80 % quand l'arme est tenue à deux mains
-    (`UpdateTwoHandKick`, `proxy/cod2_vr.c`). Aucun recul propre à la VR trouvé dans le code : si on retire celui du jeu, il
-    faudra sans doute en créer un. À confirmer en jeu.
-- [ ] Régler les lance-roquettes
-- [ ] Visée de sniper naturelle, comme dans les jeux VR standard
-  - Note : aujourd'hui, la vue zoomée du jeu s'affiche devant les yeux tant que la gâchette de la main libre est tenue.
-    Lecture proposée : approcher l'œil de la lunette et voir le zoom dans la lunette elle-même.
-- [x] Récupérer une arme de la main gauche ou la main droite la remplace pour l'épaule correspondante
+- [ ] Weapons with iron sights shoot too high compared with the sights
+- [ ] Check whether the original recoil of the flat game is there on top of the recoil simulated for VR, and remove the original one
+  - Note: the mod does keep the game's recoil (weapon and camera), and reduces it by 80% when the weapon is held with both hands
+    (`UpdateTwoHandKick`, `proxy/cod2_vr.c`). No recoil specific to VR was found in the code: if the game's is removed, one will
+    probably have to be made. To be confirmed in the game.
+- [ ] Adjust the rocket launchers
+- [ ] Natural sniper aiming, as in standard VR games
+  - Note: today, the game's zoomed view shows in front of the eyes as long as the free hand's trigger is held.
+    Suggested reading: bring the eye to the scope and see the zoom in the scope itself.
+- [x] A weapon picked up with the left or the right hand replaces the one on the matching shoulder
 
-### Tourelles et véhicules
+### Hands and grips
 
-- [ ] Utilisation des tourelles fixes
-- [ ] Pilotage du char (je crois qu'il y a une mission)
+- [ ] Have both hands free. A weapon dropped on the ground goes back to the player's back
+  - Note: feasible. The game always keeps a weapon in hand: it has to be hidden without hiding the arms, and firing blocked.
+    To be done first, the next two items build on it.
+- [ ] Grabbing a weapon from the back takes it by its grip: the hand that takes it keeps it and becomes the one that fires
+  - Note: feasible. Today, grabbing at the shoulder switches weapons, and the weapon always ends up in the dominant hand,
+    even when the other hand took it.
+- [ ] Switch between left-handed and right-handed on the fly by throwing the weapon in the air. The weapon goes back to the
+      player's back if it touches the ground
+  - The hand that catches the weapon becomes the one that fires. No direct pass from one hand to the other: only the throw, or
+    the choice of the hand that takes the weapon from the back.
+  - Note: feasible. Firing and the mirrored weapon already work on both sides; what remains is the weapon's flight, the catch
+    and the buttons, which depend on the dominant hand.
+- [ ] Remove the binoculars' grab point on the chest
+  - Note: already possible in the launcher, CONTROLS page, "Chest" set to "Nothing" (`[Holsters] Chest=none`). It remains to
+    make it the default. The binoculars can go on a button: spotting for the artillery uses them.
 
-### Options et confort
+### Turrets and vehicles
 
-- [x] Ajouter une option gaucher si cela n'est pas le cas encore
-  - Note : elle existe déjà. Launcher, page CONTROLS, « Dominant hand » (`RightHanded=0` dans `[Controllers]`). L'arme
-    passe en main gauche, dessinée en miroir.
-- [ ] Enlever le contour noir qui apparaît quand on avance
-  - Note : c'est très probablement la vignette de confort contre le mal des transports, activée par défaut. Elle se coupe
-    déjà dans le launcher, page VR (`[Comfort] Vignette=0`). Reste à la désactiver par défaut.
+- [ ] Use of the fixed turrets
+- [ ] Driving the tank (I think there is a mission)
+
+### Options and comfort
+
+- [x] Add a left-handed option if there is none yet
+  - Note: it already exists. Launcher, CONTROLS page, "Dominant hand" (`RightHanded=0` in `[Controllers]`). The weapon
+    goes to the left hand, drawn mirrored.
+- [ ] Remove the black outline that appears when moving forward
+  - Note: this is most likely the comfort vignette against motion sickness, on by default. It can already be turned off
+    in the launcher, VR page (`[Comfort] Vignette=0`). It remains to turn it off by default.
+- [ ] Remove the compass and the ammo count from the HUD
+  - Note: feasible. The existing HUD modes (`[HUD] HudMode`) already remove them, but along with the health bar or the
+    subtitles: a mode that removes only these two is needed.
+- [ ] Add the compass on the player's forearm (inner side)
+  - Note: feasible. The objectives already show on the back of the hand; the compass has to be drawn apart from the rest
+    of the HUD.
 
 ## Releases
 
