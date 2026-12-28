@@ -163,6 +163,8 @@ static int    g_gunValid, g_twoHand, g_offGripWas;
 static int    g_support;            // the off hand's grip closed against the gun hand (Controls_Support)
 static int    g_magHold;            // g_twoHand, by the magazine (Reload_MagInReach): where that hand is from the gun's, left and up
 static float  g_magAt[2];
+static int    g_magNear;            // ... too near for a line along the barrel (Reload_MagNear): the gun turns with g_magDir, the way to that hand
+static float  g_magDir[3];          // in the gun hand's axes
 #define SUPPORT_REACH 0.13f         // metres between the controllers
 static float  g_fwdSmooth[3];
 static int    g_smoothInit;
@@ -208,6 +210,23 @@ static int ReloadHand(void) { return g_grenadeHand < 0 && Reload_WantsOffHand();
 static void HoldLine(const vr_pose_t *d, const vr_pose_t *o, float f[3])
 {
     int i;
+    if (g_magHold && g_magNear) {
+        // the least turn that takes the way to the other hand from where it was to where it is, done to the barrel
+        float v[3], w[3], x[3], y[3], c, k;
+        for (i = 0; i < 3; i++) {
+            v[i] = o->pos[i] - d->pos[i];
+            w[i] = d->axis[0][i] * g_magDir[0] + d->axis[1][i] * g_magDir[1] + d->axis[2][i] * g_magDir[2];
+        }
+        memcpy(f, d->axis[0], sizeof(w));
+        if (Norm(v) < 0.05f) return;
+        c = v[0] * w[0] + v[1] * w[1] + v[2] * w[2];
+        if (c < -0.9f) return;
+        Cross3(w, v, x);
+        Cross3(x, d->axis[0], y);
+        k = (x[0] * f[0] + x[1] * f[1] + x[2] * f[2]) / (1.0f + c);
+        for (i = 0; i < 3; i++) f[i] = f[i] * c + y[i] + x[i] * k;
+        return;
+    }
     for (i = 0; i < 3; i++) {
         f[i] = o->pos[i] - d->pos[i];
         f[i] -= g_magHold ? d->axis[1][i] * g_magAt[0] + d->axis[2][i] * g_magAt[1] : -d->axis[2][i] * ccfg.twoHandGripHeight;
@@ -220,7 +239,11 @@ static int HoldMag(const vr_pose_t *d, const vr_pose_t *o)
     float v[3];
     int i;
     for (i = 0; i < 3; i++) v[i] = o->pos[i] - d->pos[i];
-    if (v[0] * d->axis[0][0] + v[1] * d->axis[0][1] + v[2] * d->axis[0][2] < 0.08f) return 0;
+    g_magNear = Reload_MagNear();
+    if (g_magNear) {
+        for (i = 0; i < 3; i++) g_magDir[i] = v[0] * d->axis[i][0] + v[1] * d->axis[i][1] + v[2] * d->axis[i][2];
+        if (Norm(g_magDir) < 0.08f) return 0;
+    } else if (v[0] * d->axis[0][0] + v[1] * d->axis[0][1] + v[2] * d->axis[0][2] < 0.08f) return 0;
     for (i = 0; i < 2; i++) g_magAt[i] = v[0] * d->axis[i + 1][0] + v[1] * d->axis[i + 1][1] + v[2] * d->axis[i + 1][2];
     g_twoHand = g_magHold = 1;
     g_smoothInit = 0;
