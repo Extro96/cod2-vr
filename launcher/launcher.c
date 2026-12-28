@@ -207,7 +207,7 @@ static const wchar_t *const g_difficultyHints[] = {
     L"God mode: you never die.",
 };
 static option_t g_modOpts[] = {
-    { L"Manual reload", L"(Beta) You change the magazine with your hands: the reload button drops it, take a new one at your waist and push it in. With both hands on a pistol, the button takes the magazine out to see what is left in it. TT-30 only for now.",
+    { L"Manual reload", L"(Beta) You change the magazine with your hands: the reload button drops it, take a new one at your waist and push it in. With both hands on a pistol, the button takes the magazine out to see what is left in it. TT-30, Colt and Luger for now.",
       "ManualReload", 2, { L"Off", L"On (beta)" }, { "Enabled=0", "Enabled=1" }, 0 },
     { L"Manual reload: bolt-action rifles", L"The bolt worked by hand and the rounds pushed in, a choice of its own.",
       "ManualReload", 2, { L"Off", L"On" }, { "BoltAction=0", "BoltAction=1" }, 0, 0, 0, 0, NULL, SOON_LATER },
