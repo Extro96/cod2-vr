@@ -304,10 +304,111 @@ void Proxy_SetTint(const tintpart_t *parts, float alpha, int through)
     g_tint = alpha > 0.01f ? parts : NULL;
 }
 
+// A cartridge, for the models that have none of their own: turned round x, its middle at 0, its texture that of one round seen from
+// the side in the Mosin-Nagant's clip (viewmodel_kar98_ammo).
+#define ROUND_RINGS 7
+#define ROUND_SIDES 10
+static int RoundMesh(IDirect3DDevice9 *d, UINT stride, BYTE *v, WORD *ix)
+{
+    static const float ring[ROUND_RINGS][4] = {   // x, radius, u, how much the normal leans forward
+        { -1.31f, 0.01f, 0.99f, -1.0f }, { -1.31f, 0.17f, 0.99f, -0.2f }, { 0.30f, 0.16f, 0.36f, 0.05f }, { 0.48f, 0.115f, 0.30f, 0.3f },
+        { 0.72f, 0.11f, 0.24f, 0.05f }, { 1.05f, 0.075f, 0.12f, 0.2f }, { 1.32f, 0.012f, 0.01f, 0.6f } };
+    IDirect3DVertexDeclaration9 *decl = NULL;
+    D3DVERTEXELEMENT9 e[MAXD3DDECLLENGTH + 1];
+    UINT n = MAXD3DDECLLENGTH + 1, k;
+    int i, j, c;
+    if (stride > 128 || FAILED(IDirect3DDevice9_GetVertexDeclaration(d, &decl)) || !decl) return 0;
+    if (FAILED(IDirect3DVertexDeclaration9_GetDeclaration(decl, e, &n))) n = 0;
+    IDirect3DVertexDeclaration9_Release(decl);
+    memset(v, 0, stride * ROUND_RINGS * (ROUND_SIDES + 1));
+    for (k = 0; k + 1 < n; k++) {
+        int size = e[k].Type <= D3DDECLTYPE_FLOAT4 ? e[k].Type + 1 : 0;
+        if (e[k].Stream || e[k].Offset + (size ? size : 1) * 4 > (int)stride) continue;
+        for (i = 0; i < ROUND_RINGS; i++) for (j = 0; j <= ROUND_SIDES; j++) {
+            float a = 6.2831853f * j / ROUND_SIDES, co = cosf(a), si = sinf(a), s = sqrtf(1 - ring[i][3] * ring[i][3]), f[4] = { 0, 0, 0, 1 };
+            BYTE *at = v + stride * (i * (ROUND_SIDES + 1) + j) + e[k].Offset;
+            switch (e[k].Usage) {
+            case D3DDECLUSAGE_POSITION: f[0] = ring[i][0]; f[1] = ring[i][1] * co; f[2] = ring[i][1] * si; break;
+            case D3DDECLUSAGE_NORMAL: f[0] = ring[i][3]; f[1] = s * co; f[2] = s * si; break;
+            case D3DDECLUSAGE_TANGENT: f[0] = -1; break;
+            case D3DDECLUSAGE_BINORMAL: f[1] = -si; f[2] = co; break;
+            case D3DDECLUSAGE_TEXCOORD:
+                if (e[k].UsageIndex) continue;
+                f[0] = ring[i][2]; f[1] = 0.15f + 0.045f * co;
+                break;
+            case D3DDECLUSAGE_COLOR: break;
+            default: continue;
+            }
+            if (e[k].Type == D3DDECLTYPE_D3DCOLOR || e[k].Type == D3DDECLTYPE_UBYTE4N) *(DWORD *)at = 0xffffffff;
+            else for (c = 0; c < size; c++) ((float *)at)[c] = e[k].Usage == D3DDECLUSAGE_COLOR ? 1.0f : f[c];
+        }
+    }
+    for (i = 0; i < ROUND_RINGS - 1; i++) for (j = 0; j < ROUND_SIDES; j++) {
+        WORD a = (WORD)(i * (ROUND_SIDES + 1) + j), b = (WORD)(a + ROUND_SIDES + 1);
+        *ix++ = a; *ix++ = b; *ix++ = (WORD)(a + 1);
+        *ix++ = (WORD)(a + 1); *ix++ = b; *ix++ = (WORD)(b + 1);
+    }
+    return n > 1;
+}
+
+static guncopies_t g_copies;
+void Proxy_SetCopies(const guncopies_t *c)
+{
+    if (c) g_copies = *c;
+    else g_copies.verts = 0;
+}
+
+// The vertex shader takes a one-bone surface from its bone's space: to the screen (c0..c3), to the world (c4..c6), to the eye (c8..c10).
+static HRESULT Copies(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
+{
+    static BYTE mesh[128 * ROUND_RINGS * (ROUND_SIDES + 1)];
+    static WORD ix[6 * (ROUND_RINGS - 1) * ROUND_SIDES];
+    float was[11][4], c[11][4];
+    IDirect3DVertexBuffer9 *vb = NULL;
+    IDirect3DIndexBuffer9 *ib = NULL;
+    UINT off = 0, stride = 0;
+    HRESULT hr = D3D_OK;
+    int i, r, j;
+    if (!g_copies.skip) hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    if (g_copies.n <= 0 || FAILED(IDirect3DDevice9_GetVertexShaderConstantF(d, 0, was[0], 11))) return hr;
+    if (g_copies.own) {
+        IDirect3DDevice9_GetStreamSource(d, 0, &vb, &off, &stride);
+        IDirect3DDevice9_GetIndices(d, &ib);
+        if (!vb || !RoundMesh(d, stride, mesh, ix)) goto done;
+    }
+    for (i = 0; i < g_copies.n; i++) {
+        memcpy(c, was, sizeof(c));
+        for (r = 0; r < 11; r++) {
+            if (r == 7) continue;
+            for (j = 0; j < 4; j++)
+                c[r][j] = was[r][0] * g_copies.m[i][0][j] + was[r][1] * g_copies.m[i][1][j] + was[r][2] * g_copies.m[i][2][j] + (j == 3 ? was[r][3] : 0);
+        }
+        IDirect3DDevice9_SetVertexShaderConstantF(d, 0, c[0], 11);
+        if (g_copies.own) IDirect3DDevice9_DrawIndexedPrimitiveUP(d, D3DPT_TRIANGLELIST, 0, ROUND_RINGS * (ROUND_SIDES + 1), 2 * (ROUND_RINGS - 1) * ROUND_SIDES,
+                                                                  ix, D3DFMT_INDEX16, mesh, stride);
+        else o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    }
+    IDirect3DDevice9_SetVertexShaderConstantF(d, 0, was[0], 11);
+done:
+    if (g_copies.own) {   // (that call forgets them)
+        IDirect3DDevice9_SetStreamSource(d, 0, vb, off, stride);
+        IDirect3DDevice9_SetIndices(d, ib);
+        if (vb) IDirect3DVertexBuffer9_Release(vb);
+        if (ib) IDirect3DIndexBuffer9_Release(ib);
+    }
+    return hr;
+}
+
 static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
 {
     const int *n = g_gunPass ? g_twoSided : NULL;
     HRESULT hr;
+    if (g_gunPass && g_copies.verts && g_copies.verts == (int)numV) {
+        o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);
+        hr = Copies(d, type, base, minV, numV, start, prims);
+        o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
+        return hr;
+    }
     while (n && *n && *n != (int)numV) n++;
     if (!n || !*n || g_cullAsked == D3DCULL_NONE) {
         hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);

@@ -181,6 +181,9 @@ static const cut_t g_boltCuts[BOLT_CUTS] = {
     { 29230, 1900, 250, 11000 }, { 31060, 4100, 700, 23000 }, { 35980, 2600, 700, 16000 },
     { 66370, 1980, 300, 9000 }, { 68350, 2650, 400, 14000 }, { 70900, 4800, 1200, 21000 }, { 23930, 1900, 500, 10000 } };
 
+// The Mosin-Nagant's clip: on the gun, its rounds going down, in (its own reload)
+static const cut_t g_nagantCuts[3] = { { 62700, 1750, 300, 9000 }, { 64400, 3100, 400, 14000 }, { 68050, 4000, 1200, 21000 } };
+
 static int BoltCuts(const short *re, int nRe, const short *load, int nLoad, short **out)
 {
     int i;

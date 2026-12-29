@@ -1948,11 +1948,13 @@ static void PinSound(void)
 // A sound of this level the game has in memory as 44.1 kHz, 16 bits, one channel: its data (format, samples, bytes, rate, bits,
 // channels, count, block, samples). A name's list: name, sounds, count, next; a sound: 0x44 bytes, its file at +0xc; a file: name,
 // data, 0, loaded.
-static DWORD SoundData(const char *name)
+static DWORD SoundData2(const char *name, DWORD which)
 {
-    DWORD l = FindSound(name), f = l && MEM(DWORD, l + 4) ? MEM(DWORD, MEM(DWORD, l + 4) + 0x0c) : 0, d = f && MEM(DWORD, f + 0x0c) == 1 ? MEM(DWORD, f + 4) : 0;
+    DWORD l = FindSound(name), f = l && MEM(DWORD, l + 4) && which < MEM(DWORD, l + 8) ? MEM(DWORD, MEM(DWORD, l + 4) + which * 0x44 + 0x0c) : 0, d = f && MEM(DWORD, f + 0x0c) == 1 ? MEM(DWORD, f + 4) : 0;
     return d && MEM(DWORD, d) == 1 && MEM(DWORD, d + 0x0c) == 44100 && MEM(DWORD, d + 0x10) == 16 && MEM(DWORD, d + 0x14) == 1 ? d : 0;
 }
+
+static DWORD SoundData(const char *name) { return SoundData2(name, 0); }
 
 // A sound made here, given to the game as one of its own, with the volume, distances and channel of the one it is like.
 typedef struct { const char *like; int count; short *pcm; DWORD from, list[4], alias[17], file[4], data[9]; } made_t;
@@ -2032,7 +2034,7 @@ static void GarandSounds(void)
 // two channels, so that the next never cuts the last.
 static void BoltSounds(void)
 {
-    static made_t made[BOLT_CUTS][2];
+    static made_t made[BOLT_CUTS][2], fall[2], nagant[3];   // fall: a case on the ground, the game's own two (it never plays them for the player)
     static short *pcm;
     static DWORD next;
     static int turn;
@@ -2054,6 +2056,21 @@ static void BoltSounds(void)
                     made[i][0].pcm = made[i][1].pcm = p;
                     p += g_boltCuts[i].n;
                 }
+                for (i = 0; i < 2; i++) {
+                    DWORD s = SoundData2("shell_eject_rifle", i), n = s ? MEM(DWORD, s + 8) / 2 : 0;
+                    if (!n || n > 88200 || (fall[i].pcm = (short *)malloc(n * 2)) == NULL) continue;
+                    memcpy(fall[i].pcm, MEM(const void *, s + 4), n * 2);
+                    fall[i].like = "shell_eject_rifle";
+                    fall[i].count = n;
+                }
+                if ((b = SoundData("weap_nagant_reload")) != 0) for (i = 0; i < 3; i++) {   // (only where there is one)
+                    const cut_t *c = &g_nagantCuts[i];
+                    if (c->from + c->n > (int)(MEM(DWORD, b + 8) / 2) || (nagant[i].pcm = (short *)malloc(c->n * 2)) == NULL) break;
+                    Cut(MEM(const short *, b + 4) + c->from, c->n, 40, c->end, c->peak, nagant[i].pcm);
+                    nagant[i].like = i & 1 ? "weap_fraggrenade_pin" : "weap_kar98k_rechamber";
+                    nagant[i].count = c->n;
+                }
+                b = SoundData("weap_kar98k_reload");
                 Log("manual reload: the bolt's sounds %s", BoltCuts(MEM(const short *, a + 4), MEM(DWORD, a + 8) / 2, MEM(const short *, b + 4), MEM(DWORD, b + 8) / 2, out)
                     ? "made" : "are not the ones expected");
             }
@@ -2064,7 +2081,12 @@ static void BoltSounds(void)
     for (i = 0; i < BOLT_CUTS; i++) {
         if (!(want >> i & 1)) continue;
         Log("manual reload: sound of the bolt, %s%s", name[i], pcm ? "" : ": none in this level");
-        PlayMade(&made[i][turn++ & 1]);
+        PlayMade((want & BLT_NAGANT) && i >= 7 && i < 10 && nagant[i - 7].pcm ? &nagant[i - 7] : &made[i][turn++ & 1]);
+    }
+    if (want & BLT_GROUND) {
+        static int which;
+        Log("manual reload: sound of the case on the ground%s", fall[0].pcm ? "" : ": none in this level");
+        PlayMade(&fall[which++ & 1]);
     }
 }
 

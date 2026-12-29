@@ -41,7 +41,7 @@ int  Reload_Open(void);                 // a revolver broken open: no blows with
 enum { GAR_PING = 1, GAR_CRACK1 = 2, GAR_CRACK2 = 4, GAR_FALL = 8, GAR_LAID = 16, GAR_IN = 32, GAR_SHUT = 64, GAR_SOFT = 128, GAR_SLIDE1 = 256, GAR_SLIDE2 = 512 };
 int  Reload_GarandSounds(void);         // once each: the bolt drawn by hand (two cracks), the clip thrown out, on the ground;
                                         // a new one laid on the gun, sliding down (twice), then in; the bolt slammed shut, or from a little open
-enum { BLT_LIFT = 1, BLT_PULL = 2, BLT_STOP = 4, BLT_CASE = 8, BLT_PUSH = 16, BLT_FRONT = 32, BLT_LOCK = 64, BLT_LAID = 128, BLT_SLIDE = 256, BLT_IN = 512, BLT_STRIP = 1024 };
+enum { BLT_LIFT = 1, BLT_PULL = 2, BLT_STOP = 4, BLT_CASE = 8, BLT_PUSH = 16, BLT_FRONT = 32, BLT_LOCK = 64, BLT_LAID = 128, BLT_SLIDE = 256, BLT_IN = 512, BLT_STRIP = 1024, BLT_GROUND = 2048, BLT_NAGANT = 4096 };
 int  Reload_BoltSounds(void);           // once each: a rifle's bolt turned up, drawn, at its stop, the case out, pushed forward, home,
                                         // turned down; a clip laid on the gun, its rounds going down, in, the empty clip thrown off
 int  Reload_BoltNear(void);             // the gun hand is at the bolt, not at the grip: its press is not to take the gun again

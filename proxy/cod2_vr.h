@@ -28,6 +28,10 @@ void VR_OnCreateCmd(void);       // controls.c: a usercmd is being made (CL_Fini
 void VR_Command(const char *cmd);   // controls.c: a "vr:" button command was pressed (recenter, vignette)
 void Proxy_SetTwoSidedGun(const int *verts);   // the same: the surfaces of the gun drawn from both sides (their vertex counts, 0 at the end), NULL = none
 typedef struct { int verts, first, tris; } tintpart_t;   // some triangles of the gun's surface that has so many vertices
+// A one-bone surface of the gun drawn n times, each at m (3 rows: turn and place, from its bone's space); skip: not itself; own: a
+// cartridge made here in its place (with that surface's texture, a Mosin-Nagant clip's). NULL = none
+typedef struct { int verts, skip, own, n; float m[10][3][4]; } guncopies_t;
+void Proxy_SetCopies(const guncopies_t *c);
 void Proxy_SetTint(const tintpart_t *parts, float alpha, int through);   // the same: these (verts 0 at the end) drawn over in yellow, through what hides them or not, NULL = none
 void Proxy_SetMirrorGun(int on);   // d3d9_proxy.c: the view weapon is drawn mirrored this frame (its cull mode flipped)
 float VR_MoveYawOffset(void);    // degrees from the aim's yaw to the head's: the stick walks where you look

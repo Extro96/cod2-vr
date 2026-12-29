@@ -160,7 +160,7 @@ Each criterion counts for a third of the percentage:
 - **Sound**: the sounds of the reload, played as the gesture is made.
 
 <!-- progress -->
-**Total: `██████░░░░░░░░░░░░░░` 31%**
+**Total: `███████░░░░░░░░░░░░░` 35%**
 
 | Category | Progress |
 |---|---|
@@ -168,7 +168,7 @@ Each criterion counts for a third of the percentage:
 | Submachine guns | `█████████████░░░░░░░` 67% |
 | Magazine rifles | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Light machine guns | `░░░░░░░░░░░░░░░░░░░░` 0% |
-| Bolt action rifles | `░░░░░░░░░░░░░░░░░░░░` 0% |
+| Bolt action rifles | `███░░░░░░░░░░░░░░░░░` 14% |
 | M1 Garand | `████████████████████` 100% |
 | Rocket launchers | `░░░░░░░░░░░░░░░░░░░░` 0% |
 
@@ -212,7 +212,7 @@ Each criterion counts for a third of the percentage:
 
 | Weapon | Progress | Reload | Display | Sound |
 |---|---|:-:|:-:|:-:|
-| Kar98k | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Kar98k | `████████` 100% | ✅ | ✅ | ✅ |
 | Kar98k (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
 | Lee-Enfield | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
 | Lee-Enfield (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
