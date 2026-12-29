@@ -160,13 +160,13 @@ Each criterion counts for a third of the percentage:
 - **Sound**: the sounds of the reload, played as the gesture is made.
 
 <!-- progress -->
-**Total: `██████████████░░░░░░` 72%**
+**Total: `██████████████████░░` 88%**
 
 | Category | Progress |
 |---|---|
 | Pistols | `████████████████████` 100% |
 | Submachine guns | `████████████████████` 100% |
-| Magazine rifles | `░░░░░░░░░░░░░░░░░░░░` 0% |
+| Magazine rifles | `████████████████████` 100% |
 | Light machine guns | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Bolt action rifles | `████████████████████` 100% |
 | M1 Garand | `████████████████████` 100% |
@@ -196,10 +196,10 @@ Each criterion counts for a third of the percentage:
 
 | Weapon | Progress | Reload | Display | Sound |
 |---|---|:-:|:-:|:-:|
-| Gewehr 43 | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
-| Gewehr 43 (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
-| SVT-40 | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
-| M1 Carbine | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Gewehr 43 | `████████` 100% | ✅ | ✅ | ✅ |
+| Gewehr 43 (scoped) | `████████` 100% | ✅ | ✅ | ✅ |
+| SVT-40 | `████████` 100% | ✅ | ✅ | ✅ |
+| M1 Carbine | `████████` 100% | ✅ | ✅ | ✅ |
 
 ### Light machine guns
 
