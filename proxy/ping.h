@@ -216,7 +216,9 @@ static const maggun_t g_magGuns[] = {
     { "m1carbine", "weap_m1carbine_reload", 143062, { { 31109, 10786 }, { 73967, 7618 }, { 101479, 9653 }, { 130022, 6908 }, { 137311, 5573 } } },
     { "g43", "weap_g43_reload", 87678, { { 7931, 6622 }, { 76824, 2556 }, { 79326, 7551 }, { 88667, 3413 }, { 92022, 6321 } }, "sound/weapons/mp44/mp44_reload.wav", 115210 },
     { "g43_sniper", "weap_g43_sniper_reload", 87678, { { 7931, 6622 }, { 76824, 2556 }, { 79326, 7551 }, { 88667, 3413 }, { 92022, 6321 } }, "sound/weapons/mp44/mp44_reload.wav", 115210 },
-    { "svt40", "weap_svt40_reload", 120186, { { 28358, 11332 }, { 100274, 4243 }, { 109445, 7861 }, { 130022, 6908 }, { 137311, 5573 } }, "sound/weapons/m1carbine/m1carbine_reload.wav", 143062 } };
+    { "svt40", "weap_svt40_reload", 120186, { { 28358, 11332 }, { 100274, 4243 }, { 109445, 7861 }, { 130022, 6908 }, { 137311, 5573 } }, "sound/weapons/m1carbine/m1carbine_reload.wav", 143062 },
+    { "bar", "weap_bar_reload", 176176, { { 57619, 7649 }, { 102288, 4434 }, { 110792, 3868 }, { 25545, 8191 }, { 33902, 4465 } } },
+    { "bren", "weap_bren_reload", 100049, { { 36465, 8517 }, { 85861, 1677 }, { 87609, 5662 }, { 25545, 8191 }, { 33902, 4465 } }, "sound/weapons/bar/bar_reload.wav", 176176 } };
 #define MAG_GUNS (sizeof(g_magGuns) / sizeof(g_magGuns[0]))
 
 // The ping (PING_ALL samples) and the fall (FALL_ALL). snap: the BAR's reload.
