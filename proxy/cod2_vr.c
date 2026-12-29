@@ -2160,11 +2160,14 @@ static void MagSounds(void)
         next = GetTickCount() + 2000;
         __try {
             DWORD d = SoundData(m->sound), n;
+            short *bolt = NULL;
+            int nBolt = m->bolt ? WavFile(m->bolt, &bolt) : 0;
             if (d && (int)(MEM(DWORD, d + 8) / 2) == m->all) for (i = MAG_CUTS - 1; i >= 0; i--) {
-                const short *from = MEM(const short *, d + 4) + m->cut[i].from;
+                const short *from = (m->bolt && i >= 3 ? bolt : MEM(const short *, d + 4)) + m->cut[i].from;
                 short *p = (short *)malloc(m->cut[i].n * sizeof(short));
                 float top = 1;
                 if (!p) break;
+                if (m->bolt && i >= 3 && nBolt != m->boltAll) { free(p); Log("manual reload: %s is not the one expected", m->bolt); continue; }
                 for (k = 0; k < m->cut[i].n; k++) if (fabsf((float)from[k]) > top) top = fabsf((float)from[k]);
                 Cut(from, m->cut[i].n, 40, 300, top, p);   // as loud as it was
                 for (k = 0; k < 2; k++) {
@@ -2173,6 +2176,7 @@ static void MagSounds(void)
                     made[g][i][k].pcm = p;
                 }
             }
+            free(bolt);
             Log("manual reload: the %s's sounds %s", gun, made[g][0][0].pcm ? "made" : d ? "are not the ones expected" : "are not in this level");
             if (!ground[0][0].pcm) for (i = 0; i < 4; i++) {
                 // a gun dropped, that the game has but never plays: the first strike of each of its two; a pistol's magazine higher

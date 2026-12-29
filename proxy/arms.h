@@ -5,7 +5,7 @@
 enum { PIN_IN, PIN_PULLED, PIN_GONE };
 enum { CUE_NONE, CUE_RING, CUE_CORD };   // a grenade whose model has no pin of its own: what is drawn for it
 // The free hand's fingers and place, asked by the manual reload (HAND_FREE: its own, as without a reload).
-enum { HAND_FREE, HAND_OPEN, HAND_FIST, HAND_SLIDE, HAND_LOADER, HAND_BOLT, HAND_CLIP, HAND_THUMB, HAND_ANIM, HAND_BOLT_DOM, HAND_KNOB_DOM, HAND_STRIP, HAND_STRIP_IN, HAND_ROUND, HAND_STOCK };   // HAND_ANIM: the animation's, as they hold the gun
+enum { HAND_FREE, HAND_OPEN, HAND_FIST, HAND_SLIDE, HAND_LOADER, HAND_BOLT, HAND_CLIP, HAND_THUMB, HAND_ANIM, HAND_BOLT_DOM, HAND_KNOB_DOM, HAND_STRIP, HAND_STRIP_IN, HAND_ROUND, HAND_STOCK, HAND_UNDER };   // HAND_ANIM: the animation's, as they hold the gun
 typedef struct {
     int   fingers;          // HAND_*
     int   placed;           // the wrist goes to t, r (model space; r[j] = axis j) instead of the controller's place

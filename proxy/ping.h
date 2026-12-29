@@ -200,7 +200,8 @@ static int BoltCuts(const short *re, int nRe, const short *load, int nLoad, shor
 #define MAG_CUTS 5
 // as MAGS_*: the magazine out, at the well, home, the slide or bolt drawn, slammed; the Webley: opened, the rounds at the cylinder,
 // in, the cases out, closed. all: that sound's length, samples
-typedef struct { const char *gun, *sound; int all; struct { int from, n; } cut[MAG_CUTS]; } maggun_t;
+// bolt: the file the last two are cut from, for a rifle whose reload has no bolt in it, and its length
+typedef struct { const char *gun, *sound; int all; struct { int from, n; } cut[MAG_CUTS]; const char *bolt; int boltAll; } maggun_t;
 static const maggun_t g_magGuns[] = {
     { "tt30", "weap_tt30_reload", 99119, { { 14900, 9796 }, { 51794, 4213 }, { 70892, 5401 }, { 8879, 2146 }, { 90695, 7207 } } },
     { "colt", "weap_colt_reload", 99119, { { 14900, 9796 }, { 51794, 4213 }, { 70892, 5401 }, { 8879, 2146 }, { 90695, 7207 } } },
@@ -211,7 +212,11 @@ static const maggun_t g_magGuns[] = {
     { "thompson", "weap_thompson_reload", 69567, { { 350, 10234 }, { 28925, 1503 }, { 36513, 8028 }, { 53171, 2395 }, { 58638, 10599 } } },
     { "ppsh", "weap_ppsh_reload", 132300, { { 18915, 8868 }, { 45993, 4721 }, { 57054, 7332 }, { 92550, 5352 }, { 101370, 4470 } } },
     { "pps42", "weap_ppsh42_reload", 136443, { { 21832, 10802 }, { 73686, 4812 }, { 92053, 3203 }, { 121927, 1332 }, { 123199, 9101 } } },
-    { "webley", "weap_webley_reload", 182705, { { 0, 7497 }, { 98940, 1167 }, { 102907, 6461 }, { 37122, 34761 }, { 168843, 11085 } } } };
+    { "webley", "weap_webley_reload", 182705, { { 0, 7497 }, { 98940, 1167 }, { 102907, 6461 }, { 37122, 34761 }, { 168843, 11085 } } },
+    { "m1carbine", "weap_m1carbine_reload", 143062, { { 31109, 10786 }, { 73967, 7618 }, { 101479, 9653 }, { 130022, 6908 }, { 137311, 5573 } } },
+    { "g43", "weap_g43_reload", 87678, { { 7931, 6622 }, { 76824, 2556 }, { 79326, 7551 }, { 88667, 3413 }, { 92022, 6321 } }, "sound/weapons/mp44/mp44_reload.wav", 115210 },
+    { "g43_sniper", "weap_g43_sniper_reload", 87678, { { 7931, 6622 }, { 76824, 2556 }, { 79326, 7551 }, { 88667, 3413 }, { 92022, 6321 } }, "sound/weapons/mp44/mp44_reload.wav", 115210 },
+    { "svt40", "weap_svt40_reload", 120186, { { 28358, 11332 }, { 100274, 4243 }, { 109445, 7861 }, { 130022, 6908 }, { 137311, 5573 } }, "sound/weapons/m1carbine/m1carbine_reload.wav", 143062 } };
 #define MAG_GUNS (sizeof(g_magGuns) / sizeof(g_magGuns[0]))
 
 // The ping (PING_ALL samples) and the fall (FALL_ALL). snap: the BAR's reload.
