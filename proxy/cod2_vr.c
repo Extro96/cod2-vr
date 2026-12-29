@@ -2105,6 +2105,72 @@ static void BoltSounds(void)
     }
 }
 
+// A pistol's or submachine gun's reload by hand: its own sound of it, cut into what each movement is heard to do (g_magGuns); each on
+// two channels in turn, so that the next never cuts the last. On the ground: a grenade's bounce, a pistol's case.
+static void MagSounds(void)
+{
+    static made_t made[MAG_GUNS][MAG_CUTS][2], ground, cases;
+    static int turn;
+    static DWORD next;
+    static const char *const name[] = { "magazine out", "magazine at the well", "magazine home", "bolt drawn", "bolt shut", "on the ground", "cases on the ground" };
+    const char *gun;
+    int want = Reload_MagSounds(&gun), g, i, k;
+    if (!gun || !InLevel()) return;
+    for (g = 0; g < (int)MAG_GUNS && _stricmp(g_magGuns[g].gun, gun); g++) ;
+    if (g == (int)MAG_GUNS) return;
+    if (!made[g][0][0].pcm && (int)(GetTickCount() - next) >= 0) {   // as the gun is first in the hand
+        const maggun_t *m = &g_magGuns[g];
+        next = GetTickCount() + 2000;
+        __try {
+            DWORD d = SoundData(m->sound), l, f, n;
+            if (d && (int)(MEM(DWORD, d + 8) / 2) == m->all) for (i = MAG_CUTS - 1; i >= 0; i--) {
+                const short *from = MEM(const short *, d + 4) + m->cut[i].from;
+                short *p = (short *)malloc(m->cut[i].n * sizeof(short));
+                float top = 1;
+                if (!p) break;
+                for (k = 0; k < m->cut[i].n; k++) if (fabsf((float)from[k]) > top) top = fabsf((float)from[k]);
+                Cut(from, m->cut[i].n, 40, 300, top, p);   // as loud as it was
+                for (k = 0; k < 2; k++) {
+                    made[g][i][k].like = k ? "weap_fraggrenade_pin" : m->sound;
+                    made[g][i][k].count = m->cut[i].n;
+                    made[g][i][k].pcm = p;
+                }
+            }
+            Log("manual reload: the %s's sounds %s", gun, made[g][0][0].pcm ? "made" : d ? "are not the ones expected" : "are not in this level");
+            l = ground.pcm ? 0 : FindSound("grenade_bounce_concrete");
+            f = l && MEM(DWORD, l + 4) ? MEM(DWORD, MEM(DWORD, l + 4) + 0x0c) : 0;
+            d = f && MEM(DWORD, f + 0x0c) == 1 ? MEM(DWORD, f + 4) : 0;
+            if (d && MEM(DWORD, d) == 1 && MEM(DWORD, d + 0x0c) == 22050 && MEM(DWORD, d + 0x10) == 16 && MEM(DWORD, d + 0x14) == 1) {
+                const short *from = MEM(const short *, d + 4);
+                n = MEM(DWORD, d + 8) / 2;
+                if (n > 1 && n < 22050 && (ground.pcm = (short *)calloc(n * 2, sizeof(short))) != NULL) {
+                    for (k = 0; k < (int)(n - 1) * 2; k++) ground.pcm[k] = (short)((k & 1 ? (from[k / 2] + from[k / 2 + 1]) / 2 : from[k / 2]) * 0.45f);
+                    ground.like = "weap_fraggrenade_pin";
+                    ground.count = n * 2;
+                }
+            }
+            if (!cases.pcm && (d = SoundData("shell_eject_pistol")) != 0) {
+                n = MEM(DWORD, d + 8) / 2;
+                if (n < 88200 && (cases.pcm = (short *)malloc(n * 2)) != NULL) {
+                    memcpy(cases.pcm, MEM(const void *, d + 4), n * 2);
+                    cases.like = "shell_eject_pistol";
+                    cases.count = n;
+                }
+            }
+            Log("manual reload: on the ground: %s, cases: %s", ground.pcm ? "made" : "none", cases.pcm ? "made" : "none");
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            Log("manual reload: fault in the %s's sounds", gun);
+        }
+    }
+    for (i = 0; i < 7; i++) {
+        made_t *m;
+        if (!(want >> i & 1)) continue;
+        m = i == 5 ? &ground : i == 6 ? &cases : &made[g][i][turn++ & 1];
+        Log("manual reload: sound of the %s, %s%s", gun, name[i], m->pcm ? "" : ": none in this level");
+        PlayMade(m);
+    }
+}
+
 // The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's
 // starts as it leaves the hand: held, it never goes off there.
 static void HoldFuse(void)
@@ -3817,6 +3883,7 @@ static void ControllersFrame(void)
     PinSound();
     GarandSounds();
     BoltSounds();
+    MagSounds();
     HoldFuse();
     UpdateGrenadeArc();
     UpdateDamageHaptics();

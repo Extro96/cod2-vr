@@ -70,6 +70,7 @@ static void RevClose(const char *how)
     Rounds(&clip, &reserve);
     g_rev.open = g_rev.loaded = 0;
     g_rev.caught = 0;
+    g_snd.want |= MAGS_SHUT;
     XR_Haptic(DomHand(), 0.8f, 40);
     Log("manual reload: webley closed (%s, %.0f deg/s), %d in the gun, %d in reserve", how, g_rev.rate, clip, reserve);
 }
@@ -81,6 +82,7 @@ static void RevButton(void)
     g_rev.loaded = 0;
     g_rev.openAt = GetTickCount();
     g_rev.tipAt = 0;
+    g_snd.want |= MAGS_OUT;
     XR_Haptic(DomHand(), 0.6f, 35);
     Log("manual reload: webley open, %d cases in it", g_rev.held);
 }
@@ -217,9 +219,18 @@ static void RevPose(BYTE *dobj, reload_in_t *in)
             g_rev.held = g_rev.loaded = 0;
             g_rev.ejectAt = now;
             g_rev.tipAt = 0;
+            g_snd.want |= MAGS_DRAW;
             XR_Haptic(DomHand(), 0.5f, 50);
         }
     } else g_rev.tipAt = 0;
+
+    for (i = 0; i <= REV_CASES; i++) {   // heard as they touch the ground, once: two of the cases, and the loader
+        loose_t *l = i < REV_CASES ? &g_rev.cases[i] : &g_rev.loader;
+        if (!l->on || l->down != 1) continue;
+        l->down = 2;
+        if (i < 2) g_snd.want |= MAGS_CASES;
+        else if (i == REV_CASES) g_snd.want |= MAGS_GROUND;
+    }
 
     // the speedloader in the free hand
     if (g_rev.hold != LOADER_NONE && in->offValid) {
@@ -258,6 +269,7 @@ static void RevPose(BYTE *dobj, reload_in_t *in)
             if (there && !g_rev.caught && side < rcfg.insertCm * cm && along > -REV_TIP - 0.7f) {
                 if (!g_rev.held) {
                     g_rev.caught = 1;
+                    g_snd.want |= MAGS_TOUCH;
                     g_rev.from = along < -0.6f ? along : -0.6f;
                     for (i = 0; i < 3; i++) g_rev.off[i] = g_rev.drawn[i] - (seat[i] + r[0][i] * g_rev.from);
                     XR_Haptic(g_off, 0.3f, 20);
@@ -285,6 +297,7 @@ static void RevPose(BYTE *dobj, reload_in_t *in)
                     g_rev.from = along;
                     g_rev.loadAt = now;
                     for (i = 0; i < REV_CASES; i++) g_rev.cases[i].on = 0;
+                    g_snd.want |= MAGS_IN;
                     XR_Haptic(g_off, 0.9f, 45);
                     XR_Haptic(DomHand(), 0.7f, 45);
                     for (i = 0; i < 3; i++) d[i] = in->offReal[i] - in->gunPos[i];

@@ -377,9 +377,22 @@ static int BoltWants(int reserve), BoltHolds(void), BoltRoom(int reserve);
 static const form_t *Form(void) { return &g_forms[g_spec->bolt - 1]; }
 static int Gone(void) { return g_spec && g_spec->bolt ? MAG_IN : MAG_OUT; }   // a magazine lost: a bolt action rifle has its own, always
 
+// The sounds of a magazine gun's reload, each as the hand does it (cod2_vr.c, MagSounds). late: a bolt drawn by the button slams then.
+static struct { int want, heard, touched, home; DWORD late; } g_snd;
+int Reload_MagSounds(const char **gun)
+{
+    int p = g_snd.want;
+    g_snd.want = 0;
+    if (g_snd.late && (int)(GetTickCount() - g_snd.late) >= 0) { g_snd.late = 0; p |= MAGS_SHUT; }
+    *gun = g_spec ? g_spec->name : NULL;
+    return g_spec && !g_spec->enbloc ? p : 0;
+}
+
 static void Chamber(void)
 {
     g_w[g_index].needRack = 0;
+    g_snd.want |= MAGS_SHUT;
+    g_snd.heard = 0;
     g_slideHeld = 0;
     g_slidePull = 0;
     FillClip();
@@ -400,6 +413,8 @@ static void Seat(void)
     XR_Haptic(DomHand(), 0.7f, 45);
     if (g_spec->bolt) { FillClip(); BoltIn(); return; }
     if (g_spec->enbloc) { FillClip(); GarIn(); return; }   // the bolt goes forward by itself
+    if (g_back.on) g_snd.home = 1;   // let go: heard as it gets there
+    else if (!s->kept || g_out.clear) g_snd.want |= MAGS_IN;
     if (clip > 0) {
         Log("manual reload: magazine in");
         FillClip();
@@ -508,7 +523,11 @@ int Reload_Button(int down)
     if (g_spec->revolver) { RevButton(); return 1; }
     if (g_spec->enbloc) return 1;
     s = &g_w[g_index];
-    if (s->needRack) { Log("manual reload: slide let go (button)"); Chamber(); return 1; }
+    if (s->needRack) { Log("manual reload: slide let go (button)");
+        Chamber();
+        if (g_spec->smg) { g_snd.want = (g_snd.want & ~MAGS_SHUT) | MAGS_DRAW; g_snd.late = GetTickCount() + 130; }
+        return 1;
+    }
     if (s->mag != MAG_IN) return 1;
     keep = clip > 0 ? 1 : 0;
     if (HandOnMag()) {   // out in that hand, to be looked at. Its rounds wait in the reserve too
@@ -520,6 +539,7 @@ int Reload_Button(int down)
         s->mag = MAG_HELD;
         memset(&g_out, 0, sizeof(g_out));
         g_out.start = 1;
+        g_snd.touched = 0;
         g_near = 0; g_fall.on = 0; g_back.on = 0; g_carry.at = 0;
         XR_Haptic(g_off, 0.6f, 40);
         Log("manual reload: its magazine in the hand, %d in it, %d in the chamber", s->rounds, keep);
@@ -533,6 +553,7 @@ int Reload_Button(int down)
     s->kept = 0;
     memset(&g_fall, 0, sizeof(g_fall));
     g_fall.on = g_fall.from = 1;
+    g_snd.want |= MAGS_OUT;
     XR_Haptic(DomHand(), 0.6f, 35);
     Log("manual reload: magazine out, %d in the chamber, %d in reserve", keep, reserve + clip - keep);
     return 1;
@@ -580,7 +601,7 @@ void Reload_OffGrip(int down, int atPouch)
     s = &g_w[g_index];
     if (press && atPouch && (g_spec->bolt ? Rounds(&clip, &reserve) && BoltRoom(reserve) : s->mag == MAG_OUT)) {
         s->mag = MAG_HELD;
-        g_near = 0;
+        g_near = g_snd.touched = 0;
         g_fall.on = 0;
         g_carry.at = 0;
         XR_Haptic(g_off, 0.6f, 40);
@@ -1170,6 +1191,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
                 float in1 = along < 0 ? along : 0;
                 if (along < -0.95f * Well() || side > 8.0f * cm) {   // out: from here on into the hand
                     g_out.clear = 1;
+                    g_snd.want |= MAGS_OUT;
                     XR_Haptic(g_off, 0.3f, 20);
                 }
                 for (i = 0; i < 3; i++) {
@@ -1192,7 +1214,11 @@ static void Pose(BYTE *dobj, reload_in_t *in)
         up = g_spec->side ? Dot3(magR[1], seatR[1]) : Dot3(magR[2], seatR[2]);
         if (g_spec->bolt && Form()->single) BoltSingle(seat, axis, along, side / cm, Dot3(magR[2], seatR[2]), (const float (*)[3])seatR, pos, magR, &clip, &reserve);
         else if ((!s->kept || g_out.gone) && side < rcfg.insertCm * cm && up > (g_spec->enbloc ? 0.3f : 0.6f) && along > -1.3f * Well() && along < (g_spec->bolt ? 0.1f : g_spec->enbloc ? 1.5f : 0.4f) * g_spec->magLen) {
-            if (!g_near) { g_near = 1; XR_Haptic(g_off, 0.3f, 20); }
+            if (!g_near) {
+                g_near = 1;
+                XR_Haptic(g_off, 0.3f, 20);
+            }
+            if (!g_snd.touched && along > -Well()) { g_snd.touched = 1; g_snd.want |= MAGS_TOUCH; }
             if (g_spec->smg && along > 0) along = 0;
             if (!Straight() && along > -0.75f * g_spec->magLen) {
                 s->mag = MAG_PUSH;
@@ -1209,7 +1235,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
                 for (i = 0; i < 3; i++) pos[i] = seat[i] + axis[i] * along;
                 memcpy(magR, seatR, sizeof(magR));
             }
-        } else g_near = 0;
+        } else { g_near = 0; if (side > 1.5f * rcfg.insertCm * cm || along < -1.6f * Well()) g_snd.touched = 0; }
         if (g_spec->enbloc && !(g_spec->bolt && Form()->single)) GarMouth(seat, axis, along, ctrl, (const float (*)[3])seatR, pos, magR);
         if (s->mag == MAG_HELD) {
             Out((const float (*)[3])magR, g_spec->magCentre, c);
@@ -1239,6 +1265,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
             for (i = 0; i < 3; i++) clipB->t[i] -= seatR[2][i] * 5000.0f;   // no magazine: out of sight
     }
 
+    if (g_fall.on && g_fall.down == 1) { g_fall.down = 2; g_snd.want |= MAGS_GROUND; }
     if (s->mag == MAG_IN && g_back.on) {   // let go: under the well, then up into it
         float t, k, from[3], r[3][3];
         if (!g_back.at) {
@@ -1248,7 +1275,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
             for (j = 0; j < 3; j++) for (i = 0; i < 3; i++) g_back.rot[j][i] = Dot3(g_carry.rot[j], in->ax[i]);
         }
         t = (GetTickCount() - g_back.at) / 300.0f;
-        if (t >= 1) g_back.on = 0;
+        if (t >= 1) { g_back.on = 0; if (g_snd.home && !g_back.direct) g_snd.want |= MAGS_IN; g_snd.home = 0; }
         else {
             k = t * t * (3 - 2 * t);
             if (!g_back.direct) k *= 2;
@@ -1322,6 +1349,8 @@ static void Pose(BYTE *dobj, reload_in_t *in)
         if (g_slideHeld) {
             g_slidePull = back - g_slideStart;
             if (g_slidePull < 0) g_slidePull = 0;
+            if (g_slidePull > (g_spec->smg ? 0.15f * g_spec->slideTravel : 0.1f)) { if (!g_snd.heard) g_snd.want |= MAGS_DRAW; g_snd.heard = 1; }
+            else if (g_slidePull <= 0) g_snd.heard = 0;
             if (g_spec->smg) {
                 if (g_slidePull > 0.9f * g_spec->slideTravel) { Log("manual reload: bolt back (hand)"); Chamber(); clip = 1; }
             } else if (g_slidePull > 0.3f) g_slidePull = 0.3f;   // it is at its stop: a little give

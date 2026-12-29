@@ -44,6 +44,10 @@ int  Reload_GarandSounds(void);         // once each: the bolt drawn by hand (tw
 enum { BLT_LIFT = 1, BLT_PULL = 2, BLT_STOP = 4, BLT_CASE = 8, BLT_PUSH = 16, BLT_FRONT = 32, BLT_LOCK = 64, BLT_LAID = 128, BLT_SLIDE = 256, BLT_IN = 512, BLT_STRIP = 1024, BLT_GROUND = 2048, BLT_NAGANT = 4096 };
 int  Reload_BoltSounds(void);           // once each: a rifle's bolt turned up, drawn, at its stop, the case out, pushed forward, home,
                                         // turned down; a clip laid on the gun, its rounds going down, in, the empty clip thrown off
+enum { MAGS_OUT = 1, MAGS_TOUCH = 2, MAGS_IN = 4, MAGS_DRAW = 8, MAGS_SHUT = 16, MAGS_GROUND = 32, MAGS_CASES = 64 };
+int  Reload_MagSounds(const char **gun);   // once each, of a pistol or submachine gun: the magazine out, at the well, home; the slide or bolt
+                                        // drawn, slammed; the magazine on the ground. A revolver: opened, the rounds at the cylinder, in,
+                                        // the cases out, closed; the speedloader, the cases on the ground
 int  Reload_BoltNear(void);             // the gun hand is at the bolt, not at the grip: its press is not to take the gun again
 int  Reload_Racking(void);              // the slide is the next thing to take
 int  Reload_GripWrist(BYTE *dobj, float at[3]);  // the wrist of the hand round the grip (model space), as the animation has it

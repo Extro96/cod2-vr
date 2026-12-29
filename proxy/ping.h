@@ -196,6 +196,24 @@ static int BoltCuts(const short *re, int nRe, const short *load, int nLoad, shor
     return 1;
 }
 
+// ---- the pistols and submachine guns: each cut out of its own reload on an empty chamber ----
+#define MAG_CUTS 5
+// as MAGS_*: the magazine out, at the well, home, the slide or bolt drawn, slammed; the Webley: opened, the rounds at the cylinder,
+// in, the cases out, closed. all: that sound's length, samples
+typedef struct { const char *gun, *sound; int all; struct { int from, n; } cut[MAG_CUTS]; } maggun_t;
+static const maggun_t g_magGuns[] = {
+    { "tt30", "weap_tt30_reload", 99119, { { 14900, 9796 }, { 51794, 4213 }, { 70892, 5401 }, { 8879, 2146 }, { 90695, 7207 } } },
+    { "colt", "weap_colt_reload", 99119, { { 14900, 9796 }, { 51794, 4213 }, { 70892, 5401 }, { 8879, 2146 }, { 90695, 7207 } } },
+    { "luger", "weap_luger_reload", 97911, { { 482, 10322 }, { 37335, 3457 }, { 55706, 6475 }, { 84097, 6528 }, { 91289, 6172 } } },
+    { "mp40", "weap_mp40_reload", 109959, { { 9888, 5106 }, { 65552, 1700 }, { 67192, 6455 }, { 95481, 5728 }, { 101504, 5659 } } },
+    { "mp44", "weap_mp44_reload", 115210, { { 16214, 6718 }, { 50034, 3327 }, { 55133, 7048 }, { 88667, 3413 }, { 92022, 6321 } } },
+    { "sten", "weap_sten_reload", 122095, { { 23758, 9758 }, { 80325, 4347 }, { 90478, 7424 }, { 105860, 5272 }, { 111902, 4522 } } },
+    { "thompson", "weap_thompson_reload", 69567, { { 350, 10234 }, { 28925, 1503 }, { 36513, 8028 }, { 53171, 2395 }, { 58638, 10599 } } },
+    { "ppsh", "weap_ppsh_reload", 132300, { { 18915, 8868 }, { 45993, 4721 }, { 57054, 7332 }, { 92550, 5352 }, { 101370, 4470 } } },
+    { "pps42", "weap_ppsh42_reload", 136443, { { 21832, 10802 }, { 73686, 4812 }, { 92053, 3203 }, { 121927, 1332 }, { 123199, 9101 } } },
+    { "webley", "weap_webley_reload", 182705, { { 0, 7497 }, { 98940, 1167 }, { 102907, 6461 }, { 37122, 34761 }, { 168843, 11085 } } } };
+#define MAG_GUNS (sizeof(g_magGuns) / sizeof(g_magGuns[0]))
+
 // The ping (PING_ALL samples) and the fall (FALL_ALL). snap: the BAR's reload.
 static int PingSound(const short *last, int nLast, const short *shot, int nShot, const short *snap, int nSnap, short *out, short *fall)
 {
