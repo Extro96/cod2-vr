@@ -206,6 +206,7 @@ static wstate_t g_w[MAX_WEAPONS];
 static const spec_t *g_spec;         // the weapon in the hand, NULL = not one of ours
 static int    g_index, g_off, g_active, g_pressTaken, g_trigTaken;
 static int    g_byDom;               // GUN_OFF: the free hand is the gun hand, the other one holds the gun
+static int    g_drawn;               // the bolt in the hand has been at its stop: it chambers as that hand opens
 static int    g_hands;               // the controllers have the gun
 static int    g_away;                // GUN_AWAY: the gun is on the back
 static int    g_gripWas, g_slideHeld, g_slidePress;
@@ -655,7 +656,7 @@ void Reload_OffGrip(int down, int atPouch)
         g_slideHeld = 0;
         if (g_spec->bolt) Log("manual reload: bolt let go, turned %.0f%%, %.0f%% back", 100 * g_bolts[g_index].turn, 100 * g_bolts[g_index].pull);
         else if (g_spec->enbloc) Log("manual reload: bolt let go, it %s", s->mag == MAG_IN ? "closes" : "stays open");
-        else if (Forward()) g_slidePull = 0;   // short of its stop: it goes forward again
+        else if (Forward() && !(g_drawn && s->needRack)) g_slidePull = 0;   // short of its stop: it goes forward again
         else if (s->needRack) { Log("manual reload: slide let go (hand)"); Chamber(); }
     }
 }
@@ -1370,6 +1371,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
         back = -Dot3(d, slideR[0]);
         if (!g_slideHeld && g_gripWas && g_slidePress && dist < rcfg.slideCm * cm) {
             g_slideHeld = 1;
+            g_drawn = 0;
             g_slideStart = back;
             XR_Haptic(g_off, 0.5f, 30);
         }
@@ -1379,7 +1381,10 @@ static void Pose(BYTE *dobj, reload_in_t *in)
             if (g_slidePull > (Forward() ? 0.15f * g_spec->slideTravel : 0.1f)) { if (!g_snd.heard) g_snd.want |= MAGS_DRAW; g_snd.heard = 1; }
             else if (g_slidePull <= 0) g_snd.heard = 0;
             if (Forward()) {
-                if (g_slidePull > 0.9f * g_spec->slideTravel) { Log("manual reload: bolt back (hand)"); Chamber(); clip = 1; }
+                if (g_spec->rifle) {   // it stays in the hand, at its stop
+                    if (g_slidePull > g_spec->slideTravel) g_slidePull = g_spec->slideTravel;
+                    if (!g_drawn && g_slidePull > 0.9f * g_spec->slideTravel) { g_drawn = 1; XR_Haptic(g_off, 0.7f, 35); Log("manual reload: bolt at its stop, in the hand"); }
+                } else if (g_slidePull > 0.9f * g_spec->slideTravel) { Log("manual reload: bolt back (hand)"); Chamber(); clip = 1; }
             } else if (g_slidePull > 0.3f) g_slidePull = 0.3f;   // it is at its stop: a little give
         }
     }
