@@ -744,7 +744,7 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
                 else PoseArm(mats, s, S, H, NULL, pole, realArm, in->follow, 0);
             } else {
                 // the free hand (le), or the gun hand (ri): on the gun but when it has let go
-                int valid = gunArm ? in->domValid : in->offValid, away = valid && (gunArm ? in->gunFree : !in->twoHanded || in->gunAway), placed;
+                int valid = gunArm ? in->domValid : in->offValid, away = valid && (gunArm ? in->gunFree : !in->twoHanded || in->ownHold || in->gunAway), placed;
                 float T[3];
                 rot_t animHand, freeHand;
                 float stock = 0;

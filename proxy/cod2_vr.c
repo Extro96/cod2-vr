@@ -29,6 +29,10 @@
 #include "arms.h"
 #include "ping.h"
 
+static float Dot(const float a[3], const float b[3]);
+static void  Cross(const float a[3], const float b[3], float o[3]);
+#include "sight.h"
+
 #define DEG(x)  ((x) * (180.0f / 3.14159265f))
 #define RAD(x)  ((x) * (3.14159265f / 180.0f))
 #define PITCH 0
@@ -88,6 +92,8 @@ static struct {
     int   hipAccuracy;   // 1 = shots without aiming down the sights are as accurate as aimed ones
     float meleeSpeed;    // swing melee: m/s a part of the gun must move into someone, 0 = off
     int   meleeDamage;   // ... the damage of such a blow
+    int   straightSights; // [Controllers] StraightSights: the gun turned in the hand so that the line through its sights is the shots'
+    int   gripAtHand;     // [Controllers] GripAtHand: each gun held where its own hand is, not all at one spot
     float wofsBase[3];   // WeaponOffset* as set; wofs is this or the weapon's own line of [WeaponOffsets]
     int   instantAds;    // 1 = scoped weapons go to their zoom and back at once
     int   drawTime;      // msec at most to put a weapon away and raise the next one, 0 = the game's own
@@ -213,6 +219,8 @@ static void ReloadWeaponTuning(void)
     cfg.wofsBase[1] = GetFloat("Controllers", "WeaponOffsetRight", 5.0f);
     Reload_LoadConfig(GetInt, GetFloat);
     cfg.wofsBase[2] = GetFloat("Controllers", "WeaponOffsetUp", -7.0f);
+    cfg.straightSights = GetInt("Controllers", "StraightSights", 1);
+    cfg.gripAtHand     = GetInt("Controllers", "GripAtHand", 1);
     cfg.wPitch  = GetFloat("Controllers", "WeaponPitch", 0.0f);
     cfg.wYaw    = GetFloat("Controllers", "WeaponYaw", 0.0f);
     {
@@ -251,6 +259,9 @@ static void ApplyWeaponOffset(void)
     int own = 0;
     memcpy(cfg.wofs, cfg.wofsBase, sizeof(cfg.wofs));
     if (g_wofsName[0]) {
+        const gunsight_t *s = cfg.gripAtHand ? SightOf(g_wofsName) : NULL;
+        int i;
+        if (s) for (i = 0; i < 3; i++) cfg.wofs[i] += s->move[i];
         _snprintf(ini, sizeof(ini), "%s\\cod2_vr.ini", g_dir);
         GetPrivateProfileStringA("WeaponOffsets", g_wofsName, "", v, sizeof(v), ini);
         if (g_userIni[0]) GetPrivateProfileStringA("WeaponOffsets", g_wofsName, v, v, sizeof(v), g_userIni);
@@ -259,11 +270,12 @@ static void ApplyWeaponOffset(void)
     {
         static char logged[64];
         static int loggedOwn = -1;
+        if (cfg.gripAtHand && !own && memcmp(cfg.wofs, cfg.wofsBase, sizeof(cfg.wofs))) own = 2;
         if (strcmp(logged, g_wofsName) || own != loggedOwn) {
             strcpy(logged, g_wofsName);
             loggedOwn = own;
             if (g_wofsName[0])
-                Log("weapon offset for %s: %.1f %.1f %.1f%s", g_wofsName, cfg.wofs[0], cfg.wofs[1], cfg.wofs[2], own ? "" : " (the general one)");
+                Log("weapon offset for %s: %.1f %.1f %.1f%s", g_wofsName, cfg.wofs[0], cfg.wofs[1], cfg.wofs[2], own == 1 ? "" : own ? " (its own hand's)" : " (the general one)");
         }
     }
 }
@@ -1463,6 +1475,16 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     lo[0] -= cfg.wofs[0];
     lo[1] += cfg.wofs[1];   // left = -right
     lo[2] -= cfg.wofs[2];
+    {
+        // the line through the sights along the hand's forward, as the shots go (sight.h)
+        const gunsight_t *s = cfg.straightSights ? SightOf(ViewWeaponName()) : NULL;
+        float q[3][3];
+        if (s) {
+            SightTurn(s, cfg.mirrorLeft && inLeft, q);
+            SightApply((const float (*)[3])q, lo);
+            for (k = 0; k < 3; k++) SightApply((const float (*)[3])q, rk[k]);
+        }
+    }
     for (i = 0; i < 3; i++) org[i] = hand[i] + lo[0] * hax[0][i] + lo[1] * hax[1][i] + lo[2] * hax[2][i];
     for (k = 0; k < 3; k++)
         for (i = 0; i < 3; i++) ax[k][i] = rk[k][0] * hax[0][i] + rk[k][1] * hax[1][i] + rk[k][2] * hax[2][i];
@@ -1579,6 +1601,8 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         a.rightHanded = gunHand;
         a.gun = ViewWeaponName();
         a.follow = cfg.offFollow;
+        // the PPSh's animation has the free hand out on the drum's side, 18 cm beside the barrel's line: it stays at its controller
+        a.ownHold = a.follow && cfg.gripAtHand && a.gun && !_stricmp(a.gun, "ppsh");
         a.support = a.follow && Controls_Support() && Controls_GrenadeHand() < 0;
         memcpy(a.freeAngles, cfg.freeAngles, sizeof(a.freeAngles));
         Controls_HandInput(1 - gunHand, &a.offGrip, &a.offTrigger);
@@ -1751,18 +1775,33 @@ static __declspec(naked) void hk_StringEdGetString(void)
 // the sight line, a few centimetres above the bore (as with a real gun): the shots then follow the line through that eye
 // (they hit what the sights cover, not a little below). The other times (from the hip) they follow the bore, from the
 // muzzle. The eye counts as aiming when it is within SightReach of the barrel's line, ahead of the grip; the nearer eye
-// (the one you aim with) is taken. The crosshair is drawn on the same line.
+// (the one you aim with) is taken. The crosshair is drawn on the same line. The barrel's line is the one through the gun's
+// own sights where they are known (sight.h), else the controller's: a gun hangs up to 16 cm beside it.
 static float g_crossHitW[3];   // where the crosshair was drawn last, in the world (the shot log compares)
 static int   g_crossHitOk;
 
 static void ShotOrigin(const vr_pose_t *gun, float out[3])
 {
     float m[3], best = 1e9f;
+    float base[3];
     int i, k, pick = -1;
-    for (i = 0; i < 3; i++) m[i] = gun->pos[i] + gun->axis[0][i] * cfg.muzzleDist;
+    const gunsight_t *s = cfg.straightSights ? SightOf(ViewWeaponName()) : NULL;
+    memcpy(base, gun->pos, sizeof(base));
+    if (s) {
+        int mirrored = cfg.mirrorLeft && !Controls_DominantHand();
+        float q[3][3], d[3];
+        SightTurn(s, 0, q);
+        d[0] = s->at[0] - cfg.wofs[0];
+        d[1] = s->at[1] + cfg.wofs[1];   // left = -right
+        d[2] = s->at[2] - cfg.wofs[2];
+        SightApply((const float (*)[3])q, d);
+        if (mirrored) d[1] = -d[1];
+        for (i = 0; i < 3; i++) base[i] += (gun->axis[1][i] * d[1] + gun->axis[2][i] * d[2]) / cfg.worldScale;
+    }
+    for (i = 0; i < 3; i++) m[i] = base[i] + gun->axis[0][i] * cfg.muzzleDist;
     for (k = 0; k < 2; k++) {
         float r[3], along, perp[3], d;
-        for (i = 0; i < 3; i++) r[i] = g_eyes[k].pos[i] - gun->pos[i];
+        for (i = 0; i < 3; i++) r[i] = g_eyes[k].pos[i] - base[i];
         along = Dot(r, gun->axis[0]);
         if (along > 0.05f) continue;   // the eye is behind the grip when aiming: not past it
         for (i = 0; i < 3; i++) perp[i] = r[i] - gun->axis[0][i] * along;

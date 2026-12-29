@@ -21,6 +21,7 @@ typedef struct {
     float offAxis[3][3];
     int   offValid;         // the other controller is tracked
     int   twoHanded;        // it holds the handguard (its hand stays as the animation has it)
+    int   ownHold;          // ... or stays at its controller while it does (the animation's place is too far from it)
     int   rightHanded;
     float worldScale;       // game units per metre
     float shoulderDown, shoulderSide, shoulderBack;   // cm from the eyes ([Hands])
