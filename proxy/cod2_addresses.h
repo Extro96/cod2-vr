@@ -109,6 +109,8 @@
 #define ADDR_CG_OffhandThrow_call  0x004bb168
 #define ADDR_CG_PlayEntitySound    0x004a34a0
 #define WEAPONINFO_OFS_pullbackSound 0xdc
+#define ADDR_FS_ReadFile           0x0041d800   // int (const char *path, void **buf), cdecl: the length, -1 = none; from the .iwd files too
+#define ADDR_FS_FreeFile           0x0041d8c0   // void (void *buf), cdecl
 #define ADDR_soundAliases          0x00745d30   // [1024], by name hash (0x4282e0): name +0, next +0xc
 #define WEAPONINFO_SIZE            0x1b8
 #define DOBJ_OFS_skel              0x04

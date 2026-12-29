@@ -1950,16 +1950,6 @@ static void PlayPlayerSound(DWORD snd)
     }
 }
 
-static void PinSound(void)
-{
-    int w = ViewWeaponIndex(), snd;
-    if (!Controls_PinPulled() || !InLevel() || w <= 0 || w > MEM(int, ADDR_bg_numWeapons)) return;
-    snd = MEM(int, ADDR_weaponInfo + w * WEAPONINFO_SIZE + WEAPONINFO_OFS_pullbackSound);
-    if (!snd) snd = FindSound("weap_fraggrenade_pin");   // the German and Russian ones have none: the American one's
-    Log("grenade: pin sound %s", snd ? "played" : "missing");
-    if (snd) PlayPlayerSound(snd);
-}
-
 // A sound of this level the game has in memory as 44.1 kHz, 16 bits, one channel: its data (format, samples, bytes, rate, bits,
 // channels, count, block, samples). A name's list: name, sounds, count, next; a sound: 0x44 bytes, its file at +0xc; a file: name,
 // data, 0, loaded.
@@ -1986,6 +1976,7 @@ static void PlayMade(made_t *m)
             m->file[0] = m->alias[0] = m->list[0] = (DWORD)m->like;
             m->file[1] = (DWORD)m->data; m->file[3] = 1;
             m->alias[3] = (DWORD)m->file;
+            if (m->alias[15]) { Log("sound: %s waits %d ms in the game, not here", m->like, (int)m->alias[15]); m->alias[15] = 0; }   // startdelay: for its animation
             m->list[1] = (DWORD)m->alias; m->list[2] = 1; m->list[3] = 0;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1993,6 +1984,52 @@ static void PlayMade(made_t *m)
         return;
     }
     PlayPlayerSound((DWORD)m->list);
+}
+
+// A sound file of the game, 44.1 kHz, 16 bits, one channel: its samples, to be kept. Returns how many, 0 = not such a file.
+static int WavFile(const char *name, short **out)
+{
+    BYTE *file = NULL, *p;
+    int len = ((int (__cdecl *)(const char *, void **))ADDR_FS_ReadFile)(name, (void **)&file), n = 0, ok = 0;
+    if (len <= 0 || !file) return 0;
+    if (len > 44 && !memcmp(file, "RIFF", 4) && !memcmp(file + 8, "WAVE", 4)) for (p = file + 12; p + 8 <= file + len; p += 8 + ((MEM(DWORD, p + 4) + 1) & ~1u)) {
+        DWORD size = MEM(DWORD, p + 4);
+        if (size > (DWORD)(file + len - p - 8)) break;
+        if (!memcmp(p, "fmt ", 4)) ok = size >= 16 && MEM(WORD, p + 8) == 1 && MEM(WORD, p + 10) == 1 && MEM(DWORD, p + 12) == 44100 && MEM(WORD, p + 22) == 16;
+        else if (!memcmp(p, "data", 4)) {
+            if (ok && size && (*out = (short *)malloc(size)) != NULL) { memcpy(*out, p + 8, size); n = size / 2; }
+            break;
+        }
+    }
+    ((void (__cdecl *)(void *))ADDR_FS_FreeFile)(file);
+    return n;
+}
+
+// The pin's sound, from its first click on: the game's starts with 0.38 s of silence, for its animation. The German and Russian
+// grenades have none: the American one's.
+static void PinSound(void)
+{
+    static made_t pin;
+    if (!Controls_PinPulled() || !InLevel()) return;
+    if (!pin.pcm) {
+        __try {
+            DWORD d = SoundData("weap_fraggrenade_pin");
+            int n = d ? MEM(DWORD, d + 8) / 2 : 0, i;
+            const short *from = d ? MEM(const short *, d + 4) : NULL;
+            for (i = 0; i < n && abs(from[i]) < 1600; i++) ;
+            i = i > 60 ? i - 60 : 0;
+            if (n - i > 2000 && (pin.pcm = (short *)malloc((n - i) * sizeof(short))) != NULL) {
+                memcpy(pin.pcm, from + i, (n - i) * sizeof(short));
+                pin.like = "weap_fraggrenade_pin";
+                pin.count = n - i;
+                Log("grenade: the pin's sound, without its first %d ms", i * 10 / 441);
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            Log("grenade: fault in the pin's sound");
+        }
+    }
+    Log("grenade: pin sound %s", pin.pcm ? "played" : "missing");
+    PlayMade(&pin);
 }
 
 // The Garand worked by hand (reload.c): the bolt's cracks, the clip's ping, the clip on the ground, a new one in, the bolt shut. Made
@@ -2106,10 +2143,10 @@ static void BoltSounds(void)
 }
 
 // A pistol's or submachine gun's reload by hand: its own sound of it, cut into what each movement is heard to do (g_magGuns); each on
-// two channels in turn, so that the next never cuts the last. On the ground: a grenade's bounce, a pistol's case.
+// two channels in turn, so that the next never cuts the last. On the ground: a gun dropped, a pistol's case.
 static void MagSounds(void)
 {
-    static made_t made[MAG_GUNS][MAG_CUTS][2], ground, cases;
+    static made_t made[MAG_GUNS][MAG_CUTS][2], ground[2][2], cases;
     static int turn;
     static DWORD next;
     static const char *const name[] = { "magazine out", "magazine at the well", "magazine home", "bolt drawn", "bolt shut", "on the ground", "cases on the ground" };
@@ -2122,7 +2159,7 @@ static void MagSounds(void)
         const maggun_t *m = &g_magGuns[g];
         next = GetTickCount() + 2000;
         __try {
-            DWORD d = SoundData(m->sound), l, f, n;
+            DWORD d = SoundData(m->sound), n;
             if (d && (int)(MEM(DWORD, d + 8) / 2) == m->all) for (i = MAG_CUTS - 1; i >= 0; i--) {
                 const short *from = MEM(const short *, d + 4) + m->cut[i].from;
                 short *p = (short *)malloc(m->cut[i].n * sizeof(short));
@@ -2137,17 +2174,28 @@ static void MagSounds(void)
                 }
             }
             Log("manual reload: the %s's sounds %s", gun, made[g][0][0].pcm ? "made" : d ? "are not the ones expected" : "are not in this level");
-            l = ground.pcm ? 0 : FindSound("grenade_bounce_concrete");
-            f = l && MEM(DWORD, l + 4) ? MEM(DWORD, MEM(DWORD, l + 4) + 0x0c) : 0;
-            d = f && MEM(DWORD, f + 0x0c) == 1 ? MEM(DWORD, f + 4) : 0;
-            if (d && MEM(DWORD, d) == 1 && MEM(DWORD, d + 0x0c) == 22050 && MEM(DWORD, d + 0x10) == 16 && MEM(DWORD, d + 0x14) == 1) {
-                const short *from = MEM(const short *, d + 4);
-                n = MEM(DWORD, d + 8) / 2;
-                if (n > 1 && n < 22050 && (ground.pcm = (short *)calloc(n * 2, sizeof(short))) != NULL) {
-                    for (k = 0; k < (int)(n - 1) * 2; k++) ground.pcm[k] = (short)((k & 1 ? (from[k / 2] + from[k / 2 + 1]) / 2 : from[k / 2]) * 0.45f);
-                    ground.like = "weap_fraggrenade_pin";
-                    ground.count = n * 2;
+            if (!ground[0][0].pcm) for (i = 0; i < 4; i++) {
+                // a gun dropped, that the game has but never plays: the first strike of each of its two; a pistol's magazine higher
+                static const struct { const char *file; int from, n; } drop[2] = { { "sound/misc/gun_drop01.wav", 0, 10600 }, { "sound/misc/gun_drop02.wav", 0, 13200 } };
+                static short *wav[2];
+                static int count[2];
+                const int f = i & 1;
+                const float up = i < 2 ? 1.35f : 1.1f;
+                float top = 1;
+                short *p;
+                if (i < 2) count[f] = WavFile(drop[f].file, &wav[f]);
+                n = (int)(drop[f].n / up) - 2;
+                if (count[f] < drop[f].from + drop[f].n || (p = (short *)malloc(n * sizeof(short))) == NULL) continue;
+                for (k = 0; k < (int)n; k++) {
+                    float at = drop[f].from + k * up;
+                    int a = (int)at;
+                    p[k] = (short)(wav[f][a] + (wav[f][a + 1] - wav[f][a]) * (at - a));
+                    if (fabsf((float)p[k]) > top) top = fabsf((float)p[k]);
                 }
+                Cut(p, n, 20, 2600, 15000, p);
+                ground[i / 2][f].like = "weap_fraggrenade_pin";   // (its volume and channel)
+                ground[i / 2][f].count = n;
+                ground[i / 2][f].pcm = p;
             }
             if (!cases.pcm && (d = SoundData("shell_eject_pistol")) != 0) {
                 n = MEM(DWORD, d + 8) / 2;
@@ -2157,7 +2205,7 @@ static void MagSounds(void)
                     cases.count = n;
                 }
             }
-            Log("manual reload: on the ground: %s, cases: %s", ground.pcm ? "made" : "none", cases.pcm ? "made" : "none");
+            Log("manual reload: on the ground: %s, cases: %s", ground[0][0].pcm && ground[1][1].pcm ? "made" : "none", cases.pcm ? "made" : "none");
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             Log("manual reload: fault in the %s's sounds", gun);
         }
@@ -2165,7 +2213,7 @@ static void MagSounds(void)
     for (i = 0; i < 7; i++) {
         made_t *m;
         if (!(want >> i & 1)) continue;
-        m = i == 5 ? &ground : i == 6 ? &cases : &made[g][i][turn++ & 1];
+        m = i == 5 ? &ground[strcmp(g_magGuns[g].gun, "tt30") && strcmp(g_magGuns[g].gun, "colt") && strcmp(g_magGuns[g].gun, "luger") && strcmp(g_magGuns[g].gun, "webley")][turn++ & 1] : i == 6 ? &cases : &made[g][i][turn++ & 1];
         Log("manual reload: sound of the %s, %s%s", gun, name[i], m->pcm ? "" : ": none in this level");
         PlayMade(m);
     }
