@@ -37,7 +37,7 @@ void Proxy_SetTrigger(int verts);         // the gun's surface with so many vert
 // top, the way its bullet points, up out of the magazine; half the magazine's width there; the round (CAL_*, scale: a model made larger).
 enum { CAL_45, CAL_9, CAL_762TT, CAL_792K, CAL_30C, CAL_792, CAL_762R, CAL_3006, CAL_303 };
 typedef struct { int verts, cal; float scale, half, at[3], fwd[3], up[3]; } magmouth_t;
-typedef struct { const magmouth_t *mouth; int rounds; float m[3][4]; } magtop_t;   // m: from the magazine's bone to the gun's (3 rows)
+typedef struct { const magmouth_t *mouth; const float *axis; int rounds; float m[3][4]; } magtop_t;   // axis: along the magazine, to its mouth; m: from the magazine's bone to the gun's (3 rows)
 void Proxy_SetMagTop(const magtop_t *t);   // magmesh.h: the rounds seen at the mouth of a magazine out of the gun, NULL = none
 void Proxy_SetHandle(int verts, const float at[3], float travel, float pull, float tint);   // the Bren's cocking handle; verts 0 = none
 void Proxy_SetTint(const tintpart_t *parts, float alpha, int through);   // the same: these (verts 0 at the end) drawn over in yellow, through what hides them or not, NULL = none

@@ -280,7 +280,7 @@ static mesh_t g_magMesh;
 void Proxy_SetMagTop(const magtop_t *t)
 {
     const magmouth_t *o;
-    float x[3], y[3], z[3], l, r, side, drop, m[3][3], at[3], hw;
+    float x[3], y[3], z[3], l, r, side, drop, raked, m[3][3], at[3], hw;
     int i, k, first;
     if (!t || !t->mouth || !t->mouth->verts) { g_magTop.mouth = NULL; return; }
     g_magTop = *t;
@@ -298,11 +298,13 @@ void Proxy_SetMagTop(const magtop_t *t)
     side = hw - 0.04f - r;   // two rows of rounds: how far each is from the middle
     side = side < 0 ? 0 : side > 0.85f * r ? 0.85f * r : side;
     drop = 2 * sqrtf(r * r - side * side);
+    raked = (t->axis[0] * x[0] + t->axis[1] * x[1] + t->axis[2] * x[2]) / (t->axis[0] * z[0] + t->axis[1] * z[1] + t->axis[2] * z[2]);
     for (k = 0; k < 2 && k < t->rounds; k++) {
         float s = (t->rounds - k) & 1 ? side : -side, up = (k ? 0.7f * r - drop : 0.7f * r);
         first = g_magMesh.nv;
-        Cartridge(&g_magMesh, o->cal, o->scale);
+        Cartridge(&g_magMesh, o->cal, k && raked > 0.1f ? 0.9f * o->scale : o->scale);   // (a pistol's magazine is only just long enough)
         for (i = 0; i < 3; i++) at[i] = o->at[i] + y[i] * s + z[i] * up;
+        if (k) for (i = 0; i < 3; i++) at[i] -= x[i] * 0.75f * drop * raked;   // the lower one follows a raked magazine: its tip came out of the front
         Place(&g_magMesh, first, (const float (*)[3])m, at);
     }
     {   // the lips, over the case
