@@ -399,10 +399,102 @@ done:
     return hr;
 }
 
+// The Kar98k's trigger and its guard, two bent strips of metal in the j_gun's frame: x, z along each; its middle at y = 0. Their
+// texture is that of the receiver's edge (weapon_kar98_c).
+#define GUARD_N 10
+#define TRIGGER_N 5
+#define STRIP_VERTS ((GUARD_N + TRIGGER_N) * 8)
+#define STRIP_TRIS ((GUARD_N + TRIGGER_N - 2) * 8)
+static int g_trigger;
+void Proxy_SetTrigger(int verts) { g_trigger = verts; }
+
+typedef struct { float pos[3], normal[3], along[3], across[3], uv[2]; } stripvert_t;
+static void StripMesh(const float (*p)[2], int n, float half, float thick, stripvert_t *v, WORD *ix, int first)
+{
+    int i, k, e;
+    for (i = 0; i < n; i++) {
+        const float *a = p[i ? i - 1 : 0], *b = p[i < n - 1 ? i + 1 : i];
+        float dx = b[0] - a[0], dz = b[1] - a[1], l = sqrtf(dx * dx + dz * dz);
+        dx /= l; dz /= l;
+        for (k = 0; k < 4; k++) for (e = 0; e < 2; e++) {   // the four faces, two edges each: in, left, out, right
+            static const float side[4][2][2] = { { { -1, 1 }, { 1, 1 } }, { { 1, 1 }, { 1, -1 } }, { { 1, -1 }, { -1, -1 } }, { { -1, -1 }, { -1, 1 } } };
+            stripvert_t *o = &v[(i * 4 + k) * 2 + e];
+            float t = side[k][e][1] * thick / 2, m = k == 0 ? 1.0f : k == 2 ? -1.0f : 0;
+            memset(o, 0, sizeof(*o));
+            o->pos[0] = p[i][0] - dz * t; o->pos[1] = side[k][e][0] * half; o->pos[2] = p[i][1] + dx * t;
+            o->normal[0] = -dz * m; o->normal[1] = k == 1 ? 1.0f : k == 3 ? -1.0f : 0; o->normal[2] = dx * m;
+            o->along[0] = dx; o->along[2] = dz;
+            o->across[0] = o->normal[1] * dz; o->across[1] = m; o->across[2] = -o->normal[1] * dx;
+            o->uv[0] = 0.75f + 0.23f * i / (n - 1); o->uv[1] = e ? 0.132f : 0.116f;
+            if (i < n - 1 && !e) {
+                WORD c = (WORD)(first + (i * 4 + k) * 2), d = (WORD)(c + 8);
+                *ix++ = c; *ix++ = (WORD)(c + 1); *ix++ = d; *ix++ = (WORD)(c + 1); *ix++ = (WORD)(d + 1); *ix++ = d;
+            }
+        }
+    }
+}
+
+static void Trigger(IDirect3DDevice9 *d)
+{
+    static const float guard[GUARD_N][2] = { { -8.15f, -1.40f }, { -8.02f, -1.95f }, { -7.76f, -2.36f }, { -7.35f, -2.63f }, { -6.80f, -2.75f },
+                                             { -6.10f, -2.75f }, { -5.56f, -2.60f }, { -5.22f, -2.26f }, { -5.04f, -1.78f }, { -4.92f, -1.15f } };
+    static const float trigger[TRIGGER_N][2] = { { -6.60f, -1.15f }, { -6.66f, -1.50f }, { -6.68f, -1.80f }, { -6.62f, -2.08f }, { -6.46f, -2.34f } };
+    static stripvert_t src[STRIP_VERTS];
+    static WORD ix[STRIP_TRIS * 3];
+    static BYTE out[128 * STRIP_VERTS];
+    static int made;
+    IDirect3DVertexDeclaration9 *decl = NULL;
+    IDirect3DVertexBuffer9 *vb = NULL;
+    IDirect3DIndexBuffer9 *ib = NULL;
+    D3DVERTEXELEMENT9 e[MAXD3DDECLLENGTH + 1];
+    UINT n = MAXD3DDECLLENGTH + 1, k, off = 0, stride = 0;
+    int i, c;
+    if (!made) {
+        made = 1;
+        StripMesh(guard, GUARD_N, 0.20f, 0.10f, src, ix, 0);
+        StripMesh(trigger, TRIGGER_N, 0.10f, 0.13f, src + GUARD_N * 8, ix + (GUARD_N - 1) * 24, GUARD_N * 8);
+    }
+    if (FAILED(IDirect3DDevice9_GetVertexDeclaration(d, &decl)) || !decl) return;
+    if (FAILED(IDirect3DVertexDeclaration9_GetDeclaration(decl, e, &n))) n = 0;
+    IDirect3DVertexDeclaration9_Release(decl);
+    IDirect3DDevice9_GetStreamSource(d, 0, &vb, &off, &stride);
+    IDirect3DDevice9_GetIndices(d, &ib);
+    if (n > 1 && vb && stride && stride <= 128) {
+        memset(out, 0, stride * STRIP_VERTS);
+        for (k = 0; k + 1 < n; k++) {
+            int size = e[k].Type <= D3DDECLTYPE_FLOAT4 ? e[k].Type + 1 : 0;
+            if (e[k].Stream || e[k].Offset + (size ? size : 1) * 4 > (int)stride) continue;
+            for (i = 0; i < STRIP_VERTS; i++) {
+                float f[4] = { 0, 0, 0, 1 };
+                BYTE *at = out + stride * i + e[k].Offset;
+                switch (e[k].Usage) {
+                case D3DDECLUSAGE_POSITION: memcpy(f, src[i].pos, 12); break;
+                case D3DDECLUSAGE_NORMAL: memcpy(f, src[i].normal, 12); break;
+                case D3DDECLUSAGE_TANGENT: memcpy(f, src[i].along, 12); break;
+                case D3DDECLUSAGE_BINORMAL: memcpy(f, src[i].across, 12); break;
+                case D3DDECLUSAGE_TEXCOORD: if (e[k].UsageIndex) continue; memcpy(f, src[i].uv, 8); break;
+                case D3DDECLUSAGE_COLOR: break;
+                default: continue;
+                }
+                if (e[k].Type == D3DDECLTYPE_D3DCOLOR || e[k].Type == D3DDECLTYPE_UBYTE4N) *(DWORD *)at = 0xffffffff;
+                else for (c = 0; c < size; c++) ((float *)at)[c] = e[k].Usage == D3DDECLUSAGE_COLOR ? 1.0f : f[c];
+            }
+        }
+        o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);
+        IDirect3DDevice9_DrawIndexedPrimitiveUP(d, D3DPT_TRIANGLELIST, 0, STRIP_VERTS, STRIP_TRIS, ix, D3DFMT_INDEX16, out, stride);
+        o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
+        IDirect3DDevice9_SetStreamSource(d, 0, vb, off, stride);   // (that call forgets them)
+        IDirect3DDevice9_SetIndices(d, ib);
+    }
+    if (vb) IDirect3DVertexBuffer9_Release(vb);
+    if (ib) IDirect3DIndexBuffer9_Release(ib);
+}
+
 static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
 {
     const int *n = g_gunPass ? g_twoSided : NULL;
     HRESULT hr;
+    if (g_gunPass && g_trigger && g_trigger == (int)numV) Trigger(d);
     if (g_gunPass && g_copies.verts && g_copies.verts == (int)numV) {
         o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);
         hr = Copies(d, type, base, minV, numV, start, prims);

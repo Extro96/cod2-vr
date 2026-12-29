@@ -1480,6 +1480,11 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         Proxy_SetMirrorGun(1);
     } else Proxy_SetMirrorGun(0);
     {
+        // the Kar98k's view models have neither trigger nor guard: the game's own hand hid it
+        const char *name = ViewWeaponName();
+        Proxy_SetTrigger(name && (!_stricmp(name, "kar98k") || !_stricmp(name, "kar98k_sniper")) ? 1216 : 0);
+    }
+    {
         // the magazine and the slide of a gun reloaded by hand (reload.c)
         vr_pose_t off;
         int w = ViewWeaponIndex();

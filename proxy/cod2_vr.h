@@ -32,6 +32,7 @@ typedef struct { int verts, first, tris; } tintpart_t;   // some triangles of th
 // cartridge made here in its place (with that surface's texture, a Mosin-Nagant clip's). NULL = none
 typedef struct { int verts, skip, own, n; float m[10][3][4]; } guncopies_t;
 void Proxy_SetCopies(const guncopies_t *c);
+void Proxy_SetTrigger(int verts);         // the gun's surface with so many vertices has no trigger and no guard: drawn with it (0 = none)
 void Proxy_SetTint(const tintpart_t *parts, float alpha, int through);   // the same: these (verts 0 at the end) drawn over in yellow, through what hides them or not, NULL = none
 void Proxy_SetMirrorGun(int on);   // d3d9_proxy.c: the view weapon is drawn mirrored this frame (its cull mode flipped)
 float VR_MoveYawOffset(void);    // degrees from the aim's yaw to the head's: the stick walks where you look
