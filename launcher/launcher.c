@@ -213,6 +213,8 @@ static option_t g_modOpts[] = {
       "ManualReload", 2, { L"Off", L"On" }, { "BoltAction=0", "BoltAction=1" }, 0, 0, 0, 0, NULL, SOON_LATER },
     { L"Blinking parts", L"With manual reload: the part to take next blinks in yellow (the magazine of an empty gun, the slide held back).",
       "ManualReload", 2, { L"Off", L"On" }, { "Blink=0", "Blink=1" }, 1 },
+    { L"Bolt closes by itself", L"With manual reload, on a bolt action rifle: how far down the lever has to be for the bolt to lock by itself, in your hand or let go. A share of each rifle's own lever travel. Off: all the way by hand.",
+      "ManualReload", 4, { L"Off", L"Last quarter", L"Halfway down", L"Almost at once" }, { "BoltLockZone=0", "BoltLockZone=25", "BoltLockZone=50", "BoltLockZone=75" }, 2 },
     { L"Custom difficulty", L"A difficulty the original game does not have.", "Mods", 5, { L"Normal", L"Real life", L"Perma death", L"Real life + perma death", L"God mode" },
       { "Difficulty=0", "Difficulty=1", "Difficulty=2", "Difficulty=3", "Difficulty=4" }, 0, 0, 0, 0, g_difficultyHints, SOON_LATER },
     { L"Blood", L"Off: no blood. On: the game's own blood. Gore: much more blood, spraying and falling from every hit.",
@@ -221,7 +223,7 @@ static option_t g_modOpts[] = {
       "Mods", 3, { L"Off", L"Full reserve", L"No reloading" }, { "InfiniteAmmo=0", "InfiniteAmmo=1", "InfiniteAmmo=2" }, 0, 0, 0, 0, NULL, SOON_LATER },
 };
 #define NUM_MOD (int)(sizeof(g_modOpts) / sizeof(g_modOpts[0]))
-#define MOD_DIFFICULTY 3
+#define MOD_DIFFICULTY 4
 
 static char g_dir[MAX_PATH], g_gameIni[MAX_PATH], g_userIni[MAX_PATH];
 static int  g_haveGame, g_haveMod;

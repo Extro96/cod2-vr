@@ -179,7 +179,7 @@ enum { MAG_IN, MAG_OUT, MAG_HELD, MAG_PUSH };   // MAG_PUSH: in the well, the pa
 #define PUSH_SLACK 1.5f     // cm the hand comes back before it pushes again (a hand that trembles does not push)
 typedef struct { int mag, needRack, kept, rounds; } wstate_t;   // kept: the magazine is the gun's own, with so many rounds
 
-static struct { int enabled, simulate, simWeapon, simFree, blink; float insertCm, slideCm, pushCm, flick; } rcfg;
+static struct { int enabled, simulate, simWeapon, simFree, blink; float insertCm, slideCm, pushCm, flick, boltZone; } rcfg;
 static wstate_t g_w[MAX_WEAPONS];
 static const spec_t *g_spec;         // the weapon in the hand, NULL = not one of ours
 static int    g_index, g_off, g_active, g_pressTaken, g_trigTaken;
@@ -239,6 +239,8 @@ void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*g
     rcfg.slideCm  = getFloat("ManualReload", "SlideRadius", 10.0f);
     rcfg.pushCm   = getFloat("ManualReload", "PushTravel", 2.5f);
     rcfg.blink    = getInt("ManualReload", "Blink", 1);
+    rcfg.boltZone = getFloat("ManualReload", "BoltLockZone", 50.0f) / 100.0f;
+    if (rcfg.boltZone > 0.75f) rcfg.boltZone = 0.75f;   // (more would not leave it open)
     if (rcfg.simulate == 4) {
         static const float at[SIM_SHOTS] = { 0.7f, 2.9f, 3.5f, 4.0f, 5.5f, 6.5f, 7.12f, 10.6f, 12.7f, 13.4f, 14.6f, 18.3f, 18.65f, 19.0f, 20.8f };
         memcpy(g_simShots, at, sizeof(at));
@@ -1534,17 +1536,17 @@ void Reload_SimInput(vr_input_t *in, int dom)
         }
         return;
     }
-    if (rcfg.simulate == 10) {   // a bolt action rifle. SimFree=1: the gun hand does it, the other one holds the gun; +2: its last round, a clip left half way; +4: a clip dropped; +8: the gun rolled
+    if (rcfg.simulate == 10) {   // a bolt action rifle. SimFree=1: the gun hand does it, the other one holds the gun; +2: its last round, a clip left half way; +4: a clip dropped; +8: the gun rolled; +16, +32: the bolt let go short
         // 0.9 fired, 1.1 the trigger again (nothing); the bolt open 1.9 .. 3.4, let go, shut 4.4 .. 5.4; 5.7 fired; open again 6.2 .. 7.0;
         // (round by round: held from 7.8 to 10.95, down over the opening five times from 8.8; +4: let go after two)
         // a clip taken 7.8, on the gun 9.4, pushed down 10.0 .. 10.8; shut 11.4 .. 12.4; opened and shut unfired 13 .. 15.4; fired 16.5
         static const struct { float t, turn, pull; int grip, at; } way[] = {   // at: 1 = the bolt, 2 = the clip, 0 = away, 3 = the waist
             { 0, 0, 0, 0, 0 }, { 1.5f, 0, 0, 0, 1 }, { 1.9f, 0, 0, 1, 1 }, { 2.3f, 1, 0, 1, 1 }, { 2.5f, 1, 0, 1, 1 }, { 2.9f, 1, 1.05f, 1, 1 }, { 3.2f, 1, 1.0f, 0, 1 }, { 3.6f, 1, 1.0f, 0, 0 },
-            { 4.0f, 1, 1, 0, 1 }, { 4.3f, 1, 1, 1, 1 }, { 4.7f, 1, -0.05f, 1, 1 }, { 4.8f, 1, -0.05f, 1, 1 }, { 5.1f, -0.05f, 0, 1, 1 }, { 5.4f, 0, 0, 0, 1 }, { 5.6f, 0, 0, 0, 0 },
+            { 4.0f, 1, 1, 0, 1 }, { 4.3f, 1, 1, 1, 1 }, { 4.7f, 1, -0.20f, 1, 1 }, { 4.8f, 1, -0.20f, 1, 1 }, { 5.1f, -0.05f, -0.20f, 1, 1 }, { 5.4f, 0, 0, 0, 1 }, { 5.6f, 0, 0, 0, 0 },
             { 6.0f, 0, 0, 0, 1 }, { 6.2f, 0, 0, 1, 1 }, { 6.5f, 1, 0, 1, 1 }, { 6.6f, 1, 0, 1, 1 }, { 6.9f, 1, 1.05f, 1, 1 }, { 7.1f, 1, 1, 0, 1 }, { 7.6f, 0, 0, 0, 3 }, { 7.8f, 0, 0, 1, 3 }, { 8.2f, 0, 0, 1, 3 },
             { 8.8f, 0.13f, 0, 1, 2 }, { 9.4f, 0.044f, 0, 1, 2 }, { 9.8f, 0.044f, 0, 0, 2 }, { 10.0f, 0.044f, 0, 0, 2 }, { 10.7f, -0.01f, 0, 0, 2 }, { 10.9f, 0, 0, 0, 0 },
-            { 11.2f, 1, 1, 0, 1 }, { 11.4f, 1, 1, 1, 1 }, { 11.8f, 1, -0.05f, 1, 1 }, { 11.9f, 1, -0.05f, 1, 1 }, { 12.2f, -0.05f, 0, 1, 1 }, { 12.4f, 0, 0, 0, 1 }, { 13.0f, 0, 0, 1, 1 }, { 13.3f, 1, 0, 1, 1 }, { 13.4f, 1, 0, 1, 1 },
-            { 13.7f, 1, 1.05f, 1, 1 }, { 14.6f, 1, 1, 1, 1 }, { 15.0f, 1, -0.05f, 1, 1 }, { 15.1f, 1, -0.05f, 1, 1 }, { 15.4f, -0.05f, 0, 1, 1 }, { 15.7f, 0, 0, 0, 1 }, { 16.0f, 0, 0, 0, 0 }, { 40.0f, 0, 0, 0, 0 } };
+            { 11.2f, 1, 1, 0, 1 }, { 11.4f, 1, 1, 1, 1 }, { 11.8f, 1, -0.20f, 1, 1 }, { 11.9f, 1, -0.20f, 1, 1 }, { 12.2f, -0.05f, -0.20f, 1, 1 }, { 12.4f, 0, 0, 0, 1 }, { 13.0f, 0, 0, 1, 1 }, { 13.3f, 1, 0, 1, 1 }, { 13.4f, 1, 0, 1, 1 },
+            { 13.7f, 1, 1.05f, 1, 1 }, { 14.6f, 1, 1, 1, 1 }, { 15.0f, 1, -0.20f, 1, 1 }, { 15.1f, 1, -0.20f, 1, 1 }, { 15.4f, -0.05f, -0.20f, 1, 1 }, { 15.7f, 0, 0, 0, 1 }, { 16.0f, 0, 0, 0, 0 }, { 40.0f, 0, 0, 0, 0 } };
         static const float at[] = { 0.8f, 1.3f, 2.4f, 3.1f, 3.8f, 5.5f, 5.95f, 7.3f, 8.4f, 9.7f, 10.9f, 12.6f, 14.0f, 15.8f, 17.0f, 17.6f };
         static int n;
         int clip, reserve, k = 0, m;
@@ -1578,8 +1580,15 @@ void Reload_SimInput(vr_input_t *in, int dom)
         {
             float p[2][3];
             for (m = 0; m < 2; m++) {
+                float up = way[k + m].turn;
                 float a = (rcfg.simFree & 2) && way[k + m].at == 2 && way[k + m].turn < 0.01f ? 0.033f : way[k + m].turn, b = way[k + m].pull;
                 if (way[k + m].at == 2 && g_forms[g_specs[rcfg.simWeapon].bolt - 1].single) a = t < 8.8f ? 0.07f : 0.03f + 0.037f * cosf((t - 8.8f) * 6.2831853f / 0.42f);
+                if (rcfg.simFree & 16) {   // shut too short: 40% up in the hand; let go at 70%, taken again, turned down to 40%
+                    if (up < 0.01f && way[k + m].t > 5.0f && way[k + m].t < 5.5f) a = 0.40f;
+                    if (up < 0.01f && way[k + m].t > 12.1f && way[k + m].t < 13.1f) a = 0.70f;
+                    if (way[k + m].t > 13.2f && way[k + m].t < 16.0f) { a = 0.40f; b = 0; }
+                }
+                if ((rcfg.simFree & 32) && way[k + m].t > 13.2f && way[k + m].t < 16.0f) { a = 0.40f; b = 0; }   // the shut bolt a little up, let go
                 if (way[k + m].at == 1 && g_simWellOk) {
                     float e[3], z[3], v[3];
                     BoltKnob(0, 0, z); BoltKnob(a, b, e);

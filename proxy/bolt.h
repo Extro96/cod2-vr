@@ -11,6 +11,8 @@
 //                                    count. Round by round, the hand takes all that are missing: each time it goes down over the
 //                                    opening one goes in, then it comes up for the next. After the last one it is free; it can
 //                                    open earlier, the rounds left in it are still on the belt
+//                                    ([ManualReload] BoltLockZone: turned down to within that share of its own rifle's turn, or let
+//                                    go there, it finishes by itself)
 //   shut and turned down             a round is in the chamber: ready
 //
 // Either hand does all this. The game has a bit a weapon for "fired, the bolt not worked yet" (playerState weaponrechamber, in its
@@ -30,6 +32,10 @@ static struct {
     int   sounds;
     int   strip;            // the empty clip still on the gun
     int   armed;            // round by round: the hand was up since the last one, there is one between its fingers
+    float top;              // how far up it was since it was last shut
+    int   snap;             // going down by itself
+    int   kept;             // it did, still in the hand: a little lift does not open it again
+    LONGLONG last;
     float shut[3];          // the handle of the shut bolt (model space), for the simulation
     loose_t clip, round;    // thrown out: the empty clip, a round that was not fired
     loose_t brass;          // the case, never drawn (the game's own is seen): when it is heard on the ground
@@ -281,19 +287,45 @@ static void BoltWork(BYTE *dobj, animMat_t *mats, reload_in_t *in, const float *
                 memcpy(g_blt.palm0, p, sizeof(p));
             }
         }
-        if (!g_blt.up || b->pull <= 0.04f) {
+        if (!g_blt.snap && (!g_blt.up || b->pull <= 0.04f)) {
             float y = g_blt.knob0[1] + p[1] - g_blt.palm0[1] - g_spec->boltAt[1], z = g_blt.knob0[2] + p[2] - g_blt.palm0[2] - g_spec->boltAt[2], t;
             if (y * y + z * z > 0.25f) {
                 t = (atan2f(Form()->knob[2], Form()->knob[1]) - atan2f(z, y)) * 57.29578f;
                 if (t < -180) t += 360;
                 if (t > 180) t -= 360;
                 t /= Form()->turn;
+                if (g_blt.kept) {   // from where the hand went down to
+                    if (t < 0 || t > 0.25f) { g_blt.kept = t < 0; BoltKnob(0, 0, g_blt.knob0); memcpy(g_blt.palm0, p, sizeof(p)); }
+                    t = 0;
+                }
                 b->turn = t < 0.06f ? 0 : t > 1 ? 1 : t;
             }
             if (!g_blt.up && b->turn > 0.92f) { g_blt.up = 1; g_blt.x0 = p[0]; XR_Haptic(g_off, 0.35f, 15); }
             else if (g_blt.up && b->turn < 0.8f) g_blt.up = 0;
             if (!g_blt.up) b->pull = 0;
         }
+    }
+
+    // the end of its way down, by itself
+    {
+        float dt = Seconds(&g_blt.last), zone = rcfg.boltZone;
+        if (!g_slideHeld) g_blt.kept = 0;
+        if (b->turn > g_blt.top) g_blt.top = b->turn;
+        if (!g_blt.snap && zone > 0 && b->pull <= 0 && b->turn > 0 && b->turn <= zone && (!g_slideHeld || g_blt.top > zone + 0.1f)) {
+            g_blt.snap = 1;
+            g_blt.up = 0;
+            Log("manual reload: bolt %.0f%% up %s: it goes down by itself", 100 * b->turn, g_slideHeld ? "in the hand" : "let go");
+        }
+        if (g_blt.snap) {
+            b->turn -= (dt > 0.05f ? 0.05f : dt) / 0.12f;
+            if (b->turn <= 0) {
+                b->turn = 0;
+                g_blt.snap = 0;
+                g_blt.kept = g_slideHeld && palm;
+                if (g_blt.kept) { BoltKnob(0, 0, g_blt.knob0); memcpy(g_blt.palm0, p, sizeof(p)); }
+            }
+        }
+        if (b->turn <= 0) g_blt.top = 0;
     }
 
     // what this movement does, and is heard to do
