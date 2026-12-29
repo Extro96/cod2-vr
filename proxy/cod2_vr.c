@@ -270,6 +270,14 @@ static void ApplyWeaponOffset(void)
 
 // The weapon the view model shows (BG_GetViewmodelWeaponIndex): the binoculars while they are up, the
 // offhand item while it is out, else the weapon in use.
+static int ViewWeaponIndex(void);
+static const char *ViewWeaponName(void)
+{
+    int w = ViewWeaponIndex();
+    const BYTE *d = w > 0 && w <= MEM(int, ADDR_bg_numWeapons) ? MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4) : NULL;
+    return d ? MEM(const char *, d) : NULL;
+}
+
 static int ViewWeaponIndex(void)
 {
     const BYTE *ps = (const BYTE *)ADDR_cg_ps;
@@ -1400,6 +1408,7 @@ static void GripShift(BYTE *dobj, const float org[3], const float ax[3][3], cons
     float cm = cfg.worldScale / 100.0f, wr[3], d[3], w;
     int i;
     if (!Reload_GripWrist(dobj, wr)) return;
+    Arms_StockWrist(dobj, ViewWeaponName(), wr);
     for (i = 0; i < 3; i++) d[i] = real[i] - gun[i];
     w = (60.0f - sqrtf(Dot(d, d)) / cm) / 30.0f;
     w = w < 0 ? 0 : w > 1 ? 1 : w;
@@ -1563,6 +1572,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             }
         }
         a.rightHanded = gunHand;
+        a.gun = ViewWeaponName();
         a.follow = cfg.offFollow;
         a.support = a.follow && Controls_Support() && Controls_GrenadeHand() < 0;
         memcpy(a.freeAngles, cfg.freeAngles, sizeof(a.freeAngles));
@@ -3886,17 +3896,18 @@ static void SaveFakeShot(void)
 // [Debug] EyeShots: the left eye and the HUD (<test ini>.<n>.hud.bmp) every so many ms, 24 times at most.
 static void SimShot(void)
 {
-    static int n;
+    static int n, run;
     static DWORD next;
     char path[MAX_PATH + 24];
     if (!g_worldThisFrame || !g_eyeSurf[0]) return;
+    if (run != Reload_SimRun()) { run = Reload_SimRun(); n = 0; }
     if (g_eyeShots) {
         if (n >= 24 || GetTickCount() < next) return;
         next = GetTickCount() + g_eyeShots;
         _snprintf(path, sizeof(path), "%s.%d.hud.bmp", g_userIni, n);
         if (g_hudSurf) SaveSurface(g_hudSurf, g_hudW, g_hudH, path);
     } else if (n >= SIM_SHOTS || Reload_SimTime() < g_simShots[n]) return;
-    _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, n);
+    _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, run * 100 + n);
     SaveSurface(g_eyeSurf[0], g_eyeW, g_eyeH, path);
     n++;
 }

@@ -5,7 +5,7 @@
 enum { PIN_IN, PIN_PULLED, PIN_GONE };
 enum { CUE_NONE, CUE_RING, CUE_CORD };   // a grenade whose model has no pin of its own: what is drawn for it
 // The free hand's fingers and place, asked by the manual reload (HAND_FREE: its own, as without a reload).
-enum { HAND_FREE, HAND_OPEN, HAND_FIST, HAND_SLIDE, HAND_LOADER, HAND_BOLT, HAND_CLIP, HAND_THUMB, HAND_ANIM, HAND_BOLT_DOM, HAND_KNOB_DOM, HAND_STRIP, HAND_STRIP_IN, HAND_ROUND };   // HAND_ANIM: the animation's, as they hold the gun
+enum { HAND_FREE, HAND_OPEN, HAND_FIST, HAND_SLIDE, HAND_LOADER, HAND_BOLT, HAND_CLIP, HAND_THUMB, HAND_ANIM, HAND_BOLT_DOM, HAND_KNOB_DOM, HAND_STRIP, HAND_STRIP_IN, HAND_ROUND, HAND_STOCK };   // HAND_ANIM: the animation's, as they hold the gun
 typedef struct {
     int   fingers;          // HAND_*
     int   placed;           // the wrist goes to t, r (model space; r[j] = axis j) instead of the controller's place
@@ -47,9 +47,12 @@ typedef struct {
     int   domValid;         // the gun hand's controller (world), its fingers
     float domPos[3], domAxis[3][3], domGrip, domTrigger;
     const finger_bends_t *domFingers;
+    const char *gun;        // the weapon's name
 } arms_in_t;
 
 // dobj: the view weapon's; org / ax: its entity's final place (the model space's frame in the world)
 // Where the last Arms_Pose had the cue (world): its end on the grenade, the way it hangs there, a side, the other hand's finger that takes it
 int Arms_Cue(float at[3], float dir[3], float side[3], float finger[3]);
+// The gun hand's wrist (model space) of the animation, to where it is drawn on the stock (stock.h)
+void Arms_StockWrist(BYTE *dobj, const char *gun, float at[3]);
 void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_in_t *in);

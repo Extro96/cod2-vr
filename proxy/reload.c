@@ -223,24 +223,16 @@ static int    g_simWellOk;
 static float  g_simLast[3];          // where the gun hand was (Simulate=9)
 
 static float g_simT = -1;
-float g_simShots[SIM_SHOTS] = { 0.7f, 3.15f, 3.35f, 3.9f, 5.2f, 6.9f, 7.02f, 7.15f, 14.0f, 17.75f, 18.05f, 18.9f, 19.2f, 21.2f, 24.2f };   // Simulate: the pictures
+float g_simShots[SIM_SHOTS];   // Simulate: the pictures
 float Reload_SimTime(void) { return g_simT; }
 int Reload_SimOn(void) { return rcfg.simulate; }
+static int g_simRun, g_simScenes, g_simLeft, g_simScene[64];   // Scene0..: which one, how many
+int Reload_SimRun(void) { return g_simRun; }
 
-void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float))
+static void SimShots(void)
 {
-    static int logged = -1;
-    rcfg.enabled  = getInt("ManualReload", "Enabled", 0);
-    rcfg.simulate = getInt("ManualReload", "Simulate", 0);
-    rcfg.simWeapon = getInt("ManualReload", "SimWeapon", 0);   // of g_specs
-    rcfg.simFree = getInt("ManualReload", "SimFree", 0);
-    if (rcfg.simWeapon < 0 || rcfg.simWeapon >= (int)(sizeof(g_specs) / sizeof(g_specs[0]))) rcfg.simWeapon = 0;
-    rcfg.insertCm = getFloat("ManualReload", "InsertRadius", 5.0f);
-    rcfg.slideCm  = getFloat("ManualReload", "SlideRadius", 10.0f);
-    rcfg.pushCm   = getFloat("ManualReload", "PushTravel", 2.5f);
-    rcfg.blink    = getInt("ManualReload", "Blink", 1);
-    rcfg.boltZone = getFloat("ManualReload", "BoltLockZone", 50.0f) / 100.0f;
-    if (rcfg.boltZone > 0.75f) rcfg.boltZone = 0.75f;   // (more would not leave it open)
+    static const float first[SIM_SHOTS] = { 0.7f, 3.15f, 3.35f, 3.9f, 5.2f, 6.9f, 7.02f, 7.15f, 14.0f, 17.75f, 18.05f, 18.9f, 19.2f, 21.2f, 24.2f };
+    memcpy(g_simShots, first, sizeof(first));
     if (rcfg.simulate == 4) {
         static const float at[SIM_SHOTS] = { 0.7f, 2.9f, 3.5f, 4.0f, 5.5f, 6.5f, 7.12f, 10.6f, 12.7f, 13.4f, 14.6f, 18.3f, 18.65f, 19.0f, 20.8f };
         memcpy(g_simShots, at, sizeof(at));
@@ -265,6 +257,46 @@ void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*g
         static const float at[SIM_SHOTS] = { 0.9f, 1.75f, 2.7f, 3.7f, 5.42f, 5.55f, 5.8f, 6.3f, 8.25f, 8.55f, 9.0f, 9.35f, 9.6f, 9.9f, 13.88f };
         memcpy(g_simShots, at, sizeof(at));
     }
+    if (rcfg.simulate == 11) {
+        static const float at[SIM_SHOTS] = { 0.9f, 2.1f, 3.3f, 4.5f, 5.3f, 5.5f, 5.55f, 5.6f, 99, 99, 99, 99, 99, 99, 99 };
+        memcpy(g_simShots, at, sizeof(at));
+        if (rcfg.simFree & 1) for (int k = 0; k < 14; k++) g_simShots[k] = 0.6f + 0.4f * k;
+    }
+}
+
+static void SimScene(void)
+{
+    if (g_simScenes) {
+        int c = g_simScene[g_simRun];
+        rcfg.simWeapon = c / 100000;
+        rcfg.simulate = c / 1000 % 100;
+        rcfg.simFree = c / 10 % 100;
+        g_simLeft = c % 10;
+    }
+    SimShots();
+}
+
+void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float))
+{
+    static int logged = -1;
+    rcfg.enabled  = getInt("ManualReload", "Enabled", 0);
+    rcfg.simulate = getInt("ManualReload", "Simulate", 0);
+    rcfg.simWeapon = getInt("ManualReload", "SimWeapon", 0);   // of g_specs
+    rcfg.simFree = getInt("ManualReload", "SimFree", 0);
+    if (rcfg.simWeapon < 0 || rcfg.simWeapon >= (int)(sizeof(g_specs) / sizeof(g_specs[0]))) rcfg.simWeapon = 0;
+    for (g_simScenes = 0; g_simScenes < 64; g_simScenes++) {
+        char key[16];
+        _snprintf(key, sizeof(key), "Scene%d", g_simScenes);
+        g_simScene[g_simScenes] = getInt("ManualReload", key, 0);
+        if (g_simScene[g_simScenes] <= 0) break;
+    }
+    SimScene();
+    rcfg.insertCm = getFloat("ManualReload", "InsertRadius", 5.0f);
+    rcfg.slideCm  = getFloat("ManualReload", "SlideRadius", 10.0f);
+    rcfg.pushCm   = getFloat("ManualReload", "PushTravel", 2.5f);
+    rcfg.blink    = getInt("ManualReload", "Blink", 1);
+    rcfg.boltZone = getFloat("ManualReload", "BoltLockZone", 50.0f) / 100.0f;
+    if (rcfg.boltZone > 0.75f) rcfg.boltZone = 0.75f;   // (more would not leave it open)
     rcfg.flick    = getFloat("ManualReload", "FlickSpeed", 450.0f);
     if (rcfg.pushCm < 0.5f) rcfg.pushCm = 0.5f;
     if (rcfg.enabled != logged) { logged = rcfg.enabled; Log("manual reload: %s", logged ? "on" : "off"); }
@@ -1323,11 +1355,13 @@ void Reload_PoseWeapon(BYTE *dobj, reload_in_t *in)
 // tools/dev/skel.py.
 void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in)
 {
-    static int n[2];
-    int models, m, base = 0, b, i, k = n[fin];
+    static int n[2], run;
+    int models, m, base = 0, b, i, k;
     animMat_t *mats;
     BYTE *mt = MEM(BYTE *, ADDR_scrMemTreeBuf);
-    if (!rcfg.simulate || !dobj || !g_active || k >= SIM_SHOTS || g_simT < g_simShots[k]) return;
+    if (run != g_simRun) { run = g_simRun; n[0] = n[1] = 0; }
+    k = n[fin];
+    if (!rcfg.simulate || !dobj || (!g_active && rcfg.simulate != 11) || k >= SIM_SHOTS || g_simT < g_simShots[k]) return;
     n[fin]++;
     __try {
         mats = (animMat_t *)(MEM(BYTE *, dobj + DOBJ_OFS_skel) + SKEL_OFS_mats);
@@ -1338,7 +1372,7 @@ void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in)
             int c = MEM(short, parts);
             for (b = 0; b < c; b++) {
                 const animMat_t *a = &mats[base + b];
-                Log("skel %s%d %s %.5f %.5f %.5f %.5f %.4f %.4f %.4f", fin ? "fin" : "raw", k, (const char *)(mt + names[b] * 8 + 4),
+                Log("skel %s%d %s %.5f %.5f %.5f %.5f %.4f %.4f %.4f", fin ? "fin" : "raw", g_simRun * 100 + k, (const char *)(mt + names[b] * 8 + 4),
                     a->q[0], a->q[1], a->q[2], a->q[3], a->t[0], a->t[1], a->t[2]);
             }
             base += c;
@@ -1351,7 +1385,7 @@ void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in)
                 for (b = 0; b < 3; b++) for (i = 0; i < 3; i++) r[b][i] = Dot3(ax[b], in->ax[i]);
                 for (i = 0; i < 3; i++) d[i] = p[i] - in->org[i];
                 AxesToQuat((const float (*)[3])r, &a);
-                Log("skel fin%d %s %.5f %.5f %.5f %.5f %.4f %.4f %.4f", k, m ? "ctrl_off" : "ctrl_gun", a.q[0], a.q[1], a.q[2], a.q[3],
+                Log("skel fin%d %s %.5f %.5f %.5f %.5f %.4f %.4f %.4f", g_simRun * 100 + k, m ? "ctrl_off" : "ctrl_gun", a.q[0], a.q[1], a.q[2], a.q[3],
                     Dot3(d, in->ax[0]), Dot3(d, in->ax[1]), Dot3(d, in->ax[2]));
             }
         }
@@ -1361,6 +1395,47 @@ void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in)
 }
 
 // ---- Simulate: a whole reload with made-up hands, for tests without a headset ---------------------------------------
+// [ManualReload] Scene0, Scene1, ...: several of them in one start of the game, each with its own weapon. WWMMFFL: SimWeapon,
+// Simulate, SimFree, 1 = left-handed. The pictures of scene k are numbered from 100 k.
+static int g_simNew;
+static const char *const g_simOthers[] = { "m1carbine", "bar", "bren", "svt40", "g43", "g43_sniper" };   // SimWeapon past g_specs (Simulate=11)
+#define SPECS ((int)(sizeof(g_specs) / sizeof(g_specs[0])))
+
+static int SimIs(int w)
+{
+    const BYTE *d = Def(w);
+    const char *n = d ? MEM(const char *, d) : NULL, *want = rcfg.simWeapon < SPECS ? g_specs[rcfg.simWeapon].name :
+                    rcfg.simWeapon < SPECS + (int)(sizeof(g_simOthers) / sizeof(g_simOthers[0])) ? g_simOthers[rcfg.simWeapon - SPECS] : NULL;
+    return n && want && !_stricmp(n, want);
+}
+
+static int SimHas(void)
+{
+    BYTE *ps = VR_PlayerClient();
+    if (!ps || !SimIs(MEM(int, ps + PS_OFS_weapon))) return 0;
+    return rcfg.simulate == 11 || g_active || g_away;
+}
+
+static void SimNext(void)
+{
+    static int done;
+    if (done) return;
+    Log("simulate: %s", g_simRun + 1 < g_simScenes ? "scene done" : "done");
+    if (g_simRun + 1 >= g_simScenes) { done = 1; Controls_Command("quit\n"); return; }
+    g_simRun++;
+    SimScene();
+    // every gun whole again, in the gun hand
+    memset(g_w, 0, sizeof(g_w));
+    memset(g_bolts, 0, sizeof(g_bolts));
+    RevReset();
+    GarReset();
+    BoltReset();
+    g_index = 0; g_spec = NULL; g_active = 0; g_slideHeld = 0; g_slidePull = 0; g_near = 0; g_fall.on = 0; g_back.on = 0; g_magReach = g_takeHold = 0; g_simWellOk = 0;
+    g_simT = -1;
+    g_simNew = 1;
+    Controls_SimHand(!g_simLeft);
+}
+
 void Reload_SimInput(vr_input_t *in, int dom)
 {
     static DWORD start;
@@ -1376,20 +1451,22 @@ void Reload_SimInput(vr_input_t *in, int dom)
     for (i = 0; i < 3; i++) g->axis[i][i] = o->axis[i][i] = 1;
     g->pos[0] = 0.40f; g->pos[1] = dom ? -0.08f : 0.08f; g->pos[2] = -0.15f;
     o->pos[0] = 0.15f; o->pos[1] = dom ? 0.25f : -0.25f; o->pos[2] = -0.70f;
-    if (!g_active && !g_away) {   // the pistol first
+    if (g_simScenes) Controls_SimHand(!g_simLeft);
+    if (g_simNew || !SimHas()) {   // the weapon first
         static DWORD next;
         start = 0;
         if (GetTickCount() >= next) {
             next = GetTickCount() + 2500;
+            g_simNew = 0;
             BYTE *ps = VR_PlayerClient();
             int w, n = MEM(int, ADDR_bg_numWeapons);
             for (w = 1; ps && w <= n && w < MAX_WEAPONS; w++) {
-                if (SpecOf(w) != &g_specs[rcfg.simWeapon]) continue;
+                if (!SimIs(w)) continue;
                 MEM(int, ps + PS_OFS_weapons + (w >> 5) * 4) |= 1 << (w & 31);
                 MEM(BYTE, ps + PS_OFS_weaponslots + 1) = (BYTE)w;   // the primary slot
-                *Clip(ps, w) = rcfg.simFree & 2 ? 1 : MEM(int, Def(w) + WEAPDEF_OFS_clipSize) == 10 && g_specs[rcfg.simWeapon].bolt ? 6 : MEM(int, Def(w) + WEAPDEF_OFS_clipSize);
+                *Clip(ps, w) = rcfg.simFree & 2 ? 1 : MEM(int, Def(w) + WEAPDEF_OFS_clipSize) == 10 && rcfg.simWeapon < SPECS && g_specs[rcfg.simWeapon].bolt ? 6 : MEM(int, Def(w) + WEAPDEF_OFS_clipSize);
                 *Reserve(ps, w) = 24;
-                Log("simulate: weapon %d put in the first slot", w);
+                Log("simulate: scene %d: weapon %d (%s) put in the first slot", g_simRun, w, MEM(const char *, Def(w)));
                 break;
             }
             Controls_Command("weaponslot primary\n");
@@ -1402,8 +1479,18 @@ void Reload_SimInput(vr_input_t *in, int dom)
     if (t < 0) return;
     round = (int)(t / 24.5f);
     t = fmodf(t, 24.5f);
-    if (round == 2 || (round == 1 && rcfg.simulate >= 2)) { static int done; if (!done) { done = 1; Log("simulate: done"); Controls_Command("quit\n"); } }
+    if (round == 2 || (round == 1 && rcfg.simulate >= 2) || (rcfg.simulate == 11 && t > 6.4f)) { SimNext(); return; }
 #define TAP(a) (t >= (a) && t < (a) + 0.15f)
+    if (rcfg.simulate == 11) {   // the gun hand on the gun, near the eyes: as it is held, from the left, the right and below; a shot
+        static const float ax[4][3][3] = { { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }, { { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } },
+                                           { { 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 } }, { { 0, 0, 1 }, { 0, -1, 0 }, { 1, 0, 0 } } };
+        int v = rcfg.simFree & 1 ? 1 : t < 1.2f ? 0 : t < 2.4f ? 1 : t < 3.6f ? 2 : t < 4.8f ? 3 : 0;
+        memcpy(g->axis, ax[v], sizeof(g->axis));
+        g->pos[0] = 0.30f; g->pos[1] = v == 1 ? 0.12f : v == 2 ? -0.12f : v ? 0 : dom ? -0.06f : 0.06f; g->pos[2] = v == 3 ? 0.08f : v ? -0.02f : -0.14f;   // (the stock in the middle)
+        if (TAP(rcfg.simFree & 1 ? 0.1f : 5.4f)) in->trigger[dom] = 1;
+        if (rcfg.simFree & 1 && TAP(0.7f)) in->buttons |= VRB_B;   // +1: the game's own reload, seen from the left
+        return;
+    }
     if (rcfg.simulate == 4) {   // the magazine looked at: let go; pushed back in after the chamber was fired; an empty one
         static const struct { float t, x, y, z; } way[] = {   // the free hand from the gun's
             { 1.5f, -0.25f, 0.30f, -0.5f }, { 2.2f, 0.02f, 0.02f, -0.10f }, { 3.2f, 0.02f, 0.02f, -0.10f }, { 4.2f, 0.02f, 0.03f, -0.28f },
@@ -1412,7 +1499,8 @@ void Reload_SimInput(vr_input_t *in, int dom)
             { 14.3f, 0.048f, 0.02f, -0.09f }, { 14.8f, -0.25f, 0.30f, -0.5f }, { 19.0f, -0.25f, 0.30f, -0.5f }, { 19.4f, 0.02f, 0.02f, -0.10f },
             { 19.9f, 0.02f, 0.02f, -0.10f }, { 20.4f, -0.04f, 0.10f, -0.22f }, { 22.0f, -0.04f, 0.10f, -0.22f }, { 30.0f, -0.04f, 0.10f, -0.22f } };
         static const float at[] = { 2.8f, 5.5f, 8.0f, 9.8f, 11.8f, 14.6f, 15.6f, 18.2f, 20.8f, 22.5f };
-        static int n;
+        static int n, run;
+        if (run != g_simRun) { run = g_simRun; n = 0; }
         int clip, reserve, k = 0;
         float f, s1 = dom ? 1.0f : -1.0f;
         if (round) return;
@@ -1436,7 +1524,8 @@ void Reload_SimInput(vr_input_t *in, int dom)
             { 14.08f, 30 }, { 14.3f, 30 }, { 14.7f, 0 }, { 30.0f, 0 } };
         static const struct { float t, d; } way[] = { { 9.0f, 0.12f }, { 10.0f, 0.06f }, { 10.4f, 0.045f }, { 11.0f, 0 }, { 11.4f, 0 }, { 12.2f, 0.12f } };   // metres out from the seat
         static const float at[] = { 2.2f, 3.9f, 4.6f, 5.3f, 7.4f, 11.4f, 13.4f, 14.6f, 18.1f, 19.0f, 21.0f };
-        static int n;
+        static int n, run;
+        if (run != g_simRun) { run = g_simRun; n = 0; }
         int clip, reserve, k = 0;
         float f, a, d = -1;
         if (round) return;
@@ -1464,12 +1553,15 @@ void Reload_SimInput(vr_input_t *in, int dom)
         // both hands on it from 0.8 s; the gun hand leaves at 1.8, at the bolt until 5.2, to the waist, over the gun until 8.6, back at 9.2;
         // leaves again at 11.0, the other hand opens at 12.0 (on the back); a grip at the shoulder at 14.0; one tap of the trigger near the grip after a last leave
         static const float at[] = { 1.4f, 2.4f, 3.6f, 4.2f, 5.1f, 5.9f, 7.2f, 7.9f, 8.7f, 9.8f, 10.4f, 11.7f, 12.6f, 13.5f, 14.6f, 15.3f, 17.0f, 17.6f, 18.4f };
-        static int n;
+        static int n, run;
+        if (run != g_simRun) { run = g_simRun; n = 0; }
         int clip, reserve, mode = 0;   // 1: on the bolt, 2: with the clip, 3: beside the gun, 4: at the waist, 5: at the shoulder
         float s1 = dom ? 1.0f : -1.0f, h[3], to[3], pull = 0, dn = 0, k = 1, an = 0.6f, c = cosf(an), sn = s1 * sinf(an), q, ax[3][3];
         static float from[3];
         static int was;
         static float since;
+        static int run9;
+        if (run9 != g_simRun) { run9 = g_simRun; was = 0; since = 0; }
         if (round) return;
         g->pos[0] = 0.24f; g->pos[1] = -s1 * 0.02f; g->pos[2] = -0.20f;
         memcpy(h, g->pos, sizeof(h));
@@ -1517,6 +1609,7 @@ void Reload_SimInput(vr_input_t *in, int dom)
             static float last[3];
             static int have;
             vr_pose_t gp;
+            if (t < 0.5f) have = 0;
             if (Controls_GunHand(&gp)) {
                 q = 0;
                 for (i = 0; i < 3; i++) q += (gp.pos[i] - last[i]) * (gp.pos[i] - last[i]);
@@ -1548,7 +1641,8 @@ void Reload_SimInput(vr_input_t *in, int dom)
             { 11.2f, 1, 1, 0, 1 }, { 11.4f, 1, 1, 1, 1 }, { 11.8f, 1, -0.20f, 1, 1 }, { 11.9f, 1, -0.20f, 1, 1 }, { 12.2f, -0.05f, -0.20f, 1, 1 }, { 12.4f, 0, 0, 0, 1 }, { 13.0f, 0, 0, 1, 1 }, { 13.3f, 1, 0, 1, 1 }, { 13.4f, 1, 0, 1, 1 },
             { 13.7f, 1, 1.05f, 1, 1 }, { 14.6f, 1, 1, 1, 1 }, { 15.0f, 1, -0.20f, 1, 1 }, { 15.1f, 1, -0.20f, 1, 1 }, { 15.4f, -0.05f, -0.20f, 1, 1 }, { 15.7f, 0, 0, 0, 1 }, { 16.0f, 0, 0, 0, 0 }, { 40.0f, 0, 0, 0, 0 } };
         static const float at[] = { 0.8f, 1.3f, 2.4f, 3.1f, 3.8f, 5.5f, 5.95f, 7.3f, 8.4f, 9.7f, 10.9f, 12.6f, 14.0f, 15.8f, 17.0f, 17.6f };
-        static int n;
+        static int n, run;
+        if (run != g_simRun) { run = g_simRun; n = 0; }
         int clip, reserve, k = 0, m;
         float s1 = dom ? 1.0f : -1.0f, f, h[3], ax[3][3], an = rcfg.simFree & 1 ? 0.5f : 0.35f, c = cosf(an), sn = s1 * sinf(an), q;
         vr_pose_t *w = rcfg.simFree & 1 ? g : o, *hold = rcfg.simFree & 1 ? o : g, gp;   // the hand that works, the one that holds the gun
@@ -1621,7 +1715,8 @@ void Reload_SimInput(vr_input_t *in, int dom)
     }
     if (rcfg.simulate == 8) {   // the Garand: looked at, its clip thrown out, a new one, emptied held in both hands, another one
         static const float at[] = { 0.9f, 2.7f, 3.7f, 4.3f, 5.6f, 6.3f, 7.0f, 7.4f, 9.4f, 10.0f, 10.4f, 14.1f, 14.4f, 14.9f, 17.2f, 18.3f, 19.0f };
-        static int n;
+        static int n, run;
+        if (run != g_simRun) { run = g_simRun; n = 0; }
         int clip, reserve;
         float d = -1, pull = -1, s1 = dom ? 1.0f : -1.0f;
         if (round) return;
@@ -1674,8 +1769,9 @@ void Reload_SimInput(vr_input_t *in, int dom)
             { 4.7f, 1, 4.0f, 0, 0 }, { 4.7f, 0, 3.0f, 0, 0 }, { 5, 1, 3.5f, 40, 0 }, { 8, 0, 4, 0, 0 }, { 8, 0, 3, 40, 0 } };
         int k = (int)(t / 1.2f);
         float v = t - k * 1.2f, a, s1 = dom ? 1.0f : -1.0f;
-        static int told = -1;
-        if (round || k >= (int)(sizeof(at) / sizeof(at[0])) || !g_simWellOk) { if (t > 20.0f && told < 99) { told = 99; Log("simulate: done"); Controls_Command("quit\n"); } return; }
+        static int told = -1, run7;
+        if (run7 != g_simRun) { run7 = g_simRun; told = -1; }
+        if (round || k >= (int)(sizeof(at) / sizeof(at[0])) || !g_simWellOk) { if (t > 20.0f && told < 99) { told = 99; SimNext(); } return; }
         a = at[k].pitch * 0.0174533f;
         g->pos[2] = -0.20f;
         o->axis[0][0] = cosf(a); o->axis[0][2] = sinf(a); o->axis[2][0] = -sinf(a); o->axis[2][2] = cosf(a);
@@ -1696,7 +1792,8 @@ void Reload_SimInput(vr_input_t *in, int dom)
             { 1.0f, 0.12f }, { 1.4f, 0 }, { 2.4f, 0 }, { 3.2f, 0.22f }, { 4.0f, 0.22f }, { 5.0f, 0 }, { 5.6f, 0 }, { 5.8f, -1 }, { 7.4f, 0.24f }, { 8.8f, 0 }, { 9.8f, 0 }, { 10.0f, -1 },
             { 17.0f, 0.24f }, { 18.2f, 0 }, { 18.5f, 0 }, { 18.7f, -1 }, { 30.0f, -1 } };
         static const float at[] = { 1.9f, 3.6f, 5.4f, 6.4f, 9.6f, 15.8f, 18.4f, 20.0f, 20.8f, 22.0f };
-        static int n;
+        static int n, run;
+        if (run != g_simRun) { run = g_simRun; n = 0; }
         int clip, reserve, k = 0, m;
         float d, s1 = dom ? 1.0f : -1.0f;
         if (round) return;
@@ -1745,7 +1842,8 @@ void Reload_SimInput(vr_input_t *in, int dom)
     if (TAP(13.5f) || (round & 1 && TAP(20.5f))) in->buttons |= VRB_B;
     if (rcfg.simulate == 3) {   // with the trigger: held a second (no shot), then pressed again (one shot)
         static const float at[3] = { 20.4f, 21.6f, 22.8f };
-        static int n;
+        static int n, run;
+        if (run != g_simRun) { run = g_simRun; n = 0; }
         int clip, reserve;
         if ((t >= 20.5f && t < 21.5f) || TAP(22.0f)) in->trigger[dom] = 1;
         if (n < 3 && round == 0 && t >= at[n] && Rounds(&clip, &reserve)) { n++; Log("simulate: %d in the gun at %.1f s", clip, t); }

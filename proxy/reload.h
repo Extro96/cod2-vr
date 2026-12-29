@@ -56,5 +56,6 @@ void Reload_SimInput(vr_input_t *in, int dom);
 float VR_TraceItem(const float start[3], const float end[3], float half, float normal[3]);   // a small box against what grenades hit: the clear fraction
 BYTE *VR_PlayerClient(void);            // the server's playerState of the player, NULL = no level
 void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in);
+int  Reload_SimRun(void);               // which of the scenes ([ManualReload] Scene0..), 0 = the only one
 #define SIM_SHOTS 15
 extern float g_simShots[SIM_SHOTS];      // when the pictures of the simulation are taken

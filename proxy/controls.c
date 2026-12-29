@@ -399,6 +399,12 @@ static void GunTo(int where, const char *why)
     if (where == GUN_AWAY) { g_twoHand = g_support = g_magHold = 0; Reload_GunDropped(); }
 }
 
+void Controls_SimHand(int right)
+{
+    ccfg.rightHanded = right;
+    if (Reload_SimTime() < 0 && g_gunIn != GUN_DOM) GunTo(GUN_DOM, "the next scene");
+}
+
 // Its fingers off the controller: 1, round it: 0, not known: -1.
 static int HandOpen(int h)
 {

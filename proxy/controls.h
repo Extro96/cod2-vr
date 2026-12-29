@@ -27,6 +27,7 @@ int  Controls_FakeStep(int *settled);      // ... the step they are at, -1 = non
 // back (both have): not drawn, no shot.
 enum { GUN_DOM, GUN_OFF, GUN_AWAY };
 int  Controls_GunIn(void);
+void Controls_SimHand(int right);       // tests: the hand that holds the gun, from one scene to the next
 void Controls_GunDrawn(void);              // the view weapon is being drawn this frame
 int  Controls_TwoHanded(void);             // the off hand holds the handguard
 float Controls_MoveAmount(void);           // how far the move stick is pushed, 0 .. 1
