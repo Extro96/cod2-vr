@@ -160,12 +160,12 @@ Each criterion counts for a third of the percentage:
 - **Sound**: the sounds of the reload, played as the gesture is made.
 
 <!-- progress -->
-**Total: `████████████░░░░░░░░` 59%**
+**Total: `██████████████░░░░░░` 72%**
 
 | Category | Progress |
 |---|---|
-| Pistols | `█████████████░░░░░░░` 67% |
-| Submachine guns | `█████████████░░░░░░░` 67% |
+| Pistols | `████████████████████` 100% |
+| Submachine guns | `████████████████████` 100% |
 | Magazine rifles | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Light machine guns | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Bolt action rifles | `████████████████████` 100% |
@@ -176,21 +176,21 @@ Each criterion counts for a third of the percentage:
 
 | Weapon | Progress | Reload | Display | Sound |
 |---|---|:-:|:-:|:-:|
-| TT-30 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
-| Colt M1911 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
-| Luger P08 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
-| Webley | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| TT-30 | `████████` 100% | ✅ | ✅ | ✅ |
+| Colt M1911 | `████████` 100% | ✅ | ✅ | ✅ |
+| Luger P08 | `████████` 100% | ✅ | ✅ | ✅ |
+| Webley | `████████` 100% | ✅ | ✅ | ✅ |
 
 ### Submachine guns
 
 | Weapon | Progress | Reload | Display | Sound |
 |---|---|:-:|:-:|:-:|
-| MP40 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
-| MP44 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
-| Sten | `█████░░░` 67% | ✅ | ✅ | ⬜ |
-| Thompson | `█████░░░` 67% | ✅ | ✅ | ⬜ |
-| PPSh-41 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
-| PPS-42 | `█████░░░` 67% | ✅ | ✅ | ⬜ |
+| MP40 | `████████` 100% | ✅ | ✅ | ✅ |
+| MP44 | `████████` 100% | ✅ | ✅ | ✅ |
+| Sten | `████████` 100% | ✅ | ✅ | ✅ |
+| Thompson | `████████` 100% | ✅ | ✅ | ✅ |
+| PPSh-41 | `████████` 100% | ✅ | ✅ | ✅ |
+| PPS-42 | `████████` 100% | ✅ | ✅ | ✅ |
 
 ### Magazine rifles
 

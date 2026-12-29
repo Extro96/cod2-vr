@@ -4,8 +4,8 @@ import pathlib, re
 
 CRITERIA = (("R", "Reload"), ("D", "Display"), ("S", "Sound"))
 WEAPONS = {
-    "Pistols": {"TT-30": "RD", "Colt M1911": "RD", "Luger P08": "RD", "Webley": "RD"},
-    "Submachine guns": {"MP40": "RD", "MP44": "RD", "Sten": "RD", "Thompson": "RD", "PPSh-41": "RD", "PPS-42": "RD"},
+    "Pistols": {"TT-30": "RDS", "Colt M1911": "RDS", "Luger P08": "RDS", "Webley": "RDS"},
+    "Submachine guns": {"MP40": "RDS", "MP44": "RDS", "Sten": "RDS", "Thompson": "RDS", "PPSh-41": "RDS", "PPS-42": "RDS"},
     "Magazine rifles": {"Gewehr 43": "", "Gewehr 43 (scoped)": "", "SVT-40": "", "M1 Carbine": ""},
     "Light machine guns": {"BAR": "", "Bren": ""},
     "Bolt action rifles": {"Kar98k": "RDS", "Kar98k (scoped)": "RDS", "Lee-Enfield": "RDS", "Lee-Enfield (scoped)": "RDS", "Mosin-Nagant": "RDS",
