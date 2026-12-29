@@ -160,7 +160,7 @@ Each criterion counts for a third of the percentage:
 - **Sound**: the sounds of the reload, played as the gesture is made.
 
 <!-- progress -->
-**Total: `███████░░░░░░░░░░░░░` 35%**
+**Total: `████████████░░░░░░░░` 59%**
 
 | Category | Progress |
 |---|---|
@@ -168,7 +168,7 @@ Each criterion counts for a third of the percentage:
 | Submachine guns | `█████████████░░░░░░░` 67% |
 | Magazine rifles | `░░░░░░░░░░░░░░░░░░░░` 0% |
 | Light machine guns | `░░░░░░░░░░░░░░░░░░░░` 0% |
-| Bolt action rifles | `███░░░░░░░░░░░░░░░░░` 14% |
+| Bolt action rifles | `████████████████████` 100% |
 | M1 Garand | `████████████████████` 100% |
 | Rocket launchers | `░░░░░░░░░░░░░░░░░░░░` 0% |
 
@@ -213,12 +213,12 @@ Each criterion counts for a third of the percentage:
 | Weapon | Progress | Reload | Display | Sound |
 |---|---|:-:|:-:|:-:|
 | Kar98k | `████████` 100% | ✅ | ✅ | ✅ |
-| Kar98k (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
-| Lee-Enfield | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
-| Lee-Enfield (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
-| Mosin-Nagant | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
-| Mosin-Nagant (scoped) | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
-| Springfield | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Kar98k (scoped) | `████████` 100% | ✅ | ✅ | ✅ |
+| Lee-Enfield | `████████` 100% | ✅ | ✅ | ✅ |
+| Lee-Enfield (scoped) | `████████` 100% | ✅ | ✅ | ✅ |
+| Mosin-Nagant | `████████` 100% | ✅ | ✅ | ✅ |
+| Mosin-Nagant (scoped) | `████████` 100% | ✅ | ✅ | ✅ |
+| Springfield | `████████` 100% | ✅ | ✅ | ✅ |
 
 ### M1 Garand
 
