@@ -7,7 +7,7 @@ main()
 	add("ppsh"); add("pps42"); add("mp40"); add("sten"); add("thompson"); add("mp44"); add("bar"); add("bren");
 	add("m1carbine"); add("m1garand"); add("svt40"); add("g43"); add("kar98k"); add("mosin_nagant"); add("enfield"); add("springfield");
 	add("kar98k_sniper"); add("mosin_nagant_sniper"); add("g43_sniper"); add("enfield_scope");
-	add("panzerfaust"); add("panzerschreck");
+	add("panzerschreck");	// no panzerfaust: the game has no view model of it (the campaign never gives one) and would crash with it in the hand
 	// every faction's grenades: one kind of each class is carried at a time (the lower back, the left hip)
 	level.frags = [];
 	level.smokes = [];
@@ -163,7 +163,7 @@ aim_tour()
 	wait 2;
 	level.player takeWeapon("ppsh");
 	last = "tt30";
-	for (i = 0; i < level.weapons.size - 2; i++)	// not the rocket launchers
+	for (i = 0; i < level.weapons.size - 1; i++)	// not the rocket launcher
 	{
 		n = level.weapons[i];
 		if (n != last)

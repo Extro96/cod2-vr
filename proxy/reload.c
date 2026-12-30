@@ -1601,14 +1601,12 @@ void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in)
 // [ManualReload] Scene0, Scene1, ...: several of them in one start of the game, each with its own weapon. WWMMFFL: SimWeapon,
 // Simulate, SimFree, 1 = left-handed. The pictures of scene k are numbered from 100 k.
 static int g_simNew;
-static const char *const g_simOthers[] = { "panzerfaust" };   // SimWeapon past g_specs (Simulate=11)
 #define SPECS ((int)(sizeof(g_specs) / sizeof(g_specs[0])))
 
 static int SimIs(int w)
 {
     const BYTE *d = Def(w);
-    const char *n = d ? MEM(const char *, d) : NULL, *want = rcfg.simWeapon < SPECS ? g_specs[rcfg.simWeapon].name :
-                    rcfg.simWeapon < SPECS + (int)(sizeof(g_simOthers) / sizeof(g_simOthers[0])) ? g_simOthers[rcfg.simWeapon - SPECS] : NULL;
+    const char *n = d ? MEM(const char *, d) : NULL, *want = rcfg.simWeapon < SPECS ? g_specs[rcfg.simWeapon].name : NULL;
     return n && want && !_stricmp(n, want);
 }
 
