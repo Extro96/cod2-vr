@@ -93,6 +93,7 @@ static struct {
     float meleeSpeed;    // swing melee: m/s a part of the gun must move into someone, 0 = off
     int   meleeDamage;   // ... the damage of such a blow
     int   straightSights; // [Controllers] StraightSights: the gun turned in the hand so that the line through its sights is the shots'
+    int   gunSway;        // [Controllers] GunSway: the game's own sway of a gun held at the hip, on top of the hand's
     int   gripAtHand;     // [Controllers] GripAtHand: each gun held where its own hand is, not all at one spot
     float wofsBase[3];   // WeaponOffset* as set; wofs is this or the weapon's own line of [WeaponOffsets]
     int   instantAds;    // 1 = scoped weapons go to their zoom and back at once
@@ -414,6 +415,7 @@ static void LoadConfig(void)
     cfg.objBackground = GetFloat("HUD", "ObjectivesBackground", 0.88f);
     cfg.grenadeHold  = GetInt("Holsters", "GrenadeHold", 1);
     cfg.hipAccuracy  = GetInt("Controllers", "HipFireAccuracy", 1);
+    cfg.gunSway      = GetInt("Controllers", "GunSway", 0);
     cfg.meleeSpeed   = GetInt("Controllers", "SwingMelee", 1) ? GetFloat("Controllers", "MeleeSpeed", 2.2f) : 0.0f;
     cfg.meleeDamage  = GetInt("Controllers", "MeleeDamage", 150);
     cfg.instantAds   = GetInt("Controllers", "InstantAds", 1);
@@ -3906,10 +3908,40 @@ void VR_Command(const char *cmd)
 // time to go to its zoom and back. DrawTime (as the CoD 1 mod's): putting a weapon away and raising the next
 // one take at most that long (the hand takes it from the shoulder; the game's own lowering and raising took
 // most of a second).
+
+// Where a field of the weapon files is in a definition, from the game's own table of them ({ name, offset, type }, see
+// cod2_addresses.h). -1 = not found.
+static int WeaponField(const char *name)
+{
+    const DWORD *e;
+    int off = -1;
+    __try {
+        for (e = (const DWORD *)0x0056d000; e < (const DWORD *)0x005d0000; e++)
+            if (e[0] > 0x00560000 && e[0] < 0x005d0000 && e[1] < 0x700 && e[2] < 64 && !strcmp((const char *)e[0], name)) { off = (int)e[1]; break; }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        off = -1;
+    }
+    Log("weapon field %s: %d", name, off);
+    return off;
+}
+
+// The gun swings by itself in the flat game's hands: slowly at rest (half a degree, a whole one for the automatic ones) and
+// behind the view as it turns. The hand does both by itself in VR, and the shots, which go along the hand, left the sights by
+// as much. [Controllers] GunSway 0: none of it, in every bullet weapon.
+static void SteadyGun(BYTE *d)
+{
+    static const char *const names[] = { "hipIdleAmount", "swayPitchScale", "swayYawScale", "swayHorizScale", "swayVertScale" };
+    static int ofs[5], known;
+    int i, was = 0;
+    if (!known) for (known = 1, i = 0; i < 5; i++) ofs[i] = WeaponField(names[i]);
+    for (i = 0; i < 5; i++) if (ofs[i] > 0 && MEM(float, d + ofs[i]) != 0) { if (!i) was = (int)MEM(float, d + ofs[i]); MEM(float, d + ofs[i]) = 0; }
+    if (was) Log("gun sway: none for %s (was %d)", MEM(const char *, d) ? MEM(const char *, d) : "?", was);
+}
+
 static void WeaponTweaks(void)
 {
     int i, n, k;
-    if ((!cfg.grenadeHold && !cfg.hipAccuracy && !cfg.instantAds && cfg.drawTime <= 0) || !InLevel()) return;
+    if ((cfg.gunSway && !cfg.grenadeHold && !cfg.hipAccuracy && !cfg.instantAds && cfg.drawTime <= 0) || !InLevel()) return;
     __try {
         n = MEM(int, ADDR_bg_numWeapons);
         if (n > 128) n = 128;
@@ -3922,6 +3954,7 @@ static void WeaponTweaks(void)
                 MEM(int, d + WEAPDEF_OFS_cookOffHold) = 1;
                 Log("grenades: %s is held until released (cookOffHold)", MEM(const char *, d) ? MEM(const char *, d) : "?");
             }
+            if (!cfg.gunSway && type == WEAPTYPE_BULLET) SteadyGun(d);
             if (cfg.hipAccuracy && type == WEAPTYPE_BULLET) {
                 float ads = MEM(float, d + WEAPDEF_OFS_adsSpread), *hip = (float *)(d + WEAPDEF_OFS_hipSpreadStandMin);
                 if (hip[3] != ads || hip[9] != 0) {   // not done yet (Max, MoveAdd)
@@ -3947,6 +3980,7 @@ static void WeaponTweaks(void)
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         cfg.grenadeHold = cfg.hipAccuracy = cfg.instantAds = 0;
+        cfg.gunSway = 1;
         cfg.drawTime = 0;
         Log("weapons: fault reading the weapon definitions, left as they are");
     }
