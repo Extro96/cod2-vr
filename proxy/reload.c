@@ -65,6 +65,7 @@ typedef struct {
     int   handle;           // its bolt is a cocking handle the model lacks (Proxy_SetHandle): the vertices of the gun's surface; boltAt = it, forward
     int   side;             // the magazine goes in from the left (Sten): the hand is then rolled, its thumb to the gun
     int   bolt;             // bolt.h (of g_forms, from 1), with enbloc; slideTravel: its bolt's way back, slideHand from the ball of its handle
+    int   tube;             // tube.h: slideTravel and slideHand are its cocking handle's, boltAt the middle of it
     magmouth_t mouth;       // the rounds seen at the mouth of its magazine (magmesh.h)
     int   enbloc;           // garand.h; magAxis is then down into the receiver, boltAt and slideTravel the closed bolt and its way back
 } spec_t;
@@ -226,6 +227,12 @@ static const spec_t g_specs[] = {
       .verts = { 186, 144, 212, 1837, 0 }, .magPart = { { 144, 0, 126 } },
       .boltAt = { 0.4f, -0.685f, -0.45f }, .thin = 1, .smg = 3, .well = 0.8f, .half = 0.47f, .rifle = 1, .push = 1, .top = 1, .handle = 1837,
       .mouth = { 1837, CAL_303, 1.0f, 0.465f, { -0.08f, -0.01f, -0.19f }, { 1, 0, 0 }, { 0, 0, -1 } } },
+    // its "magazine" is the rocket, its bone's x to the tail
+    { .name = "panzerschreck", .magAxis = { -1, 0, 0 }, .magLen = 25.9f, .slideTravel = 2.2f,
+      .magHand = { { 3.2f, -3.2f, 1.35f }, { 0, 1, 0 }, { 0, 0, -1 } },
+      .slideHand = { { 0.14f, 3.45f, 0.2f }, { 0.35f, -0.94f, 0 }, { -0.94f, -0.35f, 0 } },
+      .verts = { 2889, 652, 388, 0 }, .magPart = { { 2889, 999, 208 } },   // what blinks: the ring at the rear of the tube
+      .boltAt = { 5.0f, 0, -3.8f }, .thin = 2, .well = 27.3f, .half = 1.6f, .tube = 1 },
 };
 
 enum { MAG_IN, MAG_OUT, MAG_HELD, MAG_PUSH };   // MAG_PUSH: in the well, the palm under it
@@ -317,6 +324,10 @@ static void SimShots(void)
     }
     if (rcfg.simulate == 12) {
         static const float at[SIM_SHOTS] = { 2.2f, 2.9f, 3.6f, 4.3f, 5.6f, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99 };
+        memcpy(g_simShots, at, sizeof(at));
+    }
+    if (rcfg.simulate == 13) {
+        static const float at[SIM_SHOTS] = { 0.8f, 1.9f, 3.6f, 4.3f, 4.7f, 5.3f, 5.9f, 6.35f, 7.0f, 7.9f, 8.7f, 9.05f, 9.5f, 10.4f, 11.6f };
         memcpy(g_simShots, at, sizeof(at));
     }
     if (rcfg.simulate == 11) {
@@ -421,13 +432,14 @@ static int OnGun(void) { return !g_byDom && (Controls_TwoHanded() || Controls_Su
 static int DomReloads(void) { return g_spec && g_spec->enbloc; }
 
 // How far below its place the magazine starts to be in the gun: a pistol's is as long as the grip.
-static int Straight(void) { return g_spec->smg || g_spec->enbloc; }   // the hand that has the magazine takes it all the way in
-static int Forward(void) { return g_spec->smg && g_spec->rifle != 2; }   // its bolt is forward on an empty chamber: drawn all the way
+static int Straight(void) { return g_spec->smg || g_spec->enbloc || g_spec->tube; }   // the hand that has the magazine takes it all the way in
+static int Forward(void) { return (g_spec->smg && g_spec->rifle != 2) || g_spec->tube; }   // its bolt is forward on an empty chamber: drawn all the way
 static float Well(void) { return Straight() ? g_spec->well : g_spec->magLen; }
 
 static void RevReset(void), RevPutAway(void), RevButton(void);   // revolver.h
 static void RevGrip(int press, int down, int atPouch, int reserve), RevFrame(const vr_pose_t *gun, int clip, int reserve);
 static const tintpart_t *RevTint(int clip, int reserve);
+static const tintpart_t g_tubeLever[35];   // tube.h
 static int RevBusy(void), RevOpen(void);
 static float RevTintShare(void);
 static void GarReset(void), GarFrame(int clip), GarIn(void), GarDropped(void);   // garand.h
@@ -524,6 +536,7 @@ void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun, int 
         Proxy_SetCopies(NULL);
         Proxy_SetMagTop(NULL);
         Proxy_SetHandle(0, NULL, 0, 0, 0);
+        Proxy_SetLever(NULL, 0);
         g_spec = NULL; g_active = 0; g_fall.on = 0; g_simWellOk = 0;
         return;
     }
@@ -547,6 +560,7 @@ void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun, int 
     Proxy_SetMagTop(NULL);
     if (g_spec && g_spec->handle) Proxy_SetHandle(g_spec->handle, g_spec->boltAt, g_spec->slideTravel, 0, 0);   // (Pose has it with the hand)
     else Proxy_SetHandle(0, NULL, 0, 0, 0);
+    Proxy_SetLever(NULL, 0);
     if (!g_spec || !Rounds(&clip, &reserve)) return;
     if (g_spec->revolver) {
         RevFrame(gun, clip, reserve);
@@ -556,15 +570,17 @@ void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun, int 
     s = &g_w[g_index];
     if (g_spec->bolt) { if (g_active) BoltFrame(clip); return; }
     if (g_spec->enbloc) { GarFrame(clip); return; }
+    if (g_spec->tube && s->mag == MAG_IN && clip <= 0 && !s->needRack) s->mag = MAG_OUT;   // the rocket is gone
     // the game filled the gun itself (a checkpoint loaded, a script): it has its magazine
-    if ((s->mag != MAG_IN && clip > 1) || (s->needRack && clip > 0)) {
+    if ((s->mag != MAG_IN && clip > (g_spec->tube ? 0 : 1)) || (s->needRack && clip > 0)) {
         Log("manual reload: the gun was filled by the game (%d)", clip);
         s->mag = MAG_IN;
         s->needRack = s->kept = s->drawn = 0;
         s->pull = 0;
     }
     if (g_active && rcfg.blink) {   // what the hand has to take next, or to push home
-        const tintpart_t *p = s->needRack ? (g_slideHeld ? NULL : g_spec->slidePart)
+        const tintpart_t *p = s->needRack ? (g_slideHeld ? NULL : g_spec->tube ? g_tubeLever : g_spec->slidePart)
+                            : g_spec->tube ? (s->mag == MAG_IN || g_near || reserve <= 0 ? NULL : g_spec->magPart)
                             : s->mag == MAG_PUSH || (s->mag == MAG_IN && clip <= 0 && reserve > 0) ? g_spec->magPart : NULL;
         // the magazine of a pistol is inside the hand that holds it: seen through it
         Proxy_SetTint(p, rcfg.simulate == 4 || rcfg.simulate == 6 ? 0.6f : 0.3f - 0.3f * cosf((GetTickCount() % 800) * 6.2831853f / 800), g_spec->pistol && p == g_spec->magPart);
@@ -592,7 +608,7 @@ int Reload_Button(int down)
     if (!g_active || !Rounds(&clip, &reserve)) return 0;
     g_pressTaken = 1;
     if (g_spec->revolver) { RevButton(); return 1; }
-    if (g_spec->enbloc) return 1;
+    if (g_spec->enbloc || g_spec->tube) return 1;
     s = &g_w[g_index];
     if (s->needRack) {
         int drawn = s->drawn;   // only to be closed
@@ -679,7 +695,7 @@ void Reload_OffGrip(int down, int atPouch)
     }
     if (press) g_slidePress = 1;   // Pose sees whether the slide is there
     s = &g_w[g_index];
-    if (press && atPouch && (g_spec->bolt ? Rounds(&clip, &reserve) && BoltRoom(reserve) : s->mag == MAG_OUT)) {
+    if (press && atPouch && (g_spec->bolt ? Rounds(&clip, &reserve) && BoltRoom(reserve) : s->mag == MAG_OUT && (!g_spec->tube || (Rounds(&clip, &reserve) && reserve > 0)))) {
         s->mag = MAG_HELD;
         g_near = g_snd.touched = 0;
         g_fall.on = 0;
@@ -1120,6 +1136,7 @@ static float FromLine(const float p[3], const float c[3], const float d[3], floa
 
 #include "garand.h"
 #include "bolt.h"
+#include "tube.h"
 int Reload_BoltNear(void) { return g_active && g_byDom && g_spec->bolt && g_blt.reach; }
 
 static void Pose(BYTE *dobj, reload_in_t *in)
@@ -1134,8 +1151,9 @@ static void Pose(BYTE *dobj, reload_in_t *in)
     if (!skel || !Rounds(&clip, &reserve)) return;
     mats = (animMat_t *)(skel + SKEL_OFS_mats);
     clipB = FindBone(dobj, mats, g_spec->bolt ? Form()->clip : "j_clip");
-    slideB = FindBone(dobj, mats, "j_bolt");
+    slideB = FindBone(dobj, mats, g_spec->tube ? "j_gun" : "j_bolt");
     if (!clipB || !slideB) return;   // another weapon's model for a moment (a switch)
+    if (g_spec->tube && !TubeSeat(dobj, mats, clipB)) return;
     if (g_spec->enbloc && !(g_spec->bolt ? BoltSeat(dobj, mats, clipB) : GarSeat(dobj, mats, clipB))) return;
     QuatToAxes(clipB, seatR);
     if (g_spec->push && !s->needRack) s->pull = 0;
@@ -1169,7 +1187,7 @@ static void Pose(BYTE *dobj, reload_in_t *in)
             for (i = 0; i < 3; i++) v[i] = Dot3(gunR[i], seatR[j]);
             Out((const float (*)[3])offR, v, magR[j]);
         }
-        if (g_spec->enbloc) {   // the other way round: the hand as its controller has it (arms.c, FreeHand), the clip in it
+        if (g_spec->enbloc || g_spec->tube) {   // the other way round: the hand as its controller has it (arms.c, FreeHand), the clip in it
             static const float one[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
             float h[3][3], hl[3][3], unused[3];
             for (i = 0; i < 3; i++) { h[0][i] = g_byDom ? -offR[0][i] : offR[0][i]; h[1][i] = g_byDom ? -offR[2][i] : offR[2][i]; }
@@ -1261,7 +1279,9 @@ static void Pose(BYTE *dobj, reload_in_t *in)
         g_simWellOk = 1;
     }
 
-    if (s->mag == MAG_HELD && haveOff) {
+    if (s->mag == MAG_HELD && haveOff && g_spec->tube)
+        TubeHeld(in, clipB, (const float (*)[3])seatR, seat, axis, palm, magR, magT, cm, reserve);
+    else if (s->mag == MAG_HELD && haveOff) {
         float pos[3], d[3], along, side = 0, up;
         Out((const float (*)[3])magR, g_spec->magCentre, c);
         for (i = 0; i < 3; i++) pos[i] = magT[i] + c[i];
@@ -1497,10 +1517,11 @@ static void Pose(BYTE *dobj, reload_in_t *in)
         Proxy_SetHandle(g_spec->handle, g_spec->boltAt, g_spec->slideTravel, g_handlePull,
                         s->needRack && !g_slideHeld && rcfg.blink ? rcfg.simulate == 6 ? 0.6f : 0.3f - 0.3f * cosf((now % 800) * 6.2831853f / 800) : 0);
     }
-    if (g_spec->push) Bolt(dobj, mats, slideB, 0, s->pull, 1, slideR, slideT);   // (its handle stays forward as it fires)
+    if (g_spec->tube) TubeLever();
+    else if (g_spec->push) Bolt(dobj, mats, slideB, 0, s->pull, 1, slideR, slideT);   // (its handle stays forward as it fires)
     else if (clip <= 0) Bolt(dobj, mats, slideB, Forward() ? 0.0f : 1.0f, g_slideHeld ? g_slidePull : 0, 1, slideR, slideT);
     if (g_slideHeld && haveOff) {
-        in->hand.fingers = g_spec->smg ? HAND_BOLT : HAND_SLIDE;
+        in->hand.fingers = g_spec->smg || g_spec->tube ? HAND_BOLT : HAND_SLIDE;
         in->hand.placed = 1;
         HandOn(g_spec->slideHand, (const float (*)[3])slideR, slideT, in->hand.r, in->hand.t);
     }
@@ -1566,7 +1587,7 @@ void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in)
 // [ManualReload] Scene0, Scene1, ...: several of them in one start of the game, each with its own weapon. WWMMFFL: SimWeapon,
 // Simulate, SimFree, 1 = left-handed. The pictures of scene k are numbered from 100 k.
 static int g_simNew;
-static const char *const g_simOthers[] = { "panzerschreck" };   // SimWeapon past g_specs (Simulate=11)
+static const char *const g_simOthers[] = { "panzerfaust" };   // SimWeapon past g_specs (Simulate=11)
 #define SPECS ((int)(sizeof(g_specs) / sizeof(g_specs[0])))
 
 static int SimIs(int w)
@@ -1647,7 +1668,7 @@ void Reload_SimInput(vr_input_t *in, int dom)
     if (t < 0) return;
     round = (int)(t / 24.5f);
     t = fmodf(t, 24.5f);
-    if (round == 2 || (round == 1 && rcfg.simulate >= 2) || (rcfg.simulate >= 11 && t > 6.4f)) { SimNext(); return; }
+    if (round == 2 || (round == 1 && rcfg.simulate >= 2) || (rcfg.simulate >= 11 && t > (rcfg.simulate == 13 ? 12.5f : 6.4f))) { SimNext(); return; }
 #define TAP(a) (t >= (a) && t < (a) + 0.15f)
     if (rcfg.simulate == 12) {   // a new magazine near the eyes, its mouth to them; then the gun's right side
         static const float ax[4][3][3] = { { { 0, -1, 0 }, { 0.7f, 0, 0.7f }, { -0.7f, 0, 0.7f } }, { { 0.7f, 0, 0.7f }, { 0, 1, 0 }, { -0.7f, 0, 0.7f } },
@@ -1666,6 +1687,39 @@ void Reload_SimInput(vr_input_t *in, int dom)
             static const float right[3][3] = { { 0, -1, 0 }, { 1, 0, 0 }, { 0, 0, 1 } };
             memcpy(g->axis, right, sizeof(right));
             g->pos[0] = 0.30f; g->pos[1] = 0.02f; g->pos[2] = -0.12f;
+        }
+        return;
+    }
+    if (rcfg.simulate == 13) {   // the Panzerschreck: fired, the muzzle down, a rocket in (+1: dropped before it is home, another one), the handle, fired
+        static const struct { float t, d; } way[] = { { 3.2f, 22.0f }, { 4.2f, 16.0f }, { 4.6f, 14.0f }, { 6.2f, -1.0f }, { 30.0f, -1.0f } };   // the hand outside the mouth, inches
+        static const float at[] = { 0.0f, 1.0f, 2.8f, 4.5f, 6.4f, 7.3f, 8.4f, 9.3f, 10.8f, 12.0f };
+        static int n, run;
+        int clip, reserve, k = 0, m, drop = rcfg.simFree & 1 && t < 6.6f;
+        float a = (t < 1.4f ? 0 : t < 2.2f ? (t - 1.4f) / 0.8f : t < 6.8f ? 1 : t < 7.6f ? (7.6f - t) / 0.8f : 0) * 1.22f, u = t, d, p[3];
+        if (run != g_simRun) { run = g_simRun; n = 0; }
+        if (drop && t > 4.9f) u = 4.9f;
+        g->axis[0][0] = cosf(a); g->axis[0][2] = -sinf(a); g->axis[2][0] = sinf(a); g->axis[2][2] = cosf(a);
+        g->pos[0] = 0.45f; g->pos[1] = dom ? -0.10f : 0.10f; g->pos[2] = a > 0.1f ? -0.62f : -0.20f;
+        if (u > way[0].t && t < 6.6f && g_simWellOk) {
+            while (u > way[k + 1].t) k++;
+            d = way[k].d + (way[k + 1].d - way[k].d) * (u - way[k].t) / (way[k + 1].t - way[k].t);
+            for (i = 0; i < 3; i++) {   // the thumb away from the muzzle
+                o->axis[2][i] = -g->axis[0][i];
+                o->axis[0][i] = g->axis[2][i];
+            }
+            for (i = 0; i < 3; i++) p[i] = g_simWell[i] - g_simAxis[i] * (14.78f + d) * 0.0254f;
+            for (i = 0; i < 3; i++) { o->pos[i] = g->pos[i]; for (m = 0; m < 3; m++) o->pos[i] += g->axis[m][i] * p[m] - o->axis[m][i] * g_simPalm[m]; }
+        }
+        if (t > 8.5f && t < 10.0f && g_simWellOk) {   // the handle
+            float v = t < 8.9f ? 0 : t < 9.4f ? (t - 8.9f) / 0.5f : 1.0f;
+            for (i = 0; i < 3; i++) o->pos[i] = g->pos[i] + g_simSlide[i] - g_simPalm[i];
+            o->pos[0] -= v * 1.05f * 0.0254f * 2.2f;
+        }
+        if ((t > 2.5f && t < (drop ? 5.1f : 6.5f)) || (t > 8.7f && t < 9.8f)) in->grip[off] = 1;
+        if (TAP(0.3f) || TAP(8.0f) || TAP(11.0f)) in->trigger[dom] = 1;   // the second one before the handle: nothing
+        if (n < (int)(sizeof(at) / sizeof(at[0])) && t >= at[n] && Rounds(&clip, &reserve)) {
+            Log("simulate: %.1f s: %d in the tube, %d in reserve, rocket %d%s, handle %.1f back", at[n], clip, reserve, g_w[g_index].mag, g_w[g_index].needRack ? ", to be cocked" : "", g_handlePull);
+            n++;
         }
         return;
     }

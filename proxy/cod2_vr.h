@@ -40,6 +40,7 @@ typedef struct { int verts, cal; float scale, half, at[3], fwd[3], up[3]; } magm
 typedef struct { const magmouth_t *mouth; const float *axis; int rounds; float m[3][4]; } magtop_t;   // axis: along the magazine, to its mouth; m: from the magazine's bone to the gun's (3 rows)
 void Proxy_SetMagTop(const magtop_t *t);   // magmesh.h: the rounds seen at the mouth of a magazine out of the gun, NULL = none
 void Proxy_SetHandle(int verts, const float at[3], float travel, float pull, float tint);   // the Bren's cocking handle; verts 0 = none
+void Proxy_SetLever(const tintpart_t *parts, float pull);   // these triangles of the gun's, drawn so far back (one surface, in order), NULL = none
 void Proxy_SetTint(const tintpart_t *parts, float alpha, int through);   // the same: these (verts 0 at the end) drawn over in yellow, through what hides them or not, NULL = none
 void Proxy_SetMirrorGun(int on);   // d3d9_proxy.c: the view weapon is drawn mirrored this frame (its cull mode flipped)
 float VR_MoveYawOffset(void);    // degrees from the aim's yaw to the head's: the stick walks where you look

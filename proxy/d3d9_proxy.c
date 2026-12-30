@@ -413,6 +413,40 @@ done:
     return hr;
 }
 
+// A part of the gun's surface that is no bone of its own, drawn back along the gun (Proxy_SetLever).
+static const tintpart_t *g_lever;
+static float g_leverPull;
+void Proxy_SetLever(const tintpart_t *parts, float pull) { g_lever = pull > 0.01f ? parts : NULL; g_leverPull = pull; }
+
+static HRESULT Lever(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
+{
+    const tintpart_t *p;
+    float was[11][4], c[11][4];
+    UINT from = 0;
+    HRESULT hr = D3D_OK;
+    int r;
+    for (p = g_lever; p->verts; p++) {   // all the others
+        if (p->first > (int)from) hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start + 3 * from, p->first - from);
+        from = p->first + p->tris;
+    }
+    if (from < prims) hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start + 3 * from, prims - from);
+    if (FAILED(IDirect3DDevice9_GetVertexShaderConstantF(d, 0, was[0], 11))) return hr;
+    memcpy(c, was, sizeof(c));
+    for (r = 0; r < 11; r++) if (r != 7) c[r][3] -= was[r][0] * g_leverPull;   // (Copies)
+    IDirect3DDevice9_SetVertexShaderConstantF(d, 0, c[0], 11);
+    for (p = g_lever; p->verts; p++) o_DrawIndexedPrimitive(d, type, base, minV, numV, start + 3 * p->first, p->tris);
+    IDirect3DDevice9_SetVertexShaderConstantF(d, 0, was[0], 11);
+    return hr;
+}
+
+static int IsLever(D3DPRIMITIVETYPE type, UINT numV, UINT prims)
+{
+    const tintpart_t *p = g_gunPass ? g_lever : NULL;
+    if (!p || type != D3DPT_TRIANGLELIST || p->verts != (int)numV) return 0;
+    while (p[1].verts) p++;
+    return p->first + p->tris <= (int)prims;
+}
+
 #include "magmesh.h"
 
 // The Kar98k's trigger and its guard, two bent strips of metal in the j_gun's frame: x, z along each; its middle at y = 0. Their
@@ -449,6 +483,12 @@ static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3
     if (g_gunPass && g_copies.verts && g_copies.verts == (int)numV) {
         o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);
         hr = Copies(d, type, base, minV, numV, start, prims);
+        o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
+        return hr;
+    }
+    if (IsLever(type, numV, prims)) {
+        o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);
+        hr = Lever(d, type, base, minV, numV, start, prims);
         o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
         return hr;
     }
