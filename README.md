@@ -306,7 +306,6 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 - [x] Add the compass on the player's forearm (inner side)
   - Note: on the free arm, on by default. Launcher, "Forearm compass" (`[HUD] ArmCompass`);
     its size and place are `ArmCompassWidth`, `ArmCompassBack` and `ArmCompassOut`.
-- [ ] Faint, see-through black artefacts appear when looking down
   - Note: very slight. Extro's guess, not checked yet: the model of the player's body.
 
 ## Releases
