@@ -795,6 +795,9 @@ static void PoseToQ3(const XrPosef *p, vr_pose_t *out)
     Rotate(&p->orientation, up, t);   ToQ3(t, out->axis[2]);
 }
 
+static int g_headTracked;
+int XR_HeadTracked(void) { return g_headTracked; }
+
 int XR_BeginFrame(vr_pose_t eyes[2], vr_pose_t *head)
 {
     XrFrameWaitInfo wi = { XR_TYPE_FRAME_WAIT_INFO };
@@ -805,6 +808,7 @@ int XR_BeginFrame(vr_pose_t eyes[2], vr_pose_t *head)
     uint32_t n = 0;
     int i;
 
+    g_headTracked = 0;
     if (!xr.session) return 0;
     if (xr.frameOpen) XR_EndFrame(NULL);
     Overlay_Clear();
@@ -847,7 +851,9 @@ int XR_BeginFrame(vr_pose_t eyes[2], vr_pose_t *head)
     }
     if (XR_SUCCEEDED(xrLocateSpace(xr.view, xr.local, xr.frameState.predictedDisplayTime, &hl)) &&
         (hl.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
+        const XrSpaceLocationFlags pos = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
         PoseToQ3(&hl.pose, head);
+        g_headTracked = (hl.locationFlags & pos) == pos;
     } else {
         *head = eyes[0];
     }

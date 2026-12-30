@@ -93,6 +93,7 @@ HANDLE XR_HudShareHandle(void);
 HANDLE XR_FullShareHandle(void);   // full-screen pictures, the HUD's size, shown over the whole view
 int    XR_HudSize(int *w, int *h);
 int    XR_ResizeHud(int w, int h);    // window size changed: new HUD texture (new share handle)
+int    XR_HeadTracked(void);   // the head's place in the last frame begun was measured, not guessed or missing
 int    XR_BeginFrame(vr_pose_t eyes[2], vr_pose_t *head);   // 1 = this frame goes to the headset
 void   XR_EndFrame(const vr_hud_t *hud);   // copies the shared textures to the swapchains and submits
 int    XR_FrameOpen(void);

@@ -65,6 +65,8 @@ static struct {
     float heightOffset;  // metres added to the head height
     int   recenterStart; // [VR] RecenterAtStart: 1 = recentered by itself on arriving in the first level
     float fakeHead[3];   // [Debug] FakeHeadForward / Left / Up: the fake head this far from the tracking origin, metres
+    float fakeHeadYaw;   // ... turned to the left, degrees
+    float fakeLost;      // ... its place not known for this many seconds of the level
     int   weaponInHand;  // 1 = the gun hand aims and holds the view weapon (head aim without controllers)
     float converge;      // metres along the barrel where the crosshair is drawn (the shots follow the barrel's line)
     int   fireFromGun;   // [Controllers] FireFromGun: 1 = the player's shots leave the muzzle along the barrel (VR)
@@ -381,6 +383,8 @@ static void LoadConfig(void)
     cfg.fakeHead[0]  = GetFloat("Debug", "FakeHeadForward", 0.0f);
     cfg.fakeHead[1]  = GetFloat("Debug", "FakeHeadLeft", 0.0f);
     cfg.fakeHead[2]  = GetFloat("Debug", "FakeHeadUp", 0.0f);
+    cfg.fakeHeadYaw  = GetFloat("Debug", "FakeHeadYaw", 0.0f);
+    cfg.fakeLost     = GetFloat("Debug", "FakeHeadLost", 0.0f);
     cfg.weaponInHand = GetInt("Controllers", "WeaponInHand", 1);
     cfg.converge     = GetFloat("Controllers", "ConvergeDistance", 15.0f);
     cfg.fireFromGun  = GetInt("Controllers", "FireFromGun", 1);
@@ -2691,6 +2695,7 @@ void VR_OnCreateCmd(void)
 
 float VR_MoveYawOffset(void) { return g_mode == MODE_VR ? g_moveYaw : 0.0f; }
 
+static int g_fakeLostNow;
 static void FakeEyes(void)
 {
     int k;
@@ -2710,6 +2715,24 @@ static void FakeEyes(void)
         static const float down[3][3] = { { 0.5f, 0, -0.866f }, { 0, 1, 0 }, { 0.866f, 0, 0.5f } };
         memcpy(g_head.axis, down, sizeof(down));
         for (k = 0; k < 2; k++) memcpy(g_eyes[k].axis, down, sizeof(down));
+    }
+    if (cfg.fakeLost > 0) {
+        static DWORD start;
+        if (!start && InLevel() && g_lastWorld) start = GetTickCount();
+        g_fakeLostNow = !start || GetTickCount() - start < cfg.fakeLost * 1000;
+        if (g_fakeLostNow) return;   // left at the origin
+    }
+    if (cfg.fakeHeadYaw != 0) {
+        float c = cosf(RAD(cfg.fakeHeadYaw)), s = sinf(RAD(cfg.fakeHeadYaw));
+        vr_pose_t *p[3] = { &g_head, &g_eyes[0], &g_eyes[1] };
+        int i;
+        for (k = 0; k < 3; k++) {
+            for (i = 0; i < 4; i++) {
+                float *v = i < 3 ? p[k]->axis[i] : p[k]->pos, x = v[0];
+                v[0] = x * c - v[1] * s;
+                v[1] = x * s + v[1] * c;
+            }
+        }
     }
     for (k = 0; k < 3; k++) { g_head.pos[k] += cfg.fakeHead[k]; g_eyes[0].pos[k] += cfg.fakeHead[k]; g_eyes[1].pos[k] += cfg.fakeHead[k]; }
 }
@@ -3105,17 +3128,32 @@ static void RecenterOnHead(const char *why)
 // On arriving in the first level, once the controllers answer (the headset is on, no SteamVR menu over the game). The runtime
 // keeps its origin from one start to the next, wherever the head is now: the player was sunk into the ground, crouched by
 // UpdatePhysicalCrouch, and beside the soldier, whose eye the game's use (a weapon to pick up) goes from.
+// Once per start of the game. It waits for half a second of a measured head (not a headset just put on, its tracking lost or
+// asleep), but not into the play: after 10 s of it, or once the player has recentered, it is left to him.
 static int g_startCentred;   // done, or not to be done
 static void RecenterAtStart(void)
 {
+    static DWORD first, since;
+    DWORD now = GetTickCount();
     if (!cfg.recenterStart) g_startCentred = 1;
-    if (g_startCentred || !g_lastWorld || !InLevel() || MenuActive() || !Controls_Active()) return;
+    if (g_startCentred) return;
+    if (!g_lastWorld || !InLevel() || MenuActive() || !Controls_Active()) { first = since = 0; return; }   // the SteamVR menu opens as a level starts
+    if (!first) first = now;
+    if (now - first > 10000) {
+        g_startCentred = 1;
+        Log("not recentered at the start: the head was not tracked");
+        return;
+    }
+    if (g_targetsVR == 2 ? g_fakeLostNow : !XR_HeadTracked()) { since = 0; return; }
+    if (!since) since = now;
+    if (now - since < 500) return;
     g_startCentred = 1;
     RecenterOnHead(" at the start");
 }
 
 static void Recenter(void)
 {
+    g_startCentred = 1;
     RecenterOnHead("");
     XR_Haptic(0, 0.5f, 60);
     XR_Haptic(1, 0.5f, 60);
@@ -4100,7 +4138,7 @@ static void ControllersFrame(void)
     UpdateGrenadeArc();
     UpdateDamageHaptics();
     UpdateVignette(dt);
-    RecenterAtStart();
+    if (g_targetsVR != 2) RecenterAtStart();   // the fake headset: AfterPresentWork
     UpdatePhysicalCrouch();
     UpdateCrosshair();
     SwingMelee(dt);
@@ -4437,7 +4475,7 @@ static void AfterPresentWork(void)
         if (g_vrFrame && !logged) { logged = 1; Log("VR: first headset frame"); }
     }
     // [Debug] FakeHead*: what the fake headset's ControllersFrame, before the world is drawn, leaves out as in a menu
-    if (g_targetsVR == 2 && g_fakeHands && g_lastWorld && InLevel() && (cfg.fakeHead[0] != 0 || cfg.fakeHead[1] != 0 || cfg.fakeHead[2] != 0)) {
+    if (g_targetsVR == 2 && g_fakeHands && g_lastWorld && InLevel() && (cfg.fakeHead[0] != 0 || cfg.fakeHead[1] != 0 || cfg.fakeHead[2] != 0 || cfg.fakeHeadYaw != 0)) {
         RecenterAtStart();
         UpdatePhysicalCrouch();
         UpdateViewAngles();
@@ -4468,8 +4506,10 @@ static int __cdecl hk_PickupWeapon(BYTE *item, BYTE *player, int *event, int tou
     int (__cdecl *pickup)(BYTE *, BYTE *, int *, int) = (void *)ADDR_Pickup_Weapon;
     BYTE *ps = MEM(BYTE *, player + GENT_OFS_client), *slots;
     int want, hand = 0, weapon, used, old, other, ret;
+    float at[3];
     if (touched || !ps || (want = Controls_PickupSlot(&hand)) == 0) return pickup(item, player, event, touched);
     slots = ps + PS_OFS_weaponslots;
+    memcpy(at, item + GENT_OFS_currentOrigin, sizeof(at));
     weapon = MEM(WORD, item + GENT_OFS_itemIndex);
     if (weapon < 1 || weapon > 127 || (MEM(int, ps + PS_OFS_weapons + (weapon >> 5) * 4) >> (weapon & 31) & 1))
         return pickup(item, player, event, touched);   // not a weapon, or one the player has: its ammunition
@@ -4483,6 +4523,15 @@ static int __cdecl hk_PickupWeapon(BYTE *item, BYTE *player, int *event, int tou
     if (slots[3 - want] == weapon) { slots[3 - want] = slots[want]; slots[want] = (BYTE)weapon; }
     Log("pickup: weapon %d by the %s hand, for slot %d (in use %d): slots %d %d -> %d %d", weapon, hand ? "right" : "left", want, used,
         want == 1 ? old : other, want == 1 ? other : old, slots[1], slots[2]);
+    {   // where it was and where the gun hand was seen, to check that the one pointed at is the one taken
+        vr_pose_t gun;
+        float w[3], body = BodyYaw(g_lastViewFwd);
+        if (GunPose(&gun)) {
+            TrackingToWorld(gun.pos, g_lastViewOrg, body, w);
+            Log("pickup: it was at %.0f %.0f %.0f, the gun hand at %.0f %.0f %.0f, towards %.0f", at[0], at[1], at[2], w[0], w[1], w[2],
+                AngleNormalize180(body + YawOf(gun.axis[0])));
+        }
+    }
     return ret;
 }
 

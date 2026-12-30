@@ -63,6 +63,7 @@ main()
 	if (getcvar("vr_nade") == "pick") thread nade_pick();
 	if (getcvar("vr_nade") == "guns") thread gun_pick(center);
 	if (getcvar("vr_nade") == "aim") thread aim_tour();
+	if (getcvar("vr_nade") == "ring") thread ring_pick(center);
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
 }
@@ -155,6 +156,20 @@ gun_pick(center)
 		println("vrtest: after it, slots " + guns());
 	}
 	println("vrtest: guns done");
+}
+
+// vr_nade ring (with FakeHands=4): every other weapon faced in turn, from 1.5 m.
+ring_pick(center)
+{
+	wait 1;
+	for (n = 1; n < level.weapons.size; n += 2)
+	{
+		yaw = level.yaw + 30 + 300.0 * n / (level.weapons.size - 1);
+		println("vrtest: at " + level.weapons[n] + ", slots " + guns());
+		look(ground(along(center, yaw, 45)) + (0, 0, 1), yaw, 0);
+		wait 0.4;
+	}
+	println("vrtest: ring done");
 }
 
 // vr_nade aim (with FakeHands=7): every weapon of the ring in the hand in turn, 4.5 s each.

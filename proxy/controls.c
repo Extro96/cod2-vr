@@ -1384,7 +1384,12 @@ static void FakeGrips(vr_input_t *in, int dom)
     for (h = 0; h < 2; h++) {
         for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
         in->hand[h].pos[0] = 0.45f; in->hand[h].pos[1] = h ? -0.12f : 0.12f; in->hand[h].pos[2] = -0.30f;
-        if (g_head) for (i = 0; i < 3; i++) in->hand[h].pos[i] += g_head->pos[i];   // [Debug] FakeHead*
+        if (g_head) {   // [Debug] FakeHead*
+            float p[3];
+            memcpy(p, in->hand[h].pos, sizeof(p));
+            memcpy(in->hand[h].axis, g_head->axis, sizeof(g_head->axis));
+            for (i = 0; i < 3; i++) in->hand[h].pos[i] = g_head->pos[i] + p[0] * g_head->axis[0][i] + p[1] * g_head->axis[1][i] + p[2] * g_head->axis[2][i];
+        }
         in->grip[h] = (n & 1) == (h == dom) && t > 0.35f ? 1.0f : 0.0f;
     }
     g_fakeStep = n / 2;
