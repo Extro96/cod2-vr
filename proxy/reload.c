@@ -327,7 +327,7 @@ static void SimShots(void)
         memcpy(g_simShots, at, sizeof(at));
     }
     if (rcfg.simulate == 13) {
-        static const float at[SIM_SHOTS] = { 0.8f, 1.9f, 3.6f, 4.3f, 4.7f, 5.3f, 5.9f, 6.35f, 7.0f, 7.9f, 8.7f, 9.05f, 9.5f, 10.4f, 11.6f };
+        static const float at[SIM_SHOTS] = { 0.32f, 1.9f, 3.6f, 4.3f, 4.7f, 5.3f, 5.9f, 6.35f, 7.0f, 7.9f, 8.7f, 9.05f, 9.5f, 10.4f, 11.6f };
         memcpy(g_simShots, at, sizeof(at));
     }
     if (rcfg.simulate == 11) {
@@ -1527,6 +1527,20 @@ static void Pose(BYTE *dobj, reload_in_t *in)
     }
 }
 
+int Reload_BoneAt(BYTE *dobj, const char *name, float ax[3][3], float t[3])
+{
+    __try {
+        BYTE *skel = dobj ? MEM(BYTE *, dobj + DOBJ_OFS_skel) : NULL;
+        const animMat_t *b = skel ? FindBone(dobj, (animMat_t *)(skel + SKEL_OFS_mats), name) : NULL;
+        if (!b) return 0;
+        QuatToAxes(b, ax);
+        memcpy(t, b->t, 12);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
 void Reload_PoseWeapon(BYTE *dobj, reload_in_t *in)
 {
     if (!g_active || !dobj) return;
@@ -1699,7 +1713,7 @@ void Reload_SimInput(vr_input_t *in, int dom)
         if (run != g_simRun) { run = g_simRun; n = 0; }
         if (drop && t > 4.9f) u = 4.9f;
         g->axis[0][0] = cosf(a); g->axis[0][2] = -sinf(a); g->axis[2][0] = sinf(a); g->axis[2][2] = cosf(a);
-        g->pos[0] = 0.45f; g->pos[1] = dom ? -0.10f : 0.10f; g->pos[2] = a > 0.1f ? -0.62f : -0.20f;
+        g->pos[0] = 0.45f + 0.35f * a; g->pos[1] = dom ? -0.10f : 0.10f; g->pos[2] = a > 0.1f ? -0.95f : -0.20f;
         if (u > way[0].t && t < 6.6f && g_simWellOk) {
             while (u > way[k + 1].t) k++;
             d = way[k].d + (way[k + 1].d - way[k].d) * (u - way[k].t) / (way[k + 1].t - way[k].t);
@@ -1717,6 +1731,16 @@ void Reload_SimInput(vr_input_t *in, int dom)
         }
         if ((t > 2.5f && t < (drop ? 5.1f : 6.5f)) || (t > 8.7f && t < 9.8f)) in->grip[off] = 1;
         if (TAP(0.3f) || TAP(8.0f) || TAP(11.0f)) in->trigger[dom] = 1;   // the second one before the handle: nothing
+        {
+            static float was[6];
+            float now[6], off6 = 0;
+            for (i = 0; i < 3; i++) { now[i] = g_simAxis[i]; now[i + 3] = g_simWell[i] * 5; }
+            for (i = 0; i < 6; i++) off6 += fabsf(now[i] - was[i]);
+            if (off6 > 0.1f) {
+                memcpy(was, now, sizeof(was));
+                Log("simulate: %.2f s: the tube in the hand: axis %.2f %.2f %.2f, seat %.2f %.2f %.2f", t, was[0], was[1], was[2], was[3] / 5, was[4] / 5, was[5] / 5);
+            }
+        }
         if (n < (int)(sizeof(at) / sizeof(at[0])) && t >= at[n] && Rounds(&clip, &reserve)) {
             Log("simulate: %.1f s: %d in the tube, %d in reserve, rocket %d%s, handle %.1f back", at[n], clip, reserve, g_w[g_index].mag, g_w[g_index].needRack ? ", to be cocked" : "", g_handlePull);
             n++;

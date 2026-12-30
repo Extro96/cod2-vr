@@ -36,6 +36,7 @@ int  Reload_MagNear(void);              // this gun's magazine is close to its g
 int  Reload_TakeHold(void);             // once: a magazine pushed home, the hand still closed on it: it holds the gun
 int  Reload_WantsOffHand(void);         // the free hand belongs to the reload: no holsters, handguard or gestures with it
 void Reload_OffGrip(int down, int atPouch);   // the free hand's grip this frame, while Reload_WantsOffHand
+int Reload_BoneAt(BYTE *dobj, const char *name, float ax[3][3], float t[3]);   // a bone as the game has it now (model space). 0 = none
 void Reload_PoseWeapon(BYTE *dobj, reload_in_t *in);     // the magazine and slide bones, before the weapon is drawn
 int  Reload_Open(void);                 // a revolver broken open: no blows with it
 enum { GAR_PING = 1, GAR_CRACK1 = 2, GAR_CRACK2 = 4, GAR_FALL = 8, GAR_LAID = 16, GAR_IN = 32, GAR_SHUT = 64, GAR_SOFT = 128, GAR_SLIDE1 = 256, GAR_SLIDE2 = 512 };

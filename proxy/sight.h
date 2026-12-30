@@ -10,7 +10,8 @@
 //   at    a point of that line, level with the general spot (10 forward)
 //   move  what to add to WeaponOffset* (forward, right, up) for the wrist to be where the free hand's is from its controller
 //         (OffHandX / Y / Z as they come). 0: the pistols and the guns that were within 9 cm, left as they are
-typedef struct { const char *name; float dir[3], at[3], move[3]; } gunsight_t;
+//   roll  radians: what the turn leaves the gun leaning by, to be taken off it
+typedef struct { const char *name; float dir[3], at[3], move[3], roll; } gunsight_t;
 static const gunsight_t g_sights[] = {
     { "tt30", { 0.9994f, -0.0002f, 0.0339f }, { 10.00f, -4.31f, -2.80f }, { 0, 0, 0 } },   // the Colt's animations: its own sights are 0.4 degrees higher
     { "colt", { 0.9997f, -0.0002f, 0.0262f }, { 10.00f, -4.30f, -2.89f }, { 0, 0, 0 } },
@@ -37,7 +38,23 @@ static const gunsight_t g_sights[] = {
     { "enfield", { 1.0000f, 0.0010f, -0.0057f }, { 10.00f, -2.62f, -3.36f }, { -4.47f, -1.05f, 1.94f } },
     { "enfield_scope", { 0.9998f, 0.0009f, -0.0176f }, { 10.00f, -1.86f, -3.33f }, { -4.56f, -0.28f, 1.95f } },
     { "springfield", { 1.0000f, 0, 0 }, { 10.00f, -2.40f, -1.57f }, { -5.49f, -0.85f, 1.62f } },
+    { "panzerschreck", { 0.7121f, 0.5771f, -0.3999f }, { 10.00f, 4.65f, -3.60f }, { -4.44f, 0.23f, -3.39f }, 0.119f },   // the flat game holds it at the hip 45 degrees across; aimed, the line goes by its window and its front sight
 };
+
+// The Panzerschreck is fired aimed only: the trigger has the game raise it, and it swung by 45 degrees in the hand. Its bones hang
+// from tag_torso, which alone moves then: at the hip it lies so (axes, place), and is put back there from wherever it is.
+static const float g_tubeHip[4][3] = { { 0.67458f, 0.62915f, -0.38615f }, { -0.63362f, 0.76188f, 0.13443f }, { 0.37878f, 0.15398f, 0.91259f }, { -2.165f, -11.412f, 5.387f } };
+static void TubeAtHip(BYTE *dobj, float org[3], float ax[3][3])
+{
+    float r[3][3], t[3], m[3][3], a[3], o[3][3];
+    int i, k, j;
+    if (!Reload_BoneAt(dobj, "tag_torso", r, t)) return;
+    for (k = 0; k < 3; k++) for (i = 0; i < 3; i++) m[k][i] = r[0][k] * g_tubeHip[0][i] + r[1][k] * g_tubeHip[1][i] + r[2][k] * g_tubeHip[2][i];   // where each axis goes
+    for (i = 0; i < 3; i++) for (a[i] = g_tubeHip[3][i], k = 0; k < 3; k++) a[i] -= t[k] * m[k][i];
+    for (k = 0; k < 3; k++) for (i = 0; i < 3; i++) for (o[k][i] = 0, j = 0; j < 3; j++) o[k][i] += m[k][j] * ax[j][i];
+    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) org[i] += a[j] * ax[j][i];
+    memcpy(ax, o, sizeof(o));
+}
 
 static const gunsight_t *SightOf(const char *name)
 {
@@ -56,6 +73,11 @@ static void SightTurn(const gunsight_t *s, int mirrored, float q[3][3])
     l = sqrtf(q[0][0] * q[0][0] + q[0][1] * q[0][1]);
     q[1][0] = -q[0][1] / l; q[1][1] = q[0][0] / l; q[1][2] = 0;   // level: the gun does not roll
     Cross(q[0], q[1], q[2]);
+    if (s->roll != 0) {
+        float c = cosf(s->roll), t = sinf(mirrored ? -s->roll : s->roll), y;
+        int i;
+        for (i = 0; i < 3; i++) { y = q[1][i]; q[1][i] = c * y + t * q[2][i]; q[2][i] = c * q[2][i] - t * y; }
+    }
 }
 
 static void SightApply(const float q[3][3], float v[3])

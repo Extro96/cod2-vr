@@ -1549,6 +1549,10 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         }
         Proxy_SetMirrorGun(1);
     } else Proxy_SetMirrorGun(0);
+    if (cfg.straightSights && ViewWeaponName() && !_stricmp(ViewWeaponName(), "panzerschreck")) {
+        int w = ViewWeaponIndex();
+        if (w > 0 && w < 256) TubeAtHip(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, ax);
+    }
     {
         // the Kar98k's view models have neither trigger nor guard: the game's own hand hid it
         const char *name = ViewWeaponName();
@@ -3953,6 +3957,15 @@ static void WeaponTweaks(void)
             if (cfg.grenadeHold && type == WEAPTYPE_GRENADE && !MEM(int, d + WEAPDEF_OFS_cookOffHold)) {
                 MEM(int, d + WEAPDEF_OFS_cookOffHold) = 1;
                 Log("grenades: %s is held until released (cookOffHold)", MEM(const char *, d) ? MEM(const char *, d) : "?");
+            }
+            if ((DWORD)MEM(const char *, d) > 0x10000 && !_stricmp(MEM(const char *, d), "panzerschreck")) {
+                const int *t = (const int *)(d + WEAPDEF_OFS_adsTransInTime);
+                float *rate = (float *)(d + WEAPDEF_OFS_adsTransRate);
+                if (cfg.straightSights && t[0] > 1 && t[1] > 1 && fabsf(rate[0] * t[0] - 1) < 0.01f && fabsf(rate[1] * t[1] - 1) < 0.01f) {
+                    rate[0] = rate[1] = 1;   // the trigger fires it at once
+                    Log("the Panzerschreck is raised at once (was %d / %d ms)", t[0], t[1]);
+                }
+                if (!cfg.gunSway) SteadyGun(d);
             }
             if (!cfg.gunSway && type == WEAPTYPE_BULLET) SteadyGun(d);
             if (cfg.hipAccuracy && type == WEAPTYPE_BULLET) {

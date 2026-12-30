@@ -235,6 +235,7 @@
 #define WEAPDEF_OFS_projectileSpeedUp 0x388
 #define WEAPDEF_OFS_adsTransInTime 0x2c0
 #define WEAPDEF_OFS_adsOverlayShader 0x274
+#define WEAPDEF_OFS_adsTransRate   0x588        // float x 2: 1 / those two times, worked out at the load; what the game goes by (seen: 0.002 for 500 ms)
 // Recoil (floats, pitch min, pitch max, yaw min, yaw max each): adsGunKickPitchMin +0x480, adsViewKickPitchMin +0x4a0,
 // hipGunKickPitchMin +0x4c8, hipViewKickPitchMin +0x4e8 (gun kick = the view model, view kick = the camera).
 #define WEAPDEF_OFS_adsGunKick     0x480
