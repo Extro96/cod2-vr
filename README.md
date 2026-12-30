@@ -239,12 +239,11 @@ Extro's list, started on 27 December 2026. The "Note" lines come from reading th
 
 ### Manual reload
 
-Note: it is on the `manual_reload` branch, not merged into `main` yet. The README of that branch shows how far it is, weapon by weapon.
-The items of this section depend on it.
+Note: it is in `main` since 30 December 2026, for every weapon the campaign gives (see the progress above).
 
 - [ ] Turn the manual reload on / off
   - [ ] Bolt action is a separate setting, right below it
-  - Note: `manual_reload` already has a setting in `cod2_vr.ini` (`[ManualReload] Enabled`), nothing separate for bolt action.
+  - Note: there already is a setting in `cod2_vr.ini` (`[ManualReload] Enabled`), nothing separate for bolt action.
 - [ ] Highlight the moving parts of the weapons when a reload is needed (maybe with the same blinking yellow as the
       objectives?)
   - [ ] The blinking is an option of its own, which can be turned on / off
