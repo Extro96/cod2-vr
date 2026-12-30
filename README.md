@@ -241,26 +241,29 @@ Extro's list, started on 27 December 2026. The "Note" lines come from reading th
 
 Note: it is in `main` since 30 December 2026, for every weapon the campaign gives (see the progress above).
 
-- [ ] Turn the manual reload on / off
+- [x] Turn the manual reload on / off
   - [ ] Bolt action is a separate setting, right below it
-  - Note: there already is a setting in `cod2_vr.ini` (`[ManualReload] Enabled`), nothing separate for bolt action.
-- [ ] Highlight the moving parts of the weapons when a reload is needed (maybe with the same blinking yellow as the
+  - Note: on by default. Launcher, "Manual reload" (`[ManualReload] Enabled` in `cod2_vr.ini`). The bolt action row is in the
+    launcher as *Coming soon*: it does nothing yet.
+- [x] Highlight the moving parts of the weapons when a reload is needed (maybe with the same blinking yellow as the
       objectives?)
-  - [ ] The blinking is an option of its own, which can be turned on / off
-- [ ] Taking the magazine out and looking into it shows how many rounds are left
-  - [ ] Add grab points on the base of the magazines to take them out (careful with the MP40, I think)
-  - [ ] On bolt action rifles, the bolt has to be pulled back
-    - [ ] This does not use up a round
-  - [ ] Letting go of the bolt or the magazine puts it back in the weapon without a reload
+  - [x] The blinking is an option of its own, which can be turned on / off
+- [x] Taking the magazine out and looking into it shows how many rounds are left
+  - [x] Add grab points on the base of the magazines to take them out (careful with the MP40, I think)
+  - [x] On bolt action rifles, the bolt has to be pulled back
+    - [x] This does not use up a round
+  - [x] Letting go of the bolt or the magazine puts it back in the weapon without a reload
+    - Note: on bolt action rifles, the bolt stays where it is let go.
 
 ### Weapons
 
-- [ ] Weapons with iron sights shoot too high compared with the sights
+- [x] Weapons with iron sights shoot too high compared with the sights
 - [ ] Check whether the original recoil of the flat game is there on top of the recoil simulated for VR, and remove the original one
   - Note: the mod does keep the game's recoil (weapon and camera), and reduces it by 80% when the weapon is held with both hands
     (`UpdateTwoHandKick`, `proxy/cod2_vr.c`). No recoil specific to VR was found in the code: if the game's is removed, one will
     probably have to be made. To be confirmed in the game.
-- [ ] Adjust the rocket launchers
+- [x] Adjust the rocket launchers
+  - Note: the Panzerschreck, the only one the campaign gives.
 - [ ] Natural sniper aiming, as in standard VR games
   - Note: today, the game's zoomed view shows in front of the eyes as long as the free hand's trigger is held.
     Suggested reading: bring the eye to the scope and see the zoom in the scope itself.
@@ -268,9 +271,8 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 
 ### Hands and grips
 
-- [ ] Have both hands free. A weapon dropped on the ground goes back to the player's back
-  - Note: feasible. The game always keeps a weapon in hand: it has to be hidden without hiding the arms, and firing blocked.
-    To be done first, the next two items build on it.
+- [x] Have both hands free. A weapon dropped on the ground goes back to the player's back
+  - Note: the weapon stays in the hand that still holds it. Let go by both, it goes straight to the back.
 - [ ] Grabbing a weapon from the back takes it by its grip: the hand that takes it keeps it and becomes the one that fires
   - Note: feasible. Today, grabbing at the shoulder switches weapons, and the weapon always ends up in the dominant hand,
     even when the other hand took it.

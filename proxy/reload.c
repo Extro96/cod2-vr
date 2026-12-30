@@ -1,4 +1,4 @@
-// Manual reload, prototype ([ManualReload] Enabled=1; weapons of g_specs only, the others keep the game's reload).
+// Manual reload ([ManualReload] Enabled, on by default; the weapons of g_specs, any other one keeps the game's reload).
 //
 //   reload button           the magazine falls out (a round in the chamber stays; the rest goes back to the reserve)
 //   free grip at the waist  takes a new magazine; letting go drops it
@@ -352,7 +352,7 @@ static void SimScene(void)
 void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float))
 {
     static int logged = -1;
-    rcfg.enabled  = getInt("ManualReload", "Enabled", 0);
+    rcfg.enabled  = getInt("ManualReload", "Enabled", 1);
     rcfg.simulate = getInt("ManualReload", "Simulate", 0);
     rcfg.simWeapon = getInt("ManualReload", "SimWeapon", 0);   // of g_specs
     rcfg.simFree = getInt("ManualReload", "SimFree", 0);
