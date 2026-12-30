@@ -1429,6 +1429,52 @@ static void GripShift(BYTE *dobj, const float org[3], const float ax[3][3], cons
                        (gunAxis[0][i] * cfg.offHand[0] - gunAxis[1][i] * cfg.offHand[1] + gunAxis[2][i] * cfg.offHand[2]) * cm);
 }
 
+static void ShotOrigin(const vr_pose_t *gun, float out[3]);
+static int  SightLine(float d[2]);
+static int  g_shotStep;
+
+// [Debug] FakeHands 7: each weapon of the tour (vr_nade aim) with its sights before the left eye, held by one hand and then by both.
+static char  g_aimName[64];
+static DWORD g_aimSince;
+static int   g_aimDone, g_aimShot;
+int VR_FakeAim(float hand[3])
+{
+    DWORD t = GetTickCount() - g_aimSince;
+    float side[2];
+    SightLine(side);
+    hand[0] = g_eyes[0].pos[0] + 0.35f;
+    hand[1] = g_eyes[0].pos[1] - side[0];
+    hand[2] = g_eyes[0].pos[2] - side[1];
+    return !g_aimName[0] || t < 2000 ? 0 : t < 2300 ? 1 : 2;
+}
+
+// In the gun hand's frame, units: the gun's bone, the wrists from their controllers, where the shots start; and a picture.
+static void AimProbe(BYTE *dobj, const vr_pose_t *gun, const float hand[3], const float hax[3][3], const float org[3], const float ax[3][3], const reload_in_t *r)
+{
+    const char *name = ViewWeaponName();
+    float ga[3][3], gt[3], wr[2][3], o[3], v[3], out[5][3], w;
+    int i, k, j, two;
+    DWORD t;
+    if (!name) return;
+    if (strcmp(name, g_aimName)) { strncpy(g_aimName, name, sizeof(g_aimName) - 1); g_aimSince = GetTickCount(); g_aimDone = 0; return; }
+    t = GetTickCount() - g_aimSince;
+    if (g_aimDone >= 2 || t < (g_aimDone ? 3400u : 1700u) || !Arms_Bones(dobj, ga, gt, wr)) return;
+    two = Controls_TwoHanded();
+    for (k = 0; k < 5; k++) {
+        const float *m = k < 2 ? ga[k * 2] : k == 2 ? gt : wr[k - 3];
+        for (i = 0; i < 3; i++) for (v[i] = k < 2 ? 0 : org[i] - (k == 3 ? r->offReal[i] : hand[i]), j = 0; j < 3; j++) v[i] += m[j] * ax[j][i];
+        for (i = 0; i < 3; i++) out[k][i] = Dot(v, hax[i]);
+    }
+    ShotOrigin(gun, o);
+    for (i = 0; i < 3; i++) v[i] = (o[i] - gun->pos[i]) * cfg.worldScale;
+    w = Dot(v, gun->axis[1]);
+    Log("aim: %s hands %d gunx %.5f %.5f %.5f gunz %.5f %.5f %.5f gun %.3f %.3f %.3f left %.2f %.2f %.2f right %.2f %.2f %.2f shot %.3f %.3f picture %d",
+        name, two ? 2 : 1, out[0][0], out[0][1], out[0][2], out[1][0], out[1][1], out[1][2], out[2][0], out[2][1], out[2][2],
+        out[3][0], out[3][1], out[3][2], out[4][0], out[4][1], out[4][2], w, Dot(v, gun->axis[2]), g_aimShot);
+    g_shotStep = ++g_aimShot;
+    g_aimDone++;
+}
+
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
 {
     const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
@@ -1607,7 +1653,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         memcpy(a.freeAngles, cfg.freeAngles, sizeof(a.freeAngles));
         Controls_HandInput(1 - gunHand, &a.offGrip, &a.offTrigger);
         a.offFingers = cfg.fingerTracking ? Controls_Fingers(1 - gunHand) : NULL;
-        a.probe = g_fakeHands ? FakeShot() : 0;
+        a.probe = g_fakeHands && g_fakeHands != 7 ? FakeShot() : 0;
         a.worldScale = cfg.worldScale;
         a.shoulderDown = cfg.shoulder[0];
         a.shoulderSide = cfg.shoulder[1];
@@ -1622,6 +1668,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         last = now;
         if (w > 0 && w < 256) Arms_Pose(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, &a);
         if (a.cue) PinCue(a.cue, a.pin);
+        if (g_fakeHands == 7 && w > 0 && w < 256) AimProbe(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), &gun, hand, (const float (*)[3])hax, org, (const float (*)[3])ax, &r);
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 1, &r);
     }
     else if (gunIn == GUN_AWAY && Controls_GrenadeHand() < 0) org[2] -= 20000.0f;   // no arms: nothing to see
@@ -1780,24 +1827,29 @@ static __declspec(naked) void hk_StringEdGetString(void)
 static float g_crossHitW[3];   // where the crosshair was drawn last, in the world (the shot log compares)
 static int   g_crossHitOk;
 
+// Where the line through the gun's sights goes by the controller: metres, to its left and up. 0 = not known, on the controller.
+static int SightLine(float d[2])
+{
+    const gunsight_t *s = cfg.straightSights ? SightOf(ViewWeaponName()) : NULL;
+    float q[3][3], v[3];
+    d[0] = d[1] = 0;
+    if (!s) return 0;
+    SightTurn(s, 0, q);
+    v[0] = s->at[0] - cfg.wofs[0];
+    v[1] = s->at[1] + cfg.wofs[1];   // left = -right
+    v[2] = s->at[2] - cfg.wofs[2];
+    SightApply((const float (*)[3])q, v);
+    d[0] = (cfg.mirrorLeft && !Controls_DominantHand() ? -v[1] : v[1]) / cfg.worldScale;
+    d[1] = v[2] / cfg.worldScale;
+    return 1;
+}
+
 static void ShotOrigin(const vr_pose_t *gun, float out[3])
 {
-    float m[3], best = 1e9f;
-    float base[3];
+    float m[3], best = 1e9f, base[3], side[2];
     int i, k, pick = -1;
-    const gunsight_t *s = cfg.straightSights ? SightOf(ViewWeaponName()) : NULL;
-    memcpy(base, gun->pos, sizeof(base));
-    if (s) {
-        int mirrored = cfg.mirrorLeft && !Controls_DominantHand();
-        float q[3][3], d[3];
-        SightTurn(s, 0, q);
-        d[0] = s->at[0] - cfg.wofs[0];
-        d[1] = s->at[1] + cfg.wofs[1];   // left = -right
-        d[2] = s->at[2] - cfg.wofs[2];
-        SightApply((const float (*)[3])q, d);
-        if (mirrored) d[1] = -d[1];
-        for (i = 0; i < 3; i++) base[i] += (gun->axis[1][i] * d[1] + gun->axis[2][i] * d[2]) / cfg.worldScale;
-    }
+    SightLine(side);
+    for (i = 0; i < 3; i++) base[i] = gun->pos[i] + gun->axis[1][i] * side[0] + gun->axis[2][i] * side[1];
     for (i = 0; i < 3; i++) m[i] = base[i] + gun->axis[0][i] * cfg.muzzleDist;
     for (k = 0; k < 2; k++) {
         float r[3], along, perp[3], d;
@@ -4035,7 +4087,6 @@ static void SaveSurface(IDirect3DSurface9 *surf, int w, int h, const char *path)
 }
 
 // [Debug] FakeHands: each step of the scripted hands once, when they have settled (step + 1, else 0) ...
-static int g_shotStep;
 static int FakeShot(void)
 {
     static int last = -1;

@@ -650,6 +650,21 @@ static void PosePin(animMat_t *mats, const arms_in_t *in, BYTE *dobj)
     }
 }
 
+int Arms_Bones(BYTE *dobj, float gunAxis[3][3], float gun[3], float wrist[2][3])
+{
+    BYTE *skel;
+    const animMat_t *mats;
+    rot_t r;
+    int s;
+    if (!dobj || !FindRig(dobj) || g_rig.body < 0 || !(skel = MEM(BYTE *, dobj + DOBJ_OFS_skel))) return 0;
+    mats = (const animMat_t *)(skel + SKEL_OFS_mats);
+    QuatToRot(&mats[g_rig.body], &r);
+    memcpy(gunAxis, r.c, sizeof(r.c));
+    memcpy(gun, mats[g_rig.body].t, 12);
+    for (s = 0; s < 2; s++) memcpy(wrist[s], mats[g_rig.wrist[s]].t, 12);
+    return 1;
+}
+
 // [Debug] FakeHands: how the free hand sits on its controller and on the gun, in numbers.
 static void Probe(const arms_in_t *in, const rot_t *animHand, const rot_t *hand, const float H[3], const float animT[3], const float ax[3][3])
 {

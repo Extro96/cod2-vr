@@ -62,6 +62,7 @@ main()
 	if (getcvar("vr_nade") == "smoke") thread nade_tour(4);
 	if (getcvar("vr_nade") == "pick") thread nade_pick();
 	if (getcvar("vr_nade") == "guns") thread gun_pick(center);
+	if (getcvar("vr_nade") == "aim") thread aim_tour();
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
 }
@@ -154,6 +155,28 @@ gun_pick(center)
 		println("vrtest: after it, slots " + guns());
 	}
 	println("vrtest: guns done");
+}
+
+// vr_nade aim (with FakeHands=7): every weapon of the ring in the hand in turn, 4.5 s each.
+aim_tour()
+{
+	wait 2;
+	level.player takeWeapon("ppsh");
+	last = "tt30";
+	for (i = 0; i < level.weapons.size - 2; i++)	// not the rocket launchers
+	{
+		n = level.weapons[i];
+		if (n != last)
+		{
+			level.player takeWeapon(last);
+			level.player giveWeapon(n);
+			level.player switchToWeapon(n);
+		}
+		last = n;
+		println("vrtest: aim " + n);
+		wait 4.5;
+	}
+	println("vrtest: aim done");
 }
 
 guns()
