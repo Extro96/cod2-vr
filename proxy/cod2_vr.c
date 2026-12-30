@@ -29,6 +29,10 @@
 #include "arms.h"
 #include "ping.h"
 
+static float Dot(const float a[3], const float b[3]);
+static void  Cross(const float a[3], const float b[3], float o[3]);
+#include "sight.h"
+
 #define DEG(x)  ((x) * (180.0f / 3.14159265f))
 #define RAD(x)  ((x) * (3.14159265f / 180.0f))
 #define PITCH 0
@@ -88,6 +92,9 @@ static struct {
     int   hipAccuracy;   // 1 = shots without aiming down the sights are as accurate as aimed ones
     float meleeSpeed;    // swing melee: m/s a part of the gun must move into someone, 0 = off
     int   meleeDamage;   // ... the damage of such a blow
+    int   straightSights; // [Controllers] StraightSights: the gun turned in the hand so that the line through its sights is the shots'
+    int   gunSway;        // [Controllers] GunSway: the game's own sway of a gun held at the hip, on top of the hand's
+    int   gripAtHand;     // [Controllers] GripAtHand: each gun held where its own hand is, not all at one spot
     float wofsBase[3];   // WeaponOffset* as set; wofs is this or the weapon's own line of [WeaponOffsets]
     int   instantAds;    // 1 = scoped weapons go to their zoom and back at once
     int   drawTime;      // msec at most to put a weapon away and raise the next one, 0 = the game's own
@@ -213,6 +220,8 @@ static void ReloadWeaponTuning(void)
     cfg.wofsBase[1] = GetFloat("Controllers", "WeaponOffsetRight", 5.0f);
     Reload_LoadConfig(GetInt, GetFloat);
     cfg.wofsBase[2] = GetFloat("Controllers", "WeaponOffsetUp", -7.0f);
+    cfg.straightSights = GetInt("Controllers", "StraightSights", 1);
+    cfg.gripAtHand     = GetInt("Controllers", "GripAtHand", 1);
     cfg.wPitch  = GetFloat("Controllers", "WeaponPitch", 0.0f);
     cfg.wYaw    = GetFloat("Controllers", "WeaponYaw", 0.0f);
     {
@@ -251,6 +260,9 @@ static void ApplyWeaponOffset(void)
     int own = 0;
     memcpy(cfg.wofs, cfg.wofsBase, sizeof(cfg.wofs));
     if (g_wofsName[0]) {
+        const gunsight_t *s = cfg.gripAtHand ? SightOf(g_wofsName) : NULL;
+        int i;
+        if (s) for (i = 0; i < 3; i++) cfg.wofs[i] += s->move[i];
         _snprintf(ini, sizeof(ini), "%s\\cod2_vr.ini", g_dir);
         GetPrivateProfileStringA("WeaponOffsets", g_wofsName, "", v, sizeof(v), ini);
         if (g_userIni[0]) GetPrivateProfileStringA("WeaponOffsets", g_wofsName, v, v, sizeof(v), g_userIni);
@@ -259,11 +271,12 @@ static void ApplyWeaponOffset(void)
     {
         static char logged[64];
         static int loggedOwn = -1;
+        if (cfg.gripAtHand && !own && memcmp(cfg.wofs, cfg.wofsBase, sizeof(cfg.wofs))) own = 2;
         if (strcmp(logged, g_wofsName) || own != loggedOwn) {
             strcpy(logged, g_wofsName);
             loggedOwn = own;
             if (g_wofsName[0])
-                Log("weapon offset for %s: %.1f %.1f %.1f%s", g_wofsName, cfg.wofs[0], cfg.wofs[1], cfg.wofs[2], own ? "" : " (the general one)");
+                Log("weapon offset for %s: %.1f %.1f %.1f%s", g_wofsName, cfg.wofs[0], cfg.wofs[1], cfg.wofs[2], own == 1 ? "" : own ? " (its own hand's)" : " (the general one)");
         }
     }
 }
@@ -402,6 +415,7 @@ static void LoadConfig(void)
     cfg.objBackground = GetFloat("HUD", "ObjectivesBackground", 0.88f);
     cfg.grenadeHold  = GetInt("Holsters", "GrenadeHold", 1);
     cfg.hipAccuracy  = GetInt("Controllers", "HipFireAccuracy", 1);
+    cfg.gunSway      = GetInt("Controllers", "GunSway", 0);
     cfg.meleeSpeed   = GetInt("Controllers", "SwingMelee", 1) ? GetFloat("Controllers", "MeleeSpeed", 2.2f) : 0.0f;
     cfg.meleeDamage  = GetInt("Controllers", "MeleeDamage", 150);
     cfg.instantAds   = GetInt("Controllers", "InstantAds", 1);
@@ -1417,6 +1431,52 @@ static void GripShift(BYTE *dobj, const float org[3], const float ax[3][3], cons
                        (gunAxis[0][i] * cfg.offHand[0] - gunAxis[1][i] * cfg.offHand[1] + gunAxis[2][i] * cfg.offHand[2]) * cm);
 }
 
+static void ShotOrigin(const vr_pose_t *gun, float out[3]);
+static int  SightLine(float d[2]);
+static int  g_shotStep;
+
+// [Debug] FakeHands 7: each weapon of the tour (vr_nade aim) with its sights before the left eye, held by one hand and then by both.
+static char  g_aimName[64];
+static DWORD g_aimSince;
+static int   g_aimDone, g_aimShot;
+int VR_FakeAim(float hand[3])
+{
+    DWORD t = GetTickCount() - g_aimSince;
+    float side[2];
+    SightLine(side);
+    hand[0] = g_eyes[0].pos[0] + 0.35f;
+    hand[1] = g_eyes[0].pos[1] - side[0];
+    hand[2] = g_eyes[0].pos[2] - side[1];
+    return !g_aimName[0] || t < 2000 ? 0 : t < 2300 ? 1 : 2;
+}
+
+// In the gun hand's frame, units: the gun's bone, the wrists from their controllers, where the shots start; and a picture.
+static void AimProbe(BYTE *dobj, const vr_pose_t *gun, const float hand[3], const float hax[3][3], const float org[3], const float ax[3][3], const reload_in_t *r)
+{
+    const char *name = ViewWeaponName();
+    float ga[3][3], gt[3], wr[2][3], o[3], v[3], out[5][3], w;
+    int i, k, j, two;
+    DWORD t;
+    if (!name) return;
+    if (strcmp(name, g_aimName)) { strncpy(g_aimName, name, sizeof(g_aimName) - 1); g_aimSince = GetTickCount(); g_aimDone = 0; return; }
+    t = GetTickCount() - g_aimSince;
+    if (g_aimDone >= 2 || t < (g_aimDone ? 3400u : 1700u) || !Arms_Bones(dobj, ga, gt, wr)) return;
+    two = Controls_TwoHanded();
+    for (k = 0; k < 5; k++) {
+        const float *m = k < 2 ? ga[k * 2] : k == 2 ? gt : wr[k - 3];
+        for (i = 0; i < 3; i++) for (v[i] = k < 2 ? 0 : org[i] - (k == 3 ? r->offReal[i] : hand[i]), j = 0; j < 3; j++) v[i] += m[j] * ax[j][i];
+        for (i = 0; i < 3; i++) out[k][i] = Dot(v, hax[i]);
+    }
+    ShotOrigin(gun, o);
+    for (i = 0; i < 3; i++) v[i] = (o[i] - gun->pos[i]) * cfg.worldScale;
+    w = Dot(v, gun->axis[1]);
+    Log("aim: %s hands %d gunx %.5f %.5f %.5f gunz %.5f %.5f %.5f gun %.3f %.3f %.3f left %.2f %.2f %.2f right %.2f %.2f %.2f shot %.3f %.3f picture %d",
+        name, two ? 2 : 1, out[0][0], out[0][1], out[0][2], out[1][0], out[1][1], out[1][2], out[2][0], out[2][1], out[2][2],
+        out[3][0], out[3][1], out[3][2], out[4][0], out[4][1], out[4][2], w, Dot(v, gun->axis[2]), g_aimShot);
+    g_shotStep = ++g_aimShot;
+    g_aimDone++;
+}
+
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
 {
     const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
@@ -1463,6 +1523,16 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     lo[0] -= cfg.wofs[0];
     lo[1] += cfg.wofs[1];   // left = -right
     lo[2] -= cfg.wofs[2];
+    {
+        // the line through the sights along the hand's forward, as the shots go (sight.h)
+        const gunsight_t *s = cfg.straightSights ? SightOf(ViewWeaponName()) : NULL;
+        float q[3][3];
+        if (s) {
+            SightTurn(s, cfg.mirrorLeft && inLeft, q);
+            SightApply((const float (*)[3])q, lo);
+            for (k = 0; k < 3; k++) SightApply((const float (*)[3])q, rk[k]);
+        }
+    }
     for (i = 0; i < 3; i++) org[i] = hand[i] + lo[0] * hax[0][i] + lo[1] * hax[1][i] + lo[2] * hax[2][i];
     for (k = 0; k < 3; k++)
         for (i = 0; i < 3; i++) ax[k][i] = rk[k][0] * hax[0][i] + rk[k][1] * hax[1][i] + rk[k][2] * hax[2][i];
@@ -1579,11 +1649,13 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         a.rightHanded = gunHand;
         a.gun = ViewWeaponName();
         a.follow = cfg.offFollow;
+        // the PPSh's animation has the free hand out on the drum's side, 18 cm beside the barrel's line: it stays at its controller
+        a.ownHold = a.follow && cfg.gripAtHand && a.gun && !_stricmp(a.gun, "ppsh");
         a.support = a.follow && Controls_Support() && Controls_GrenadeHand() < 0;
         memcpy(a.freeAngles, cfg.freeAngles, sizeof(a.freeAngles));
         Controls_HandInput(1 - gunHand, &a.offGrip, &a.offTrigger);
         a.offFingers = cfg.fingerTracking ? Controls_Fingers(1 - gunHand) : NULL;
-        a.probe = g_fakeHands ? FakeShot() : 0;
+        a.probe = g_fakeHands && g_fakeHands != 7 ? FakeShot() : 0;
         a.worldScale = cfg.worldScale;
         a.shoulderDown = cfg.shoulder[0];
         a.shoulderSide = cfg.shoulder[1];
@@ -1598,6 +1670,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         last = now;
         if (w > 0 && w < 256) Arms_Pose(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, &a);
         if (a.cue) PinCue(a.cue, a.pin);
+        if (g_fakeHands == 7 && w > 0 && w < 256) AimProbe(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), &gun, hand, (const float (*)[3])hax, org, (const float (*)[3])ax, &r);
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 1, &r);
     }
     else if (gunIn == GUN_AWAY && Controls_GrenadeHand() < 0) org[2] -= 20000.0f;   // no arms: nothing to see
@@ -1751,18 +1824,38 @@ static __declspec(naked) void hk_StringEdGetString(void)
 // the sight line, a few centimetres above the bore (as with a real gun): the shots then follow the line through that eye
 // (they hit what the sights cover, not a little below). The other times (from the hip) they follow the bore, from the
 // muzzle. The eye counts as aiming when it is within SightReach of the barrel's line, ahead of the grip; the nearer eye
-// (the one you aim with) is taken. The crosshair is drawn on the same line.
+// (the one you aim with) is taken. The crosshair is drawn on the same line. The barrel's line is the one through the gun's
+// own sights where they are known (sight.h), else the controller's: a gun hangs up to 16 cm beside it.
 static float g_crossHitW[3];   // where the crosshair was drawn last, in the world (the shot log compares)
 static int   g_crossHitOk;
 
+// Where the line through the gun's sights goes by the controller: metres, to its left and up. 0 = not known, on the controller.
+static int SightLine(float d[2])
+{
+    const gunsight_t *s = cfg.straightSights ? SightOf(ViewWeaponName()) : NULL;
+    float q[3][3], v[3];
+    d[0] = d[1] = 0;
+    if (!s) return 0;
+    SightTurn(s, 0, q);
+    v[0] = s->at[0] - cfg.wofs[0];
+    v[1] = s->at[1] + cfg.wofs[1];   // left = -right
+    v[2] = s->at[2] - cfg.wofs[2];
+    SightApply((const float (*)[3])q, v);
+    d[0] = (cfg.mirrorLeft && !Controls_DominantHand() ? -v[1] : v[1]) / cfg.worldScale;
+    d[1] = v[2] / cfg.worldScale;
+    return 1;
+}
+
 static void ShotOrigin(const vr_pose_t *gun, float out[3])
 {
-    float m[3], best = 1e9f;
+    float m[3], best = 1e9f, base[3], side[2];
     int i, k, pick = -1;
-    for (i = 0; i < 3; i++) m[i] = gun->pos[i] + gun->axis[0][i] * cfg.muzzleDist;
+    SightLine(side);
+    for (i = 0; i < 3; i++) base[i] = gun->pos[i] + gun->axis[1][i] * side[0] + gun->axis[2][i] * side[1];
+    for (i = 0; i < 3; i++) m[i] = base[i] + gun->axis[0][i] * cfg.muzzleDist;
     for (k = 0; k < 2; k++) {
         float r[3], along, perp[3], d;
-        for (i = 0; i < 3; i++) r[i] = g_eyes[k].pos[i] - gun->pos[i];
+        for (i = 0; i < 3; i++) r[i] = g_eyes[k].pos[i] - base[i];
         along = Dot(r, gun->axis[0]);
         if (along > 0.05f) continue;   // the eye is behind the grip when aiming: not past it
         for (i = 0; i < 3; i++) perp[i] = r[i] - gun->axis[0][i] * along;
@@ -3815,10 +3908,40 @@ void VR_Command(const char *cmd)
 // time to go to its zoom and back. DrawTime (as the CoD 1 mod's): putting a weapon away and raising the next
 // one take at most that long (the hand takes it from the shoulder; the game's own lowering and raising took
 // most of a second).
+
+// Where a field of the weapon files is in a definition, from the game's own table of them ({ name, offset, type }, see
+// cod2_addresses.h). -1 = not found.
+static int WeaponField(const char *name)
+{
+    const DWORD *e;
+    int off = -1;
+    __try {
+        for (e = (const DWORD *)0x0056d000; e < (const DWORD *)0x005d0000; e++)
+            if (e[0] > 0x00560000 && e[0] < 0x005d0000 && e[1] < 0x700 && e[2] < 64 && !strcmp((const char *)e[0], name)) { off = (int)e[1]; break; }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        off = -1;
+    }
+    Log("weapon field %s: %d", name, off);
+    return off;
+}
+
+// The gun swings by itself in the flat game's hands: slowly at rest (half a degree, a whole one for the automatic ones) and
+// behind the view as it turns. The hand does both by itself in VR, and the shots, which go along the hand, left the sights by
+// as much. [Controllers] GunSway 0: none of it, in every bullet weapon.
+static void SteadyGun(BYTE *d)
+{
+    static const char *const names[] = { "hipIdleAmount", "swayPitchScale", "swayYawScale", "swayHorizScale", "swayVertScale" };
+    static int ofs[5], known;
+    int i, was = 0;
+    if (!known) for (known = 1, i = 0; i < 5; i++) ofs[i] = WeaponField(names[i]);
+    for (i = 0; i < 5; i++) if (ofs[i] > 0 && MEM(float, d + ofs[i]) != 0) { if (!i) was = (int)MEM(float, d + ofs[i]); MEM(float, d + ofs[i]) = 0; }
+    if (was) Log("gun sway: none for %s (was %d)", MEM(const char *, d) ? MEM(const char *, d) : "?", was);
+}
+
 static void WeaponTweaks(void)
 {
     int i, n, k;
-    if ((!cfg.grenadeHold && !cfg.hipAccuracy && !cfg.instantAds && cfg.drawTime <= 0) || !InLevel()) return;
+    if ((cfg.gunSway && !cfg.grenadeHold && !cfg.hipAccuracy && !cfg.instantAds && cfg.drawTime <= 0) || !InLevel()) return;
     __try {
         n = MEM(int, ADDR_bg_numWeapons);
         if (n > 128) n = 128;
@@ -3831,6 +3954,7 @@ static void WeaponTweaks(void)
                 MEM(int, d + WEAPDEF_OFS_cookOffHold) = 1;
                 Log("grenades: %s is held until released (cookOffHold)", MEM(const char *, d) ? MEM(const char *, d) : "?");
             }
+            if (!cfg.gunSway && type == WEAPTYPE_BULLET) SteadyGun(d);
             if (cfg.hipAccuracy && type == WEAPTYPE_BULLET) {
                 float ads = MEM(float, d + WEAPDEF_OFS_adsSpread), *hip = (float *)(d + WEAPDEF_OFS_hipSpreadStandMin);
                 if (hip[3] != ads || hip[9] != 0) {   // not done yet (Max, MoveAdd)
@@ -3856,6 +3980,7 @@ static void WeaponTweaks(void)
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         cfg.grenadeHold = cfg.hipAccuracy = cfg.instantAds = 0;
+        cfg.gunSway = 1;
         cfg.drawTime = 0;
         Log("weapons: fault reading the weapon definitions, left as they are");
     }
@@ -3996,7 +4121,6 @@ static void SaveSurface(IDirect3DSurface9 *surf, int w, int h, const char *path)
 }
 
 // [Debug] FakeHands: each step of the scripted hands once, when they have settled (step + 1, else 0) ...
-static int g_shotStep;
 static int FakeShot(void)
 {
     static int last = -1;

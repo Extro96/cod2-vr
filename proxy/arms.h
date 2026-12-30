@@ -21,6 +21,7 @@ typedef struct {
     float offAxis[3][3];
     int   offValid;         // the other controller is tracked
     int   twoHanded;        // it holds the handguard (its hand stays as the animation has it)
+    int   ownHold;          // ... or stays at its controller while it does (the animation's place is too far from it)
     int   rightHanded;
     float worldScale;       // game units per metre
     float shoulderDown, shoulderSide, shoulderBack;   // cm from the eyes ([Hands])
@@ -55,4 +56,6 @@ typedef struct {
 int Arms_Cue(float at[3], float dir[3], float side[3], float finger[3]);
 // The gun hand's wrist (model space) of the animation, to where it is drawn on the stock (stock.h)
 void Arms_StockWrist(BYTE *dobj, const char *gun, float at[3]);
+// Tests: the gun's bone (its axes, its place) and the two wrists as last posed, le then ri (model space). 0 = no such bones
+int Arms_Bones(BYTE *dobj, float gunAxis[3][3], float gun[3], float wrist[2][3]);
 void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_in_t *in);

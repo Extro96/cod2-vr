@@ -1389,6 +1389,21 @@ static void FakeGrips(vr_input_t *in, int dom)
     g_fakeIn = (n & 1) && t > 0.35f ? FAKE_SECS : 0;
 }
 
+// FakeHands=7: the gun held with its sights before the left eye, by one hand, then by both (vr_nade aim in vrtest.gsc).
+static void FakeAim(vr_input_t *in, int dom)
+{
+    int h, i, both;
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    for (h = 0; h < 2; h++) for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
+    both = VR_FakeAim(in->hand[dom].pos);
+    memcpy(in->hand[1 - dom].pos, in->hand[dom].pos, 12);
+    in->hand[1 - dom].pos[0] += both ? 0.40f : 0.10f;
+    in->hand[1 - dom].pos[1] += both ? 0 : dom ? 0.30f : -0.30f;
+    in->hand[1 - dom].pos[2] -= both ? ccfg.twoHandGripHeight : 0.20f;
+    in->grip[1 - dom] = both > 1 ? 1.0f : 0.0f;
+}
+
 // FakeHands=2: grenades taken at the lower back and thrown, one every FAKE_THROW seconds; 3: only the first case, quicker; 5: the same, from the lower back and the hip in turn;
 // 6: each one held 5 s longer than usual, its pin pulled, more than any fuse
 // (every kind of grenade: vr_nade in vrtest.gsc).
@@ -1467,6 +1482,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
 
     if (Reload_SimOn()) Reload_SimInput(&g_in, dom);
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
+    else if (g_fakeHands == 7) FakeAim(&g_in, dom);
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
