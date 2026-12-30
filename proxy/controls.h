@@ -60,6 +60,7 @@ int  Controls_UseTarget(void);
 // doing, or that shoulder holds no weapon of its own ([Holsters]). *hand: 0 left, 1 right.
 int  Controls_PickupSlot(int *hand);
 int  Controls_ObjectivesHeld(void);
+int  Controls_HoldsGrenade(void);       // a grenade from the body is in a hand that has not opened yet
 int  Controls_GrenadeHand(void);       // the hand holding a grenade from the body (0 left, 1 right), -1 = none   // +scores is held (a button or the watch gesture)
 // The move stick (x, y: -1 .. 1, y up = forward) and the hand it is on (0 left, 1 right); 0 = no controllers or a menu.
 int  Controls_MoveStick(float *x, float *y, int *hand);

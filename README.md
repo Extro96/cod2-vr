@@ -283,7 +283,7 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
     the choice of the hand that takes the weapon from the back.
   - Note: feasible. Firing and the mirrored weapon already work on both sides; what remains is the weapon's flight, the catch
     and the buttons, which depend on the dominant hand.
-- [ ] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
+- [x] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
       pulled: one when the pin comes out, then closer and closer together
 - [ ] Remove the binoculars' grab point on the chest
   - Note: already possible in the launcher, CONTROLS page, "Chest" set to "Nothing" (`[Holsters] Chest=none`). It remains to

@@ -990,9 +990,11 @@ static double Seconds(void)
 void Controls_SetThrowHook(int ok) { g_throwHook = ok; }
 int  Controls_ThrowByHand(void) { return ccfg.throwByHand && g_throwHook; }
 static int g_pinPulled;
+static int HoldsGrenade(int h) { return h >= 0 && (g_zoneGrip[h] == ZA_GRENADE || g_zoneGrip[h] == ZA_SMOKE); }
 int  Controls_PinHeld(void) { return g_pinHeld; }
 int  Controls_PinInHand(void) { return g_grenadeHand >= 0 && !g_pinIn && g_pinHand >= 0; }
 int  Controls_PinPulled(void) { int p = g_pinPulled; g_pinPulled = 0; return p; }
+int  Controls_HoldsGrenade(void) { return HoldsGrenade(g_grenadeHand); }
 int  Controls_PinIn(void) { return g_grenadeHand >= 0 && g_pinIn; }
 
 // The hand's velocity as it throws: the fingers open a little after the arm is at its fastest, often when it already
@@ -1026,8 +1028,6 @@ int Controls_TakeThrow(float pos[3], float vel[3])
     memcpy(vel, g_throwVel, sizeof(g_throwVel));
     return s;
 }
-
-static int HoldsGrenade(int h) { return h >= 0 && (g_zoneGrip[h] == ZA_GRENADE || g_zoneGrip[h] == ZA_SMOKE); }
 
 // The pin: the other hand closes (grip or trigger) at the grenade and moves away with it. Returns the hand that is busy
 // with it, -1 = none.

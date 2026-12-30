@@ -131,6 +131,7 @@ static struct {
     int   headCollision; // [VR] HeadCollision: the camera stops a little before walls the head leans or walks into
     int   pinOnTop;      // [Grenade] PinOnTop: the made pins seen through the hands
     float throwGain;     // [Grenade] ThrowStrength: the grenade's speed for the hand's
+    float fuseBeats;     // [Grenade] FuseVibration: the grenade's beats in the hand once its pin is out, 0 = none .. 1
     int   grenadeArc;    // [Grenade] Trajectory: 0 off, 1 / 2 the line while a grenade is in the hand
     float gravity;       // ... the game's gravity, units per second squared
     float grenadeOpacity; // ... the line's opacity
@@ -254,6 +255,7 @@ static void ReloadWeaponTuning(void)
     cfg.throwGain = GetFloat("Grenade", "ThrowStrength", 3.0f);
     if (cfg.throwGain < 0.2f) cfg.throwGain = 0.2f;
     if (cfg.throwGain > 5.0f) cfg.throwGain = 5.0f;
+    cfg.fuseBeats = GetFloat("Grenade", "FuseVibration", 1.0f);
     cfg.offFollow     = GetInt("Hands", "OffHandFollow", 1);
     cfg.fingerTracking = GetInt("Hands", "FingerTracking", 1);
     cfg.freeAngles[0] = GetFloat("Hands", "FreeHandRoll", 0.0f);
@@ -2395,25 +2397,69 @@ static void MagSounds(void)
     }
 }
 
+// The grenade held with the offhand's button down (the pin pulled, for the game): its definition, 0 = none.
+static const BYTE *HeldGrenade(BYTE *ps, int *smoke)
+{
+    const BYTE *d;
+    const char *name;
+    int w;
+    if (!(MEM(int, ps + PS_OFS_pmFlags) & 0x10) || MEM(int, ps + PS_OFS_weaponstate) != WEAPSTATE_OFFHAND_HOLD) return NULL;
+    w = MEM(int, ps + PS_OFS_offhandWeapon);
+    if (w <= 0 || w > MEM(int, ADDR_bg_numWeapons) || !(d = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4))) return NULL;
+    if (MEM(int, d + WEAPDEF_OFS_weaponType) != WEAPTYPE_GRENADE) return NULL;
+    name = MEM(const char *, d);
+    *smoke = name && !_strnicmp(name, "smoke_grenade", 13);
+    return d;
+}
+
 // The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's
 // starts as it leaves the hand: held, it never goes off there.
 static void HoldFuse(void)
 {
     BYTE *ps = PlayerClient();
     const BYTE *d;
-    int w;
+    int smoke;
     if (!ps) return;
     __try {
-        const char *name;
-        if (!(MEM(int, ps + PS_OFS_pmFlags) & 0x10) || MEM(int, ps + PS_OFS_weaponstate) != WEAPSTATE_OFFHAND_HOLD) return;
-        w = MEM(int, ps + PS_OFS_offhandWeapon);
-        if (w <= 0 || w > MEM(int, ADDR_bg_numWeapons) || !(d = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4))) return;
-        name = MEM(const char *, d);
-        if (!Controls_PinIn() && (!name || _strnicmp(name, "smoke_grenade", 13))) return;
-        if (MEM(int, d + WEAPDEF_OFS_weaponType) == WEAPTYPE_GRENADE && MEM(int, ps + PS_OFS_grenadeTimeLeft) > 0)
-            MEM(int, ps + PS_OFS_grenadeTimeLeft) = MEM(int, d + WEAPDEF_OFS_fuseTime);
+        if (!(d = HeldGrenade(ps, &smoke)) || (!Controls_PinIn() && !smoke)) return;
+        if (MEM(int, ps + PS_OFS_grenadeTimeLeft) > 0) MEM(int, ps + PS_OFS_grenadeTimeLeft) = MEM(int, d + WEAPDEF_OFS_fuseTime);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
+}
+
+// The hand feels the fuse of the grenade it holds: a long pulse as the pin comes out, then beats closer and closer together
+// until it goes off. The game's crosshair swells each time a whole second is left (0x4bd2e6: grenadeTimeLeft % 1000): the
+// strong beats are at those moments, the others between them. A smoke grenade does not burn in the hand: its pin only.
+static void FuseBeats(void)
+{
+    static const short at[] = { 3000, 2500, 2000, 1600, 1300, 1000, 780, 600, 450, 330, 230, 150, 80 };   // ms left
+    static int burning, last;
+    BYTE *ps = PlayerClient();
+    int smoke = 0, hand = Controls_GrenadeHand(), left = 0, held = 0, beat = 0, i;
+    if (ps && InLevel()) {
+        __try {
+            held = HeldGrenade(ps, &smoke) != NULL && !Controls_PinIn();
+            left = MEM(int, ADDR_cg_ps + PS_OFS_grenadeTimeLeft);   // the crosshair's, every frame (the server's goes by 50 ms)
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            held = 0;
+        }
+    }
+    if (!held || left <= 0 || (hand >= 0 && !Controls_HoldsGrenade())) { burning = 0; return; }
+    if (hand < 0) hand = Controls_DominantHand();   // from a button
+    if (!burning) {
+        burning = 1;
+        last = left;
+        XR_Haptic(hand, cfg.fuseBeats, 90);
+        Log("grenade: the fuse burns in the %s hand, %d ms left%s", hand ? "right" : "left", left, smoke ? " (smoke: not before it is thrown)" : "");
+        return;
+    }
+    if (smoke) return;
+    for (i = 0; i < sizeof(at) / sizeof(at[0]); i++) if (last > at[i] && left <= at[i]) beat = at[i];
+    if (beat) {
+        XR_Haptic(hand, cfg.fuseBeats * (beat % 1000 == 0 || beat < 1000 ? 1.0f : 0.6f), beat > 1000 ? 45 : beat > 300 ? 35 : 25);
+        Log("grenade: beat at %d ms left (%d)", beat, left);
+    }
+    if (left < last) last = left;
 }
 
 static __declspec(naked) void hk_BulletFire(void)
@@ -4206,6 +4252,7 @@ static void ControllersFrame(void)
     BoltSounds();
     MagSounds();
     HoldFuse();
+    FuseBeats();
     UpdateGrenadeArc();
     UpdateDamageHaptics();
     UpdateVignette(dt);
