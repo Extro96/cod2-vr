@@ -1308,6 +1308,7 @@ static void GripUse(int dom, int zd, int off, int zo)
 // ---- [Debug] FakeHands: scripted controllers, for tests without a headset ----
 // The gun hand holds still; the off hand goes through FAKE_STEPS poses of FAKE_SECS each, then the weapon is changed.
 #define FAKE_STEPS 15
+#define FAKE_ARM 5      // FakeHands=8: the poses after those, the forearm shown to the eyes
 #define FAKE_SECS 1.5f
 static int   g_fakeHands, g_fakeStep = -1;
 static float g_fakeIn;      // seconds into the step
@@ -1319,7 +1320,7 @@ static void FakeInput(vr_input_t *in, int dom)
 {
     // the off hand: its place (forward, inwards, up), its forward and up axes likewise; grip, trigger; 1 = place from the gun hand;
     // finger sensors: 0 = none, 1 .. 5 = only the index, middle, ring, little finger, thumb closed
-    static const struct { float p[3], f[3], u[3], grip, trigger; int onGun, finger; } st[FAKE_STEPS] = {
+    static const struct { float p[3], f[3], u[3], grip, trigger; int onGun, finger; } st[FAKE_STEPS + FAKE_ARM] = {
         { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 0, 0, 0 },         // open
         { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 1, 0, 0 },         // the index points
         { { 0.45f, 0.10f, -0.08f }, { 1, 0, 0 }, { 0, 0, 1 }, 1, 1, 0 },         // a fist
@@ -1335,6 +1336,11 @@ static void FakeInput(vr_input_t *in, int dom)
         { { 0.35f, 0.08f, -0.06f }, { 0, 0, 1 }, { 0, -1, 0 }, 0, 0, 0, 3 },
         { { 0.35f, 0.08f, -0.06f }, { 0, 0, 1 }, { 0, -1, 0 }, 0, 0, 0, 4 },
         { { 0.35f, 0.08f, -0.06f }, { 0, 0, 1 }, { 0, -1, 0 }, 0, 0, 0, 5 },
+        { { 0.38f, 0.18f, -0.05f }, { 0, 1, 0 }, { 0.6f, 0, 0.8f }, 1, 0, 0 },       // across the chest, its inner side to the eyes
+        { { 0.48f, 0.10f, -0.05f }, { 0.8f, 0, 0.6f }, { 0, -1, 0 }, 0, 0, 0 },      // forward and up, the palm up
+        { { 0.38f, 0.18f, -0.05f }, { 0.5f, 0.866f, 0 }, { 0, 0, 1 }, 0, 0, 0 },     // the palm to the chest
+        { { 0.38f, 0.18f, -0.05f }, { 0, 1, 0 }, { -0.6f, 0, -0.8f }, 0, 0, 0 },     // turned over: its back to the eyes
+        { { 0.30f, -0.02f, -0.04f }, { 1, 0, 0 }, { 0, -0.8f, 0.6f }, 1, 0, 1 },     // on the handguard, the palm under it
     };
     static DWORD start;
     int off = 1 - dom, i, n;
@@ -1348,9 +1354,9 @@ static void FakeInput(vr_input_t *in, int dom)
     t = (GetTickCount() - start) / 1000.0f;
     n = (int)(t / FAKE_SECS);
     g_fakeIn = t - n * FAKE_SECS;
-    if (n != g_fakeStep && n && n % FAKE_STEPS == 0) Cbuf("weapnext\n");
+    if (n != g_fakeStep && n && n % (g_fakeHands == 8 ? FAKE_ARM : FAKE_STEPS) == 0) Cbuf("weapnext\n");
     g_fakeStep = n;
-    n %= FAKE_STEPS;
+    n = g_fakeHands == 8 ? FAKE_STEPS + n % FAKE_ARM : n % FAKE_STEPS;
     for (i = 0; i < 3; i++) {
         float m = i == 1 ? s : 1.0f;
         o->pos[i] = (st[n].p[i] - (i == 1 && !st[n].onGun ? 0.20f : 0)) * m + (st[n].onGun ? g->pos[i] : 0);
@@ -1489,6 +1495,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
 
     if (Reload_SimOn()) Reload_SimInput(&g_in, dom);
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
+    else if (g_fakeHands == 8) FakeInput(&g_in, dom);
     else if (g_fakeHands == 7) FakeAim(&g_in, dom);
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);

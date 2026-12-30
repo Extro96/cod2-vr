@@ -77,6 +77,7 @@ static const wchar_t *const g_hudHints[] = {
     L"Only the dialogue subtitles. Hold the Objectives button to see health, ammo and compass.",
     L"Only the compass. Hold the Objectives button to see health, ammo and subtitles.",
     L"Only health and ammo. Hold the Objectives button to see the compass, stance and subtitles.",
+    L"Everything but the compass and the ammo count. Hold the Objectives button to see them.",
 };
 
 // VR page, two columns: comfort and movement on the left (VR_COL2 first on the right)
@@ -110,8 +111,10 @@ static option_t g_vrOpts[] = {
       { "CrouchDepth=0.25", "CrouchDepth=0.32", "CrouchDepth=0.45" }, 1 },
     { L"Menus", L"Menus and loading screens: fixed in front of you, or following your head.",
       "HUD", 2, { L"Fixed", L"Follow head" }, { "MenuFollowsHead=0", "MenuFollowsHead=1" }, 0 },
-    { L"HUD", L"What the HUD shows while you play.", "HUD", 5, { L"Full", L"Immersive (none)", L"Subtitles only", L"Compass only", L"Health and ammo" },
-      { "HudMode=0", "HudMode=1", "HudMode=2", "HudMode=3", "HudMode=4" }, 0, 0, 0, 0, g_hudHints },
+    { L"HUD", L"What the HUD shows while you play.", "HUD", 6, { L"Full", L"Immersive (none)", L"Subtitles only", L"Compass only", L"Health and ammo", L"No compass, no ammo" },
+      { "HudMode=0", "HudMode=1", "HudMode=2", "HudMode=3", "HudMode=4", "HudMode=5" }, 5, 0, 0, 0, g_hudHints },
+    { L"Forearm compass", L"The compass on the inner side of your free arm's forearm: turn your palm to your eyes to read it.",
+      "HUD", 2, { L"On", L"Off" }, { "ArmCompass=1", "ArmCompass=0" }, 0 },
     { L"Subtitle size", L"How big the subtitles are. Small is a little bigger than the game's text; Extra Large is for reading from far away.",
       "HUD", 4, { L"Small", L"Medium", L"Large", L"Extra Large" },
       { "SubtitleSize=1", "SubtitleSize=1.5", "SubtitleSize=2.2", "SubtitleSize=3" }, 1 },
@@ -158,8 +161,8 @@ static option_t g_vrOpts[] = {
       "Controllers", 4, { L"Off", L"Light", L"Normal", L"Strong" },
       { "HapticsHolsters=0", "HapticsHolsters=0.35", "HapticsHolsters=0.6", "HapticsHolsters=1" }, 2 },
 };
-#define VR_COL2  13
-#define VR_HANDS 13   // the Player hands row (the first of the right column)
+#define VR_COL2  14
+#define VR_HANDS 14   // the Player hands row (the first of the right column)
 
 static option_t g_gfxOpts[] = {
     { L"Headset resolution", L"Sharpness in the headset, per eye. Lower it if the game stutters; above Ultra needs a strong GPU.",

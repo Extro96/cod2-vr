@@ -289,6 +289,26 @@
 // Seen in the same run: the game's view weapon origin is the view origin itself (0, 0, 0 from the view at rest):
 // CoD2's view models are made with their origin at the eye.
 
+// The game's HUD (compass.h). CG_OwnerDraw draws one piece of a HUD menu: edx, 13 arguments on the stack (x, y, w, h, the
+// alignments, text x, y, the piece's number CG_*: ui/menudefinition.h, ...); its only call is in the menus' drawing.
+#define ADDR_CG_OwnerDraw          0x004aa690
+#define ADDR_CG_OwnerDraw_call     0x004c40bc
+#define ADDR_dvar_hud_fade_compass 0x010438f0   // dvar_t * (float at +8): seconds, 0 = never fades (its menu is then never hidden)
+#define ADDR_dvar_cg_hudCompassSize 0x01040c38  // dvar_t *: the dial grows upwards from the bottom of its rectangle
+#define ADDR_cg_refdefViewYaw      0x00f79194   // cg.refdefViewAngles[1]: what the compass turns with
+#define ADDR_Menus_FindByName      0x004c7ef0   // cdecl (displayContext *, name)
+#define ADDR_cgDC                  0x00f48b60
+#define MENU_OFS_flags             0xe8         // 4 = shown
+#define ADDR_scrPlace_scaleX       0x00793940   // pixels for one HUD unit; the edges HORIZONTAL_ALIGN_LEFT / VERTICAL_ALIGN_TOP start from
+#define ADDR_scrPlace_scaleY       0x00793944
+#define ADDR_scrPlace_left         0x00793974
+#define ADDR_scrPlace_top          0x00793978
+#define CG_PLAYER_AMMO_VALUE       5
+#define CG_PLAYER_AMMO_BACKDROP    6
+#define CG_PLAYER_AMMOCLIP_VALUE   70
+#define CG_PLAYER_COMPASS          84           // .. 88: the face, the back, the pointers, the soldiers, the tanks
+#define CG_PLAYER_COMPASS_TANKS    88
+
 // refexport_t offsets (re + offset)
 #define RE_RegisterModel    0x008
 #define RE_RegisterShader   0x010   // (name, ...): 80 callers

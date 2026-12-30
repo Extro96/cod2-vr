@@ -705,13 +705,35 @@ static void PlaceCue(const animMat_t *mats, const arms_in_t *in, const float org
     g_cue.ok = 1;
 }
 
+static struct { int ok; float wrist[3], elbow[3], palm[3]; } g_fore[2];
+
+int Arms_Forearm(int side, float wrist[3], float elbow[3], float palm[3])
+{
+    memcpy(wrist, g_fore[side].wrist, 12); memcpy(elbow, g_fore[side].elbow, 12); memcpy(palm, g_fore[side].palm, 12);
+    return g_fore[side].ok;
+}
+
+static void KeepForearm(const animMat_t *mats, int s, const float org[3], const float ax[3][3])
+{
+    const float *w = mats[g_rig.wrist[s]].t, *e = mats[g_rig.elbow[s]].t;
+    rot_t r;
+    int i;
+    QuatToRot(&mats[g_rig.wrist[s]], &r);   // z out of the palm on the left hand's model, into it on the right's
+    for (i = 0; i < 3; i++) {
+        g_fore[s].wrist[i] = org[i] + w[0] * ax[0][i] + w[1] * ax[1][i] + w[2] * ax[2][i];
+        g_fore[s].elbow[i] = org[i] + e[0] * ax[0][i] + e[1] * ax[1][i] + e[2] * ax[2][i];
+        g_fore[s].palm[i] = (r.c[2][0] * ax[0][i] + r.c[2][1] * ax[1][i] + r.c[2][2] * ax[2][i]) * (s ? -1.0f : 1.0f);
+    }
+    g_fore[s].ok = 1;
+}
+
 void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_in_t *in)
 {
     animMat_t *mats;
     BYTE *skel;
     float tf[3], tl[3], up[3] = { 0, 0, 1 }, sh[2][3], cm = in->worldScale / 100.0f, realArm;
     int s, i;
-    g_cue.ok = 0;
+    g_cue.ok = g_fore[0].ok = g_fore[1].ok = 0;
     if (!dobj) return;
     __try {
         if (!FindRig(dobj)) return;
@@ -811,6 +833,7 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
                 else PoseFingers(mats, 0, in->follow && away, hp ? hp->fingers : HAND_FREE, in->hook, in->offGrip, in->offTrigger, in->offFingers, in->dt);
             }
         }
+        for (s = 0; s < 2; s++) KeepForearm(mats, s, org, ax);
         if (in->gunAway && !in->grenade)
             for (i = 0; i < g_rig.count; i++) if (g_rig.group[1][i] == G_GUN) mats[i].t[2] -= 20000.0f;
         if (in->grenade) { PosePin(mats, in, dobj); PlaceCue(mats, in, org, ax); }

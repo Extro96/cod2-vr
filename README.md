@@ -146,7 +146,8 @@ Everything else is in `cod2_vr.ini`, in the game folder, with a comment on each 
 - `[Holsters]`: what each body zone holds and the zones' heights.
 - `[VR]` `RenderScale`, `RoomScale`, `WorldScale`, `FxAlways` (effects and decals drawn wherever the gun points).
 - `[Comfort]`: the vignette, `ShakeKeep`, `WeaponCamera` (the reload animation moving the view), `SkipInvertMenu`.
-- `[HUD]`: the floating screens, `HudMode`, `MenuFollowsHead`, the objectives on the hand.
+- `[HUD]`: the floating screens, `HudMode`, `MenuFollowsHead`, the objectives on the hand, the compass on the forearm
+  (`ArmCompass`).
 - `[Buttons]`: each button's command (`+cmd` is held while pressed, `a|b` runs `a` on press and `b` on release).
 
 The log is `cod2_vr.log` (under `Program Files` it lands in `%LOCALAPPDATA%\VirtualStore\...`).
@@ -297,11 +298,11 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
   - Note: it already exists. Launcher, CONTROLS page, "Dominant hand" (`RightHanded=0` in `[Controllers]`). The weapon
     goes to the left hand, drawn mirrored.
 - [ ] Remove the compass and the ammo count from the HUD
-  - Note: feasible. The existing HUD modes (`[HUD] HudMode`) already remove them, but along with the health bar or the
-    subtitles: a mode that removes only these two is needed.
+  - Note: made, tested without a headset, still to be tried in one. `[HUD] HudMode=5`, the default; launcher, "No compass,
+    no ammo". The grenades and the weapon's name stay, and holding the objectives still shows everything.
 - [ ] Add the compass on the player's forearm (inner side)
-  - Note: feasible. The objectives already show on the back of the hand; the compass has to be drawn apart from the rest
-    of the HUD.
+  - Note: made, tested without a headset, still to be tried in one. On the free arm, on by default. Launcher, "Forearm
+    compass" (`[HUD] ArmCompass`); its size and place are `ArmCompassWidth`, `ArmCompassBack` and `ArmCompassOut`.
 - [ ] Faint, see-through black artefacts appear when looking down
   - Note: very slight. Extro's guess, not checked yet: the model of the player's body.
 

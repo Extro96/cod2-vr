@@ -106,6 +106,9 @@ static struct {
     float objMargin;     // the objectives on the hand: room between the panel's edge and them, share of the screen
     float hapDamage;     // controller vibration on being hit, 0 = off .. 1
     int   hudMode;       // [HUD] HudMode: what of the game's HUD stays (HUD_*), all of it while the objectives are held
+    int   armCompass;    // [HUD] ArmCompass: 1 = the compass on the inner side of the free arm's forearm (compass.h)
+    float armCompassWidth;                  // ... its width, metres
+    float armCompassBack, armCompassOut;    // ... cm from the wrist towards the elbow, and off the arm's middle
     float subtitleSize;  // [HUD] SubtitleSize: the subtitles' size, 1 = a little bigger than the game's
     int   moveMode;      // [Controllers] MoveMode: 0 Blink, 1 Shift (both beta), 2 Continuous (the stick walks)
     int   roomScale;     // [VR] RoomScale: the soldier follows the real head
@@ -242,6 +245,11 @@ static void ReloadWeaponTuning(void)
             memcpy(cfg.offHandAngles, angles, sizeof(angles));
         }
     }
+    cfg.armCompassWidth = GetFloat("HUD", "ArmCompassWidth", 0.07f);
+    if (cfg.armCompassWidth < 0.03f) cfg.armCompassWidth = 0.03f;
+    if (cfg.armCompassWidth > 0.3f) cfg.armCompassWidth = 0.3f;
+    cfg.armCompassBack = GetFloat("HUD", "ArmCompassBack", 9.0f);
+    cfg.armCompassOut  = GetFloat("HUD", "ArmCompassOut", 7.0f);
     cfg.pinOnTop = GetFloat("Grenade", "PinOnTop", 0) != 0;
     cfg.throwGain = GetFloat("Grenade", "ThrowStrength", 3.0f);
     if (cfg.throwGain < 0.2f) cfg.throwGain = 0.2f;
@@ -436,7 +444,8 @@ static void LoadConfig(void)
     if (cfg.twoHandKick > 1) cfg.twoHandKick = 1;
     cfg.hapDamage    = GetFloat("Controllers", "HapticsDamage", GetFloat("Controllers", "Haptics", 0.6f));
     cfg.headCollision = GetInt("VR", "HeadCollision", 1);
-    cfg.hudMode      = GetInt("HUD", "HudMode", 0);
+    cfg.hudMode      = GetInt("HUD", "HudMode", 5);
+    cfg.armCompass   = GetInt("HUD", "ArmCompass", 1);
     cfg.subtitleSize = GetFloat("HUD", "SubtitleSize", 1.5f);
     if (cfg.subtitleSize < 0.5f) cfg.subtitleSize = 0.5f;
     if (cfg.subtitleSize > 4.0f) cfg.subtitleSize = 4.0f;
@@ -615,8 +624,9 @@ static void  Cross(const float a[3], const float b[3], float o[3])
 // Frame state
 // ---------------------------------------------------------------------------
 enum { MODE_OFF, MODE_SBS, MODE_VR };
-// TGT_HUDK: the HUD bound as it is (not cleared); TGT_FULLK: the full-view texture, cleared at its first use in a frame
-enum { TGT_WINDOW, TGT_EYE0, TGT_EYE1, TGT_HUD, MARK_WORLD_BEGIN = 5, MARK_WORLD_END, TGT_HUDK = 9, TGT_FULLK };   // backend targets / markers
+// TGT_HUDK: the HUD bound as it is (not cleared); TGT_FULLK: the full-view texture, TGT_COMP: the compass's, each cleared at its
+// first use in a frame
+enum { TGT_WINDOW, TGT_EYE0, TGT_EYE1, TGT_HUD, MARK_WORLD_BEGIN = 5, MARK_WORLD_END, TGT_HUDK = 9, TGT_FULLK, TGT_COMP };   // backend targets / markers
 #define MARKER_MAGIC 0x56523200
 
 static int        g_mode;               // this frame (decided at BeginFrame)
@@ -644,8 +654,8 @@ static int        g_pitchOffsetInit, g_pitchSampled;
 static DWORD      g_nextXrTry;
 
 // D3D9 side of the targets
-static IDirect3DTexture9 *g_eyeTex[2], *g_hudTex, *g_fullTex;
-static IDirect3DSurface9 *g_eyeSurf[2], *g_eyeDepth[2], *g_hudSurf, *g_fullSurf;
+static IDirect3DTexture9 *g_eyeTex[2], *g_hudTex, *g_fullTex, *g_compTex;   // g_compTex: the compass of the forearm (compass.h)
+static IDirect3DSurface9 *g_eyeSurf[2], *g_eyeDepth[2], *g_hudSurf, *g_fullSurf, *g_compSurf;
 static IDirect3DSurface9 *g_hudCopy;   // the HUD image while the objectives are inset (InsetHud)
 static IDirect3DSurface9 *g_eyeMS[2], *g_eyeMSDepth[2];   // [VR] MSAA: each eye drawn multisampled, resolved into g_eyeSurf
 static int        g_eyeW, g_eyeH, g_hudW, g_hudH;   // texture sizes
@@ -657,6 +667,7 @@ static int        g_winW, g_winH;       // back buffer
 typedef struct { void *image; IDirect3DSurface9 *color, *depth; int width, height; } gfx_rt_t;
 static int        g_beTarget = TGT_WINDOW;
 static int        g_beFullFilled;       // the full-view texture was cleared this frame
+static int        g_beCompFilled;       // ... the compass's
 static gfx_rt_t   g_rtSaved;            // the frame buffer target as the game made it
 
 typedef void (__cdecl *PFN_Void)(void);
@@ -686,12 +697,14 @@ static void ReleaseTargets(void)
     if (g_fullSurf) IDirect3DSurface9_Release(g_fullSurf);
     if (g_fullTex) IDirect3DTexture9_Release(g_fullTex);
     if (g_hudCopy) IDirect3DSurface9_Release(g_hudCopy);
+    if (g_compSurf) IDirect3DSurface9_Release(g_compSurf);
+    if (g_compTex) IDirect3DTexture9_Release(g_compTex);
     for (i = 0; i < 2; i++) {
         if (g_eyeMS[i]) IDirect3DSurface9_Release(g_eyeMS[i]);
         if (g_eyeMSDepth[i]) IDirect3DSurface9_Release(g_eyeMSDepth[i]);
         g_eyeMS[i] = g_eyeMSDepth[i] = NULL;
     }
-    g_hudSurf = NULL; g_hudTex = NULL; g_fullSurf = NULL; g_fullTex = NULL; g_hudCopy = NULL;
+    g_hudSurf = NULL; g_hudTex = NULL; g_fullSurf = NULL; g_fullTex = NULL; g_hudCopy = NULL; g_compSurf = NULL; g_compTex = NULL;
     g_eyeW = g_eyeH = g_hudW = g_hudH = 0;
     g_targetsVR = 0;
 }
@@ -745,6 +758,8 @@ static int CreateTargets(int vr)
     if (vr && !OpenTexture(hw, hh, vr == 1 ? XR_HudShareHandle() : NULL, &g_hudTex, &g_hudSurf)) goto fail;
     // optional: without it full-screen pictures stay on the HUD screen
     if (vr && !OpenTexture(hw, hh, vr == 1 ? XR_FullShareHandle() : NULL, &g_fullTex, &g_fullSurf)) { g_fullTex = NULL; g_fullSurf = NULL; }
+    // optional too: without it no compass on the arm. The HUD's size: the 2D's pixels go by it
+    if (vr && cfg.armCompass && !OpenTexture(hw, hh, NULL, &g_compTex, &g_compSurf)) { g_compTex = NULL; g_compSurf = NULL; }
     g_eyeW = w; g_eyeH = h; g_hudW = hw; g_hudH = hh;
     g_targetsVR = vr;
     Log("targets: eyes %dx%d, HUD %dx%d (%s)", w, h, hw, hh, vr == 1 ? "headset" : vr == 2 ? "fake headset" : "side by side");
@@ -805,6 +820,13 @@ static void BE_SetTarget(int t)
         if (!g_beFullFilled)
             IDirect3DDevice9Ex_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0x00000000, 1.0f, 0);
         g_beFullFilled = 1;
+        break;
+    case TGT_COMP:
+        if (!g_compSurf) return;
+        BE_Bind(g_compSurf, g_rtSaved.depth, g_hudW, g_hudH);
+        if (!g_beCompFilled)
+            IDirect3DDevice9Ex_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0);
+        g_beCompFilled = 1;
         break;
     case TGT_HUDK:
         if (!g_hudSurf) return;
@@ -868,45 +890,45 @@ static void SetEyeView(int eye)
 // A grenade's pin made by the mod (PinCue): triangles in the world, drawn at the end of each eye's view against the depth
 // of the view weapon (the renderer gives it 0 .. 0.2 of the range), so that the hands and the sleeves hide it.
 #define CUE_MAX 1200
+static void  Marker(int target);
+static float BodyYaw(const float viewFwd[3]);
+enum { HUD_FULL, HUD_NONE, HUD_SUBTITLES, HUD_COMPASS, HUD_STATUS, HUD_NO_COUNT };   // [HUD] HudMode
 typedef struct { float p[3]; DWORD col; } cuevert_t;
 static cuevert_t g_cueV[CUE_MAX];
 static int       g_cueN;
 
-static void DrawCue(int eye)
+// A point of the world on the eye's picture: x, y, z, 1 / w for pretransformed vertices. 0 = at the eye, or behind it.
+static int EyePoint(const float p[3], float o[4])
 {
-    static struct { float x, y, z, rhw; DWORD col; } o[CUE_MAX];
     const float *m = (const float *)(g_vp + VIEWPARMS_OFS_viewProj);
+    float x = p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12], y = p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13];
+    float w = p[0] * m[3] + p[1] * m[7] + p[2] * m[11] + m[15];
+    if (w < 0.5f) return 0;
+    o[0] = (x / w + 1) * 0.5f * g_eyeW - 0.5f;
+    o[1] = (1 - y / w) * 0.5f * g_eyeH - 0.5f;
+    o[2] = 0.2f * 0.9995f * (1 - 0.1f / w);   // the view weapon's own near plane is 0.1 (measured), the world's 4
+    o[3] = 1 / w;
+    return 1;
+}
+
+// The state for the mod's own triangles over an eye's picture (coloured vertices, depth tested and written); NULL = not that eye's.
+static IDirect3DStateBlock9 *EyeDrawBegin(int eye, DWORD *cull)
+{
     IDirect3DSurface9 *rt = NULL, *ds = NULL;
     IDirect3DStateBlock9 *sb = NULL;
     IDirect3DDevice9Ex *d = g_dev;
-    DWORD cull;
-    int i, k, n = 0;
-    if (!g_cueN || g_mode != MODE_VR) return;
-    for (i = 0; i + 2 < g_cueN; i += 3) {
-        for (k = 0; k < 3; k++) {
-            const float *p = g_cueV[i + k].p;
-            float x = p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12], y = p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13];
-            float w = p[0] * m[3] + p[1] * m[7] + p[2] * m[11] + m[15];
-            if (w < 0.5f) break;   // at the eye, or behind it
-            o[n + k].x = (x / w + 1) * 0.5f * g_eyeW - 0.5f;
-            o[n + k].y = (1 - y / w) * 0.5f * g_eyeH - 0.5f;
-            o[n + k].z = 0.2f * 0.9995f * (1 - 0.1f / w);   // the view weapon's own near plane is 0.1 (measured), the world's 4
-            o[n + k].rhw = 1 / w;
-            o[n + k].col = g_cueV[i + k].col;
-        }
-        if (k == 3) n += 3;
-    }
+    int ok;
     IDirect3DDevice9Ex_GetRenderTarget(d, 0, &rt);
     IDirect3DDevice9Ex_GetDepthStencilSurface(d, &ds);
-    if (rt != (g_eyeMS[eye] ? g_eyeMS[eye] : g_eyeSurf[eye]) || !ds) {
+    ok = rt == (g_eyeMS[eye] ? g_eyeMS[eye] : g_eyeSurf[eye]) && ds;
+    if (!ok) {
         static int logged;
-        if (!logged) { logged = 1; Log("pin: the eye's picture is not bound at the end of its view, not drawn"); }
-        n = 0;
+        if (!logged) { logged = 1; Log("pin, compass: the eye's picture is not bound at the end of its view, not drawn"); }
     }
     if (rt) IDirect3DSurface9_Release(rt);
     if (ds) IDirect3DSurface9_Release(ds);
-    if (!n || FAILED(IDirect3DDevice9Ex_CreateStateBlock(d, D3DSBT_ALL, &sb))) return;
-    IDirect3DDevice9Ex_GetRenderState(d, D3DRS_CULLMODE, &cull);
+    if (!ok || FAILED(IDirect3DDevice9Ex_CreateStateBlock(d, D3DSBT_ALL, &sb))) return NULL;
+    IDirect3DDevice9Ex_GetRenderState(d, D3DRS_CULLMODE, cull);
     IDirect3DDevice9Ex_SetVertexShader(d, NULL);
     IDirect3DDevice9Ex_SetPixelShader(d, NULL);
     IDirect3DDevice9Ex_SetFVF(d, D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
@@ -933,11 +955,36 @@ static void DrawCue(int eye)
     IDirect3DDevice9Ex_SetRenderState(d, D3DRS_CLIPPLANEENABLE, 0);
     IDirect3DDevice9Ex_SetRenderState(d, D3DRS_SRGBWRITEENABLE, FALSE);
     IDirect3DDevice9Ex_SetRenderState(d, D3DRS_COLORWRITEENABLE, 0x0f);
-    IDirect3DDevice9Ex_DrawPrimitiveUP(d, D3DPT_TRIANGLELIST, n / 3, o, sizeof(o[0]));
-    IDirect3DDevice9Ex_SetRenderState(d, D3DRS_CULLMODE, cull);   // by the proxy too (its mirrored gun remembers the cull asked)
+    return sb;
+}
+
+static void EyeDrawEnd(IDirect3DStateBlock9 *sb, DWORD cull)
+{
+    IDirect3DDevice9Ex_SetRenderState(g_dev, D3DRS_CULLMODE, cull);   // by the proxy too (its mirrored gun remembers the cull asked)
     IDirect3DStateBlock9_Apply(sb);
     IDirect3DStateBlock9_Release(sb);
 }
+
+static void DrawCue(int eye)
+{
+    static struct { float x, y, z, rhw; DWORD col; } o[CUE_MAX];
+    IDirect3DStateBlock9 *sb;
+    DWORD cull;
+    int i, k, n = 0;
+    if (!g_cueN || g_mode != MODE_VR) return;
+    for (i = 0; i + 2 < g_cueN; i += 3) {
+        for (k = 0; k < 3; k++) {
+            if (!EyePoint(g_cueV[i + k].p, &o[n + k].x)) break;
+            o[n + k].col = g_cueV[i + k].col;
+        }
+        if (k == 3) n += 3;
+    }
+    if (!n || !(sb = EyeDrawBegin(eye, &cull))) return;
+    IDirect3DDevice9Ex_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, n / 3, o, sizeof(o[0]));
+    EyeDrawEnd(sb, cull);
+}
+
+#include "compass.h"
 
 static void SideBySideComposite(void)
 {
@@ -969,7 +1016,7 @@ static void __cdecl hk_CmdViewport(BYTE **ctx)
             BE_SetTarget(TGT_EYE0);
             SetEyeView(0);
         } else if (m == MARK_WORLD_END) {
-            if (g_bePass == 1 || g_bePass == 2) DrawCue(g_bePass - 1);
+            if (g_bePass == 1 || g_bePass == 2) { DrawCompass(g_bePass - 1); DrawCue(g_bePass - 1); }
             if (g_bePass == 1) {
                 if (g_eyeMS[0]) IDirect3DDevice9Ex_StretchRect(g_dev, g_eyeMS[0], NULL, g_eyeSurf[0], NULL, D3DTEXF_NONE);   // MSAA: resolved
                 g_bePass = 2;
@@ -978,6 +1025,7 @@ static void __cdecl hk_CmdViewport(BYTE **ctx)
                 ctx[0] = g_replayStart;      // again, from the top level
                 ((int *)ctx)[1] = 0;
             } else if (g_bePass == 2) {
+                g_comp.on = 0;
                 g_cueN = 0;   // made again with the next view weapon
                 if (g_eyeMS[1]) IDirect3DDevice9Ex_StretchRect(g_dev, g_eyeMS[1], NULL, g_eyeSurf[1], NULL, D3DTEXF_NONE);
                 if (g_mode == MODE_VR && g_scopeWanted && g_hudSurf) {
@@ -1682,10 +1730,29 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         last = now;
         if (w > 0 && w < 256) Arms_Pose(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, &a);
         if (a.cue) PinCue(a.cue, a.pin);
+        {
+            float wrist[3], elbow[3], palm[3], up[3];
+            RotateZ(g_head.axis[2], body, up);
+            if (Arms_Forearm(gunHand == Controls_DominantHand() ? 0 : 1, wrist, elbow, palm)) PlaceCompass(wrist, elbow, palm, a.eye, up);
+        }
         if (g_fakeHands == 7 && w > 0 && w < 256) AimProbe(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), &gun, hand, (const float (*)[3])hax, org, (const float (*)[3])ax, &r);
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 1, &r);
     }
-    else if (gunIn == GUN_AWAY && Controls_GrenadeHand() < 0) org[2] -= 20000.0f;   // no arms: nothing to see
+    else {
+        vr_pose_t off;
+        if (Controls_HandPose(1 - Controls_DominantHand(), &off)) {
+            // no arm to lay the compass on: where the forearm would be, behind the controller
+            float wrist[3], elbow[3], palm[3], eye[3], up[3], fw[3], side = Controls_DominantHand() ? -1.0f : 1.0f;
+            TrackingToWorld(off.pos, base, body, wrist);
+            RotateZ(off.axis[0], body, fw);
+            RotateZ(off.axis[1], body, palm);
+            for (i = 0; i < 3; i++) { palm[i] *= side; wrist[i] -= fw[i] * 0.08f * cfg.worldScale; elbow[i] = wrist[i] - fw[i] * 0.25f * cfg.worldScale; }
+            TrackingToWorld(g_head.pos, base, body, eye);
+            RotateZ(g_head.axis[2], body, up);
+            PlaceCompass(wrist, elbow, palm, eye, up);
+        }
+        if (gunIn == GUN_AWAY && Controls_GrenadeHand() < 0) org[2] -= 20000.0f;   // no arms: nothing to see
+    }
     if (r.showRounds) RoundsCue(r.roundsAt, r.eye, r.inGun, r.onBelt, r.roundsSize);
 }
 
@@ -2852,6 +2919,7 @@ static void __cdecl hk_BeginFrame(void)
 {
     orig_BeginFrame();
     g_fullPainted = 0;
+    g_beCompFilled = 0;
     g_beFullFilled = 0;   // the backend of this frame runs in re.EndFrame, after this
     g_worldThisFrame = 0;
     g_scopeDrawn = 0;
@@ -3908,28 +3976,31 @@ int VR_RoomMove(float *forward, float *right)
 // part out by itself a while after it last changed (hud_fade_*: ammo 3 s, health bar 2 s, compass 8 s, stance 1.7 s,
 // offhand 3 s; flags 0x1001, registered at 0x4a726f..); a part a mode leaves out fades at once (0.01 s), so it only
 // flickers when it changes. cg_hudCompassSize 0 takes the compass away, cg_subtitles the subtitles. Holding the
-// objectives shows everything. The subtitles: cg_subtitleCharHeight (12 by default) times SubtitleSize x 1.25, the
+// objectives shows everything. With the compass on the arm the game must go on drawing it: its fade is off and its size kept,
+// and OwnerDraw (compass.h) leaves it out of the screen. The subtitles: cg_subtitleCharHeight (12 by default) times SubtitleSize x 1.25, the
 // line (cg_subtitleWidthStandard / Widescreen, 80 characters) shorter by as much, so it still fits.
 // ---------------------------------------------------------------------------
-enum { HUD_FULL, HUD_NONE, HUD_SUBTITLES, HUD_COMPASS, HUD_STATUS };
 #define SUBTITLE_BOOST 1.25f
 
 static void UpdateHudMode(void)
 {
     static int shown = -1;
     static float shownSize = -1;
-    int mode = Controls_ObjectivesHeld() ? HUD_FULL : cfg.hudMode, h, w, y;
+    int mode = Controls_ObjectivesHeld() ? HUD_FULL : cfg.hudMode, h, w, y, full;
     float k = cfg.subtitleSize * SUBTITLE_BOOST;
     const char *ammo, *health, *compass, *stance, *offhand;
     char line[512];
     if (!InLevel()) { shown = -1; return; }   // set again in each level (the cgame registers its dvars per level)
-    if (mode < HUD_FULL || mode > HUD_STATUS) mode = HUD_FULL;
+    if (mode < HUD_FULL || mode > HUD_NO_COUNT) mode = HUD_FULL;
+    g_hudNow = mode;
+    KeepCompassMenu();
+    full = mode == HUD_FULL || mode == HUD_NO_COUNT;   // the count and the compass left out of the latter: compass.h
     if (mode == shown && cfg.subtitleSize == shownSize) return;
-    ammo = mode == HUD_FULL || mode == HUD_STATUS ? "3" : "0.01";
-    health = mode == HUD_FULL || mode == HUD_STATUS ? "2" : "0.01";
-    compass = mode == HUD_FULL || mode == HUD_COMPASS ? "8" : "0.01";
-    stance = mode == HUD_FULL ? "1.7" : "0.01";
-    offhand = mode == HUD_FULL || mode == HUD_STATUS ? "3" : "0.01";
+    ammo = full || mode == HUD_STATUS ? "3" : "0.01";
+    health = full || mode == HUD_STATUS ? "2" : "0.01";
+    compass = ArmCompassOn() ? "0" : mode == HUD_FULL || mode == HUD_COMPASS ? "8" : "0.01";
+    stance = full ? "1.7" : "0.01";
+    offhand = full || mode == HUD_STATUS ? "3" : "0.01";
     h = (int)(12.0f * k + 0.5f);
     w = (int)(80.0f / k + 0.5f);
     y = (int)(480.0f - 80.0f * k + 0.5f);   // the block grows upwards: as far from the bottom as it is tall
@@ -3940,8 +4011,8 @@ static void UpdateHudMode(void)
     _snprintf(line, sizeof(line), "set hud_fade_ammodisplay %s; set hud_fade_healthbar %s; set hud_fade_compass %s; set hud_fade_stance %s; "
               "set hud_fade_offhand %s; set cg_hudCompassSize %s; set cg_subtitles %d; set cg_subtitleCharHeight %d; "
               "set cg_subtitleWidthStandard %d; set cg_subtitleWidthWidescreen %d; set cg_subtitlePosY %d\n",
-              ammo, health, compass, stance, offhand, mode == HUD_FULL || mode == HUD_COMPASS ? "1" : "0",
-              mode == HUD_FULL || mode == HUD_SUBTITLES, h, w, w, y);
+              ammo, health, compass, stance, offhand, ArmCompassOn() || mode == HUD_FULL || mode == HUD_COMPASS ? "1" : "0",
+              full || mode == HUD_SUBTITLES, h, w, w, y);
     line[sizeof(line) - 1] = 0;
     Controls_Command(line);
     if (mode != shown) Log("HUD mode %d%s", mode, mode != cfg.hudMode ? " (the objectives are held)" : "");
@@ -4211,6 +4282,12 @@ static void SaveFakeShot(void)
     if (!g_shotStep || !g_worldThisFrame || !g_eyeSurf[0]) return;
     _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, g_shotStep - 1);
     SaveSurface(g_eyeSurf[0], g_eyeW, g_eyeH, path);
+    if (g_fakeHands == 8) {   // the compass: the HUD and its own picture too
+        _snprintf(path, sizeof(path), "%s.%d.hud.bmp", g_userIni, g_shotStep - 1);
+        if (g_hudSurf) SaveSurface(g_hudSurf, g_hudW, g_hudH, path);
+        _snprintf(path, sizeof(path), "%s.%d.comp.bmp", g_userIni, g_shotStep - 1);
+        if (g_compSurf) SaveSurface(g_compSurf, g_hudW, g_hudH, path);
+    }
     g_shotStep = 0;
 }
 
@@ -4586,6 +4663,9 @@ static int InstallHooks(void)
     // the player's grenades from the hand (the same)
     Controls_SetThrowHook(ADDR_GrenadeThrow_call + 5 + MEM(DWORD, ADDR_GrenadeThrow_call + 1) == (DWORD)hk_GrenadeThrow ||
                           PatchCall(ADDR_GrenadeThrow_call, ADDR_GrenadeThrow, hk_GrenadeThrow));
+    // the pieces of the game's HUD (compass.h; the same)
+    if (MEM(BYTE, ADDR_CG_OwnerDraw_call) == 0xE8 && ADDR_CG_OwnerDraw_call + 5 + MEM(DWORD, ADDR_CG_OwnerDraw_call + 1) != (DWORD)hk_OwnerDraw)
+        PatchCall(ADDR_CG_OwnerDraw_call, ADDR_CG_OwnerDraw, hk_OwnerDraw);
     // weapons picked up (the same)
     if (MEM(BYTE, ADDR_Pickup_Weapon_call) == 0xE8 && ADDR_Pickup_Weapon_call + 5 + MEM(DWORD, ADDR_Pickup_Weapon_call + 1) != (DWORD)hk_PickupWeapon)
         PatchCall(ADDR_Pickup_Weapon_call, ADDR_Pickup_Weapon, hk_PickupWeapon);
@@ -4673,7 +4753,7 @@ void VR_DeviceCreated(IDirect3DDevice9Ex *dev, const D3DPRESENT_PARAMETERS *pp)
     g_flushQuery = NULL;
     memset(g_eyeTex, 0, sizeof(g_eyeTex)); memset(g_eyeSurf, 0, sizeof(g_eyeSurf)); memset(g_eyeDepth, 0, sizeof(g_eyeDepth));
     memset(g_eyeMS, 0, sizeof(g_eyeMS)); memset(g_eyeMSDepth, 0, sizeof(g_eyeMSDepth));
-    g_hudTex = NULL; g_hudSurf = NULL; g_fullTex = NULL; g_fullSurf = NULL; g_hudCopy = NULL;
+    g_hudTex = NULL; g_hudSurf = NULL; g_fullTex = NULL; g_fullSurf = NULL; g_hudCopy = NULL; g_compTex = NULL; g_compSurf = NULL;
     ReleaseTargets();
     if (XR_Ready()) RunOnBigStack(XR_Shutdown);
     g_beTarget = TGT_WINDOW;
