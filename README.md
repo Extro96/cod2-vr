@@ -296,15 +296,14 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 - [x] Add a left-handed option if there is none yet
   - Note: it already exists. Launcher, CONTROLS page, "Dominant hand" (`RightHanded=0` in `[Controllers]`). The weapon
     goes to the left hand, drawn mirrored.
-- [x] Remove the black outline that appears when moving forward
-  - Note: it was the comfort vignette against motion sickness, on by default. It is turned off in the launcher, VR page
-    (`[Comfort] Vignette=0`).
 - [ ] Remove the compass and the ammo count from the HUD
   - Note: feasible. The existing HUD modes (`[HUD] HudMode`) already remove them, but along with the health bar or the
     subtitles: a mode that removes only these two is needed.
 - [ ] Add the compass on the player's forearm (inner side)
   - Note: feasible. The objectives already show on the back of the hand; the compass has to be drawn apart from the rest
     of the HUD.
+- [ ] Faint, see-through black artefacts appear when looking down
+  - Note: very slight. Extro's guess, not checked yet: the model of the player's body.
 
 ## Releases
 
