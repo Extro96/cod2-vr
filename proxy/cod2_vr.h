@@ -33,6 +33,13 @@ typedef struct { int verts, first, tris; } tintpart_t;   // some triangles of th
 typedef struct { int verts, skip, own, n; float m[10][3][4]; } guncopies_t;
 void Proxy_SetCopies(const guncopies_t *c);
 void Proxy_SetTrigger(int verts);         // the gun's surface with so many vertices has no trigger and no guard: drawn with it (0 = none)
+// The mouth of a magazine, from its bone: the surface of the gun's body it is drawn with (its vertices), the middle of the round on
+// top, the way its bullet points, up out of the magazine; half the magazine's width there; the round (CAL_*, scale: a model made larger).
+enum { CAL_45, CAL_9, CAL_762TT, CAL_792K, CAL_30C, CAL_792, CAL_762R, CAL_3006, CAL_303 };
+typedef struct { int verts, cal; float scale, half, at[3], fwd[3], up[3]; } magmouth_t;
+typedef struct { const magmouth_t *mouth; const float *axis; int rounds; float m[3][4]; } magtop_t;   // axis: along the magazine, to its mouth; m: from the magazine's bone to the gun's (3 rows)
+void Proxy_SetMagTop(const magtop_t *t);   // magmesh.h: the rounds seen at the mouth of a magazine out of the gun, NULL = none
+void Proxy_SetHandle(int verts, const float at[3], float travel, float pull, float tint);   // the Bren's cocking handle; verts 0 = none
 void Proxy_SetTint(const tintpart_t *parts, float alpha, int through);   // the same: these (verts 0 at the end) drawn over in yellow, through what hides them or not, NULL = none
 void Proxy_SetMirrorGun(int on);   // d3d9_proxy.c: the view weapon is drawn mirrored this frame (its cull mode flipped)
 float VR_MoveYawOffset(void);    // degrees from the aim's yaw to the head's: the stick walks where you look

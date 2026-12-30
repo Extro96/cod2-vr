@@ -7,7 +7,7 @@ WEAPONS = {
     "Pistols": {"TT-30": "RDS", "Colt M1911": "RDS", "Luger P08": "RDS", "Webley": "RDS"},
     "Submachine guns": {"MP40": "RDS", "MP44": "RDS", "Sten": "RDS", "Thompson": "RDS", "PPSh-41": "RDS", "PPS-42": "RDS"},
     "Magazine rifles": {"Gewehr 43": "RDS", "Gewehr 43 (scoped)": "RDS", "SVT-40": "RDS", "M1 Carbine": "RDS"},
-    "Light machine guns": {"BAR": "", "Bren": ""},
+    "Light machine guns": {"BAR": "RDS", "Bren": "RDS"},
     "Bolt action rifles": {"Kar98k": "RDS", "Kar98k (scoped)": "RDS", "Lee-Enfield": "RDS", "Lee-Enfield (scoped)": "RDS", "Mosin-Nagant": "RDS",
                         "Mosin-Nagant (scoped)": "RDS", "Springfield": "RDS"},
     "M1 Garand": {"M1 Garand": "RDS"},
