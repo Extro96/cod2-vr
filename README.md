@@ -299,8 +299,8 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 - [x] Add a left-handed option if there is none yet
   - Note: it already exists. Launcher, CONTROLS page, "Dominant hand" (`RightHanded=0` in `[Controllers]`). The weapon
     goes to the left hand, drawn mirrored.
-- [ ] No head-up information any more: compass, ammo count, stance, grenades, weapon's name, health bar
-  - Note: made, tested without a headset, still to be tried in one. `[HUD] HudMode=5`, the default; launcher, "Messages
+- [x] No head-up information any more: compass, ammo count, stance, grenades, weapon's name, health bar
+  - Note: `[HUD] HudMode=5`, the default; launcher, "Messages
     only". Looking at the objectives does not bring them back. The crosshair (a setting of its own), the subtitles, the
     messages and the warnings stay.
 - [x] Add the compass on the player's forearm (inner side)
