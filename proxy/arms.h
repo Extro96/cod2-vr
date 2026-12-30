@@ -5,7 +5,7 @@
 enum { PIN_IN, PIN_PULLED, PIN_GONE };
 enum { CUE_NONE, CUE_RING, CUE_CORD };   // a grenade whose model has no pin of its own: what is drawn for it
 // The free hand's fingers and place, asked by the manual reload (HAND_FREE: its own, as without a reload).
-enum { HAND_FREE, HAND_OPEN, HAND_FIST, HAND_SLIDE, HAND_LOADER, HAND_BOLT, HAND_CLIP, HAND_THUMB, HAND_ANIM, HAND_BOLT_DOM, HAND_KNOB_DOM, HAND_STRIP, HAND_STRIP_IN, HAND_ROUND, HAND_STOCK, HAND_UNDER, HAND_TOP };   // HAND_ANIM: the animation's, as they hold the gun
+enum { HAND_FREE, HAND_OPEN, HAND_FIST, HAND_SLIDE, HAND_LOADER, HAND_BOLT, HAND_CLIP, HAND_THUMB, HAND_ANIM, HAND_BOLT_DOM, HAND_KNOB_DOM, HAND_STRIP, HAND_STRIP_IN, HAND_ROUND, HAND_STOCK, HAND_UNDER, HAND_TOP, HAND_BARREL };   // HAND_ANIM: the animation's, as they hold the gun
 typedef struct {
     int   fingers;          // HAND_*
     int   placed;           // the wrist goes to t, r (model space; r[j] = axis j) instead of the controller's place
@@ -21,7 +21,7 @@ typedef struct {
     float offAxis[3][3];
     int   offValid;         // the other controller is tracked
     int   twoHanded;        // it holds the handguard (its hand stays as the animation has it)
-    int   ownHold;          // ... or stays at its controller while it does (the animation's place is too far from it)
+    int   ownHold;          // ... or has its place under the barrel (hold.h), where the animation's is too far from its controller
     int   rightHanded;
     float worldScale;       // game units per metre
     float shoulderDown, shoulderSide, shoulderBack;   // cm from the eyes ([Hands])
