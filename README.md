@@ -296,9 +296,9 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 - [x] Add a left-handed option if there is none yet
   - Note: it already exists. Launcher, CONTROLS page, "Dominant hand" (`RightHanded=0` in `[Controllers]`). The weapon
     goes to the left hand, drawn mirrored.
-- [ ] Remove the black outline that appears when moving forward
-  - Note: this is most likely the comfort vignette against motion sickness, on by default. It can already be turned off
-    in the launcher, VR page (`[Comfort] Vignette=0`). It remains to turn it off by default.
+- [x] Remove the black outline that appears when moving forward
+  - Note: it was the comfort vignette against motion sickness, on by default. It is turned off in the launcher, VR page
+    (`[Comfort] Vignette=0`).
 - [ ] Remove the compass and the ammo count from the HUD
   - Note: feasible. The existing HUD modes (`[HUD] HudMode`) already remove them, but along with the health bar or the
     subtitles: a mode that removes only these two is needed.
