@@ -1653,8 +1653,6 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         a.rightHanded = gunHand;
         a.gun = ViewWeaponName();
         a.follow = cfg.offFollow;
-        // the PPSh's animation has the free hand out on the drum's side, 18 cm beside the barrel's line: under the barrel instead
-        a.ownHold = a.follow && cfg.gripAtHand;
         a.support = a.follow && Controls_Support() && Controls_GrenadeHand() < 0;
         memcpy(a.freeAngles, cfg.freeAngles, sizeof(a.freeAngles));
         Controls_HandInput(1 - gunHand, &a.offGrip, &a.offTrigger);
