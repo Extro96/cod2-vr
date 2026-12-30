@@ -77,7 +77,7 @@ static const wchar_t *const g_hudHints[] = {
     L"Only the dialogue subtitles. Hold the Objectives button to see health, ammo and compass.",
     L"Only the compass. Hold the Objectives button to see health, ammo and subtitles.",
     L"Only health and ammo. Hold the Objectives button to see the compass, stance and subtitles.",
-    L"Everything but the compass and the ammo count. Hold the Objectives button to see them.",
+    L"No health, ammo, grenades, weapon name, stance or compass, ever. Only messages, warnings, subtitles and the objectives you look at.",
 };
 
 // VR page, two columns: comfort and movement on the left (VR_COL2 first on the right)
@@ -111,7 +111,7 @@ static option_t g_vrOpts[] = {
       { "CrouchDepth=0.25", "CrouchDepth=0.32", "CrouchDepth=0.45" }, 1 },
     { L"Menus", L"Menus and loading screens: fixed in front of you, or following your head.",
       "HUD", 2, { L"Fixed", L"Follow head" }, { "MenuFollowsHead=0", "MenuFollowsHead=1" }, 0 },
-    { L"HUD", L"What the HUD shows while you play.", "HUD", 6, { L"Full", L"Immersive (none)", L"Subtitles only", L"Compass only", L"Health and ammo", L"No compass, no ammo" },
+    { L"HUD", L"What the HUD shows while you play.", "HUD", 6, { L"Full", L"Immersive (none)", L"Subtitles only", L"Compass only", L"Health and ammo", L"Messages only" },
       { "HudMode=0", "HudMode=1", "HudMode=2", "HudMode=3", "HudMode=4", "HudMode=5" }, 5, 0, 0, 0, g_hudHints },
     { L"Forearm compass", L"The compass on the inner side of your free arm's forearm: turn your palm to your eyes to read it.",
       "HUD", 2, { L"On", L"Off" }, { "ArmCompass=1", "ArmCompass=0" }, 0 },

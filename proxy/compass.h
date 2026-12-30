@@ -36,15 +36,21 @@ static void CallOwnerDraw(DWORD edxArg, const DWORD *a)
     }
 }
 
+// What tells how the player is doing: HUD_NO_STATE never shows it (the compass neither, below).
+static int IsPlayerState(int id)
+{
+    return id == CG_PLAYER_HEALTH || id == CG_PLAYER_BAR_HEALTH || id == CG_PLAYER_BAR_HEALTH_BACK || id == CG_PLAYER_STANCE
+        || id == CG_PLAYER_AMMO_VALUE || id == CG_PLAYER_AMMO_BACKDROP || id == CG_PLAYER_AMMOCLIP_VALUE
+        || (id >= CG_PLAYER_WEAPON_NAME && id <= CG_PLAYER_WEAPON_MODE_ICON)
+        || (id >= CG_OFFHAND_WEAPON_ICON_FRAG && id <= CG_OFFHAND_WEAPON_SELECT_SMOKE);
+}
+
 static void __cdecl OwnerDraw(DWORD edxArg, const DWORD *a)
 {
     int id = (int)a[8], arm, hud;
     float *yaw = (float *)ADDR_cg_refdefViewYaw, *fade, *size, yawWas, fadeWas, sizeWas;
     if (g_mode != MODE_VR) { CallOwnerDraw(edxArg, a); return; }
-    if (id == CG_PLAYER_AMMO_VALUE || id == CG_PLAYER_AMMO_BACKDROP || id == CG_PLAYER_AMMOCLIP_VALUE) {
-        if (g_hudNow != HUD_NO_COUNT) CallOwnerDraw(edxArg, a);
-        return;
-    }
+    if (g_hudNow == HUD_NO_STATE && IsPlayerState(id)) return;
     if (id < CG_PLAYER_COMPASS || id > CG_PLAYER_COMPASS_TANKS) { CallOwnerDraw(edxArg, a); return; }
     arm = ArmCompassOn();
     hud = g_hudNow == HUD_FULL || g_hudNow == HUD_COMPASS;
@@ -115,7 +121,8 @@ static void PlaceCompass(const float wrist[3], const float elbow[3], const float
     float a[3], n[3], u[3], r[3], e[3], c[3], l, k, half = cfg.armCompassWidth * 0.5f / g_compDial * cfg.worldScale, cm = cfg.worldScale / 100.0f;
     int i;
     g_comp.on = 0;
-    if (!ArmCompassOn() || g_frameNo - g_compFrame > 2 || Controls_ObjectivesHeld()) return;
+    if (!ArmCompassOn() || g_frameNo - g_compFrame > 2) return;
+    if (Controls_ObjectivesHeld() && g_hudNow != HUD_NO_STATE) return;   // on the screen then
     for (i = 0; i < 3; i++) a[i] = elbow[i] - wrist[i];
     if ((l = sqrtf(Dot(a, a))) < 0.1f) return;
     for (i = 0; i < 3; i++) a[i] /= l;

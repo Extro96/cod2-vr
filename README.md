@@ -283,6 +283,8 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
     the choice of the hand that takes the weapon from the back.
   - Note: feasible. Firing and the mirrored weapon already work on both sides; what remains is the weapon's flight, the catch
     and the buttons, which depend on the dominant hand.
+- [ ] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
+      pulled: one when the pin comes out, then closer and closer together
 - [ ] Remove the binoculars' grab point on the chest
   - Note: already possible in the launcher, CONTROLS page, "Chest" set to "Nothing" (`[Holsters] Chest=none`). It remains to
     make it the default. The binoculars can go on a button: spotting for the artillery uses them.
@@ -297,12 +299,13 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 - [x] Add a left-handed option if there is none yet
   - Note: it already exists. Launcher, CONTROLS page, "Dominant hand" (`RightHanded=0` in `[Controllers]`). The weapon
     goes to the left hand, drawn mirrored.
-- [ ] Remove the compass and the ammo count from the HUD
-  - Note: made, tested without a headset, still to be tried in one. `[HUD] HudMode=5`, the default; launcher, "No compass,
-    no ammo". The grenades and the weapon's name stay, and holding the objectives still shows everything.
-- [ ] Add the compass on the player's forearm (inner side)
-  - Note: made, tested without a headset, still to be tried in one. On the free arm, on by default. Launcher, "Forearm
-    compass" (`[HUD] ArmCompass`); its size and place are `ArmCompassWidth`, `ArmCompassBack` and `ArmCompassOut`.
+- [ ] No head-up information any more: compass, ammo count, stance, grenades, weapon's name, health bar
+  - Note: made, tested without a headset, still to be tried in one. `[HUD] HudMode=5`, the default; launcher, "Messages
+    only". Looking at the objectives does not bring them back. The crosshair (a setting of its own), the subtitles, the
+    messages and the warnings stay.
+- [x] Add the compass on the player's forearm (inner side)
+  - Note: on the free arm, on by default. Launcher, "Forearm compass" (`[HUD] ArmCompass`);
+    its size and place are `ArmCompassWidth`, `ArmCompassBack` and `ArmCompassOut`.
 - [ ] Faint, see-through black artefacts appear when looking down
   - Note: very slight. Extro's guess, not checked yet: the model of the player's body.
 

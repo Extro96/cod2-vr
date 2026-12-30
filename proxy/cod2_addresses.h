@@ -303,9 +303,17 @@
 #define ADDR_scrPlace_scaleY       0x00793944
 #define ADDR_scrPlace_left         0x00793974
 #define ADDR_scrPlace_top          0x00793978
+#define CG_PLAYER_HEALTH           4
 #define CG_PLAYER_AMMO_VALUE       5
 #define CG_PLAYER_AMMO_BACKDROP    6
+#define CG_PLAYER_STANCE           20
 #define CG_PLAYER_AMMOCLIP_VALUE   70
+#define CG_PLAYER_BAR_HEALTH       79
+#define CG_PLAYER_WEAPON_NAME      81           // .. 83: the weapon's name, what is behind it, the fire mode
+#define CG_PLAYER_WEAPON_MODE_ICON 83
+#define CG_PLAYER_BAR_HEALTH_BACK  95
+#define CG_OFFHAND_WEAPON_ICON_FRAG 100         // .. 107: the grenades: icons, counts, names, the one picked
+#define CG_OFFHAND_WEAPON_SELECT_SMOKE 107
 #define CG_PLAYER_COMPASS          84           // .. 88: the face, the back, the pointers, the soldiers, the tanks
 #define CG_PLAYER_COMPASS_TANKS    88
 

@@ -892,7 +892,7 @@ static void SetEyeView(int eye)
 #define CUE_MAX 1200
 static void  Marker(int target);
 static float BodyYaw(const float viewFwd[3]);
-enum { HUD_FULL, HUD_NONE, HUD_SUBTITLES, HUD_COMPASS, HUD_STATUS, HUD_NO_COUNT };   // [HUD] HudMode
+enum { HUD_FULL, HUD_NONE, HUD_SUBTITLES, HUD_COMPASS, HUD_STATUS, HUD_NO_STATE };   // [HUD] HudMode
 typedef struct { float p[3]; DWORD col; } cuevert_t;
 static cuevert_t g_cueV[CUE_MAX];
 static int       g_cueN;
@@ -3976,7 +3976,7 @@ int VR_RoomMove(float *forward, float *right)
 // part out by itself a while after it last changed (hud_fade_*: ammo 3 s, health bar 2 s, compass 8 s, stance 1.7 s,
 // offhand 3 s; flags 0x1001, registered at 0x4a726f..); a part a mode leaves out fades at once (0.01 s), so it only
 // flickers when it changes. cg_hudCompassSize 0 takes the compass away, cg_subtitles the subtitles. Holding the
-// objectives shows everything. With the compass on the arm the game must go on drawing it: its fade is off and its size kept,
+// objectives shows everything, but in HUD_NO_STATE, which never shows the player's state. With the compass on the arm the game must go on drawing it: its fade is off and its size kept,
 // and OwnerDraw (compass.h) leaves it out of the screen. The subtitles: cg_subtitleCharHeight (12 by default) times SubtitleSize x 1.25, the
 // line (cg_subtitleWidthStandard / Widescreen, 80 characters) shorter by as much, so it still fits.
 // ---------------------------------------------------------------------------
@@ -3986,15 +3986,15 @@ static void UpdateHudMode(void)
 {
     static int shown = -1;
     static float shownSize = -1;
-    int mode = Controls_ObjectivesHeld() ? HUD_FULL : cfg.hudMode, h, w, y, full;
+    int mode = Controls_ObjectivesHeld() && cfg.hudMode != HUD_NO_STATE ? HUD_FULL : cfg.hudMode, h, w, y, full;
     float k = cfg.subtitleSize * SUBTITLE_BOOST;
     const char *ammo, *health, *compass, *stance, *offhand;
     char line[512];
     if (!InLevel()) { shown = -1; return; }   // set again in each level (the cgame registers its dvars per level)
-    if (mode < HUD_FULL || mode > HUD_NO_COUNT) mode = HUD_FULL;
+    if (mode < HUD_FULL || mode > HUD_NO_STATE) mode = HUD_FULL;
     g_hudNow = mode;
     KeepCompassMenu();
-    full = mode == HUD_FULL || mode == HUD_NO_COUNT;   // the count and the compass left out of the latter: compass.h
+    full = mode == HUD_FULL || mode == HUD_NO_STATE;   // the latter leaves pieces out as they are drawn: compass.h
     if (mode == shown && cfg.subtitleSize == shownSize) return;
     ammo = full || mode == HUD_STATUS ? "3" : "0.01";
     health = full || mode == HUD_STATUS ? "2" : "0.01";
