@@ -63,6 +63,8 @@ static struct {
     int   fakeCursor[2]; // ... where the menu cursor is put (640x480)
     int   fakeHand;      // ... and a still gun hand held out at the right of the chest (the gun is placed there)
     float heightOffset;  // metres added to the head height
+    int   recenterStart; // [VR] RecenterAtStart: 1 = recentered by itself on arriving in the first level
+    float fakeHead[3];   // [Debug] FakeHeadForward / Left / Up: the fake head this far from the tracking origin, metres
     int   weaponInHand;  // 1 = the gun hand aims and holds the view weapon (head aim without controllers)
     float converge;      // metres along the barrel where the crosshair is drawn (the shots follow the barrel's line)
     int   fireFromGun;   // [Controllers] FireFromGun: 1 = the player's shots leave the muzzle along the barrel (VR)
@@ -375,6 +377,10 @@ static void LoadConfig(void)
     Controls_FakeHands(g_fakeHands);
     g_eyeShots       = GetInt("Debug", "EyeShots", 0);
     cfg.heightOffset = GetFloat("VR", "HeightOffset", 0.0f);
+    cfg.recenterStart = GetInt("VR", "RecenterAtStart", 1);
+    cfg.fakeHead[0]  = GetFloat("Debug", "FakeHeadForward", 0.0f);
+    cfg.fakeHead[1]  = GetFloat("Debug", "FakeHeadLeft", 0.0f);
+    cfg.fakeHead[2]  = GetFloat("Debug", "FakeHeadUp", 0.0f);
     cfg.weaponInHand = GetInt("Controllers", "WeaponInHand", 1);
     cfg.converge     = GetFloat("Controllers", "ConvergeDistance", 15.0f);
     cfg.fireFromGun  = GetInt("Controllers", "FireFromGun", 1);
@@ -1095,7 +1101,7 @@ static void UpdateViewLock(const float viewFwd[3])
 }
 
 // A tracked point relative to the soldier's eye, metres, tracking axes. The eye is the tracking
-// origin (where the head was when the headset started) until a recenter moves it to the head;
+// origin (the runtime's: it can be half a metre from the head) until a recenter moves it to the head;
 // HeightOffset makes the player taller or shorter. Rotation only: relative to the head.
 static void TrackingRel(const float p[3], float rel[3])
 {
@@ -2705,6 +2711,7 @@ static void FakeEyes(void)
         memcpy(g_head.axis, down, sizeof(down));
         for (k = 0; k < 2; k++) memcpy(g_eyes[k].axis, down, sizeof(down));
     }
+    for (k = 0; k < 3; k++) { g_head.pos[k] += cfg.fakeHead[k]; g_eyes[0].pos[k] += cfg.fakeHead[k]; g_eyes[1].pos[k] += cfg.fakeHead[k]; }
 }
 
 // re.DrawStretchPic(x, y, w, h, s0, t0, s1, t1, color, material): command 15. A picture covering
@@ -3087,12 +3094,29 @@ static void CurrentScreen(vr_pose_t *p, float *w, float *h)
 // Stand up straight and press the recenter button: the head is now the soldier's eye (its height
 // is the standing height for the physical crouch, and the camera is back in his head); a menu on
 // screen comes back in front of you.
-static void Recenter(void)
+static void RecenterOnHead(const char *why)
 {
     int i;
     for (i = 0; i < 3; i++) g_ref[i] = g_head.pos[i];
     g_menuPlaced = 0;
-    Log("recentered: head at %.2f %.2f, height %.2f", g_ref[0], g_ref[1], g_ref[2]);
+    Log("recentered%s: head at %.2f %.2f, height %.2f", why, g_ref[0], g_ref[1], g_ref[2]);
+}
+
+// On arriving in the first level, once the controllers answer (the headset is on, no SteamVR menu over the game). The runtime
+// keeps its origin from one start to the next, wherever the head is now: the player was sunk into the ground, crouched by
+// UpdatePhysicalCrouch, and beside the soldier, whose eye the game's use (a weapon to pick up) goes from.
+static int g_startCentred;   // done, or not to be done
+static void RecenterAtStart(void)
+{
+    if (!cfg.recenterStart) g_startCentred = 1;
+    if (g_startCentred || !g_lastWorld || !InLevel() || MenuActive() || !Controls_Active()) return;
+    g_startCentred = 1;
+    RecenterOnHead(" at the start");
+}
+
+static void Recenter(void)
+{
+    RecenterOnHead("");
     XR_Haptic(0, 0.5f, 60);
     XR_Haptic(1, 0.5f, 60);
 }
@@ -3174,7 +3198,7 @@ static void UpdatePhysicalCrouch(void)
 {
     static int crouched, owned;
     float drop = g_ref[2] - g_head.pos[2];
-    if (!cfg.physCrouch || !cfg.positional || !g_lastWorld || MenuActive()) {
+    if (!cfg.physCrouch || !cfg.positional || !g_lastWorld || MenuActive() || !g_startCentred) {   // no standing height before that
         crouched = 0;
         return;
     }
@@ -4076,6 +4100,7 @@ static void ControllersFrame(void)
     UpdateGrenadeArc();
     UpdateDamageHaptics();
     UpdateVignette(dt);
+    RecenterAtStart();
     UpdatePhysicalCrouch();
     UpdateCrosshair();
     SwingMelee(dt);
@@ -4410,6 +4435,12 @@ static void AfterPresentWork(void)
         // the controllers first: the gun hand of this frame is what the aim follows
         if (g_vrFrame) { XR_ScreenPressReset(); ScreenPressFrame(); ScriptMenuAnswerFrame(); if (InLevel()) FxCullFrame(); ControllersFrame(); UpdateViewAngles(); }
         if (g_vrFrame && !logged) { logged = 1; Log("VR: first headset frame"); }
+    }
+    // [Debug] FakeHead*: what the fake headset's ControllersFrame, before the world is drawn, leaves out as in a menu
+    if (g_targetsVR == 2 && g_fakeHands && g_lastWorld && InLevel() && (cfg.fakeHead[0] != 0 || cfg.fakeHead[1] != 0 || cfg.fakeHead[2] != 0)) {
+        RecenterAtStart();
+        UpdatePhysicalCrouch();
+        UpdateViewAngles();
     }
 }
 

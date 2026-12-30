@@ -532,6 +532,7 @@ int Controls_GunHand(vr_pose_t *out)
     return 1;
 }
 
+int Controls_Active(void) { return g_in.active; }
 int Controls_TwoHanded(void) { return g_in.active && g_gunValid && g_twoHand; }
 const finger_bends_t *Controls_Fingers(int h) { return g_in.active && g_in.handValid[h] && g_in.fingersValid[h] ? &g_in.fingers[h] : NULL; }
 int Controls_MagHold(void) { return Controls_TwoHanded() && g_magHold; }
@@ -1383,6 +1384,7 @@ static void FakeGrips(vr_input_t *in, int dom)
     for (h = 0; h < 2; h++) {
         for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
         in->hand[h].pos[0] = 0.45f; in->hand[h].pos[1] = h ? -0.12f : 0.12f; in->hand[h].pos[2] = -0.30f;
+        if (g_head) for (i = 0; i < 3; i++) in->hand[h].pos[i] += g_head->pos[i];   // [Debug] FakeHead*
         in->grip[h] = (n & 1) == (h == dom) && t > 0.35f ? 1.0f : 0.0f;
     }
     g_fakeStep = n / 2;
