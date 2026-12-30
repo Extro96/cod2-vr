@@ -11,7 +11,7 @@ WEAPONS = {
     "Bolt action rifles": {"Kar98k": "RDS", "Kar98k (scoped)": "RDS", "Lee-Enfield": "RDS", "Lee-Enfield (scoped)": "RDS", "Mosin-Nagant": "RDS",
                         "Mosin-Nagant (scoped)": "RDS", "Springfield": "RDS"},
     "M1 Garand": {"M1 Garand": "RDS"},
-    "Rocket launchers": {"Panzerschreck": ""},
+    "Rocket launchers": {"Panzerschreck": "RDS"},
 }
 
 

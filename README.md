@@ -160,7 +160,7 @@ Each criterion counts for a third of the percentage:
 - **Sound**: the sounds of the reload, played as the gesture is made.
 
 <!-- progress -->
-**Total: `███████████████████░` 96%**
+**Total: `████████████████████` 100%**
 
 | Category | Progress |
 |---|---|
@@ -170,7 +170,7 @@ Each criterion counts for a third of the percentage:
 | Light machine guns | `████████████████████` 100% |
 | Bolt action rifles | `████████████████████` 100% |
 | M1 Garand | `████████████████████` 100% |
-| Rocket launchers | `░░░░░░░░░░░░░░░░░░░░` 0% |
+| Rocket launchers | `████████████████████` 100% |
 
 ### Pistols
 
@@ -230,7 +230,7 @@ Each criterion counts for a third of the percentage:
 
 | Weapon | Progress | Reload | Display | Sound |
 |---|---|:-:|:-:|:-:|
-| Panzerschreck | `░░░░░░░░` 0% | ⬜ | ⬜ | ⬜ |
+| Panzerschreck | `████████` 100% | ✅ | ✅ | ✅ |
 <!-- /progress -->
 
 ## To do (Extro96's fork)
