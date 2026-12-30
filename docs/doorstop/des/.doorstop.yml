@@ -1,0 +1,22 @@
+attributes:
+  defaults:
+    commits: ''
+    doc:
+      name: DES
+      title: 'Call of Duty 2 VR: software design'
+    origin: ''
+    settings: none
+  publish:
+  - origin
+  - settings
+  - commits
+  reviewed:
+  - origin
+  - settings
+  - commits
+settings:
+  digits: 3
+  itemformat: markdown
+  parent: REQ
+  prefix: DES
+  sep: ''

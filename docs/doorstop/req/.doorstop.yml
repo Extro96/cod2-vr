@@ -1,0 +1,21 @@
+attributes:
+  defaults:
+    accepted: n/a
+    decided: ''
+    doc:
+      name: REQ
+      title: 'Call of Duty 2 VR: specification'
+    origin: ''
+  publish:
+  - origin
+  - decided
+  - accepted
+  reviewed:
+  - origin
+  - decided
+  - accepted
+settings:
+  digits: 3
+  itemformat: markdown
+  prefix: REQ
+  sep: ''
