@@ -16,10 +16,13 @@ managed with [Doorstop](https://doorstop.readthedocs.io): one small text file fo
 
 1. Look for the function or the setting you are about to touch: `grep -rn "ThrowStrength" docs/doorstop`.
 2. Read the item, then follow its `links` up to the requirement. `origin: extro` means that Extro chose it. Look at
-   **Keep** and **Tried and replaced**: your idea may already have been tried in the headset.
+   **Keep** and **Avoid**: your idea may already have been tried in the headset.
 3. If you still want to change it, say so in the pull request and update the item with the code.
 4. Play the tests that link to the design item, and write what you got. A simulation never replaces a try in the
    headset: they are two separate results.
+
+An item says what holds today and why. The path that led there (commits, earlier versions, corrected faults) stays in the
+git history, unless it keeps somebody from making the same mistake: then **Avoid** says it in one sentence.
 
 An item that is not here is not a license to change it: ask when in doubt.
 

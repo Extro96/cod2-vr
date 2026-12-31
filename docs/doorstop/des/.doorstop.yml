@@ -1,6 +1,5 @@
 attributes:
   defaults:
-    commits: ''
     doc:
       name: DES
       title: 'Call of Duty 2 VR: software design'
@@ -9,11 +8,9 @@ attributes:
   publish:
   - origin
   - settings
-  - commits
   reviewed:
   - origin
   - settings
-  - commits
 settings:
   digits: 3
   itemformat: markdown
