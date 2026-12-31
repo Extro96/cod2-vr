@@ -87,9 +87,12 @@ static void LensFrame(const cod2_refdef_t *game)
         back = -Dot(d, g_lens.ax[0]);
         side[0] = Dot(d, g_lens.ax[1]); side[1] = Dot(d, g_lens.ax[2]);
         off = sqrtf(side[0] * side[0] + side[1] * side[1]);
-        if (back < 1.0f * cm || back > cfg.lensReach * 100.0f * cm || off > 2.2f * cfg.lensEyebox * 100.0f * cm) continue;
+        if (back < 1.0f * cm || back > cfg.lensReach * 100.0f * cm || off > 2.0f * cfg.lensEyebox * 100.0f * cm) continue;
         l = (cfg.lensReach * 100.0f * cm - back) / (8.0f * cm);
         g_lens.fade[e] = l > 1 ? 1 : l;
+        l = (2.0f - off / (cfg.lensEyebox * 100.0f * cm)) / 0.4f;   // the other eye, beside the scope: nothing, and no wider picture for it
+        if (l < 1) g_lens.fade[e] *= l;
+        if (l < 0.3f) continue;
         for (i = 0; i < 16; i++) {
             float p[3], a, b, y = 6.2831853f * i / 16;
             LensPoint(y, 1, p);
