@@ -180,7 +180,7 @@ binoc_report()
 	{
 		level.player waittill("binocular_fire");
 		from = level.player getEye();
-		hit = bulletTrace(from, from + vectorScale(anglesToForward(level.player getplayerangles()), 100000), false, undefined);
+		hit = bulletTrace(from, from + maps\_utility::vectorScale(anglesToForward(level.player getplayerangles()), 100000), false, undefined);
 		println("vrtest: binoculars spot " + hit["position"] + " from " + from + ", " + distance(from, hit["position"]) + " units away");
 	}
 }
