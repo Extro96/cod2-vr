@@ -63,6 +63,7 @@ main()
 	if (getcvar("vr_nade") == "pick") thread nade_pick();
 	if (getcvar("vr_nade") == "guns") thread gun_pick(center);
 	if (getcvar("vr_nade") == "aim") thread aim_tour();
+	if (getcvar("vr_nade") == "binoc") thread binoc_report();
 	if (getcvar("vr_nade") == "ring") thread ring_pick(center);
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
@@ -170,6 +171,18 @@ ring_pick(center)
 		wait 0.4;
 	}
 	println("vrtest: ring done");
+}
+
+// vr_nade binoc (with FakeHands=9): the place spotted through the binoculars, found as maps/_artillery.gsc does.
+binoc_report()
+{
+	while (1)
+	{
+		level.player waittill("binocular_fire");
+		from = level.player getEye();
+		hit = bulletTrace(from, from + vectorScale(anglesToForward(level.player getplayerangles()), 100000), false, undefined);
+		println("vrtest: binoculars spot " + hit["position"] + " from " + from + ", " + distance(from, hit["position"]) + " units away");
+	}
 }
 
 // vr_nade aim (with FakeHands=7): every weapon of the ring in the hand in turn, 4.5 s each.

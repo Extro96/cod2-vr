@@ -4238,10 +4238,20 @@ static void SteadyGun(BYTE *d)
     if (was) Log("gun sway: none for %s (was %d)", MEM(const char *, d) ? MEM(const char *, d) : "?", was);
 }
 
+// The binoculars held in the hand: the flat game's own swing of its view through them moved the picture, and the world with it.
+static void SteadyBinoculars(BYTE *d)
+{
+    static const char *const names[] = { "adsIdleAmount", "hipIdleAmount", "adsViewBobMult" };
+    static int ofs[3], known;
+    int i;
+    if (!known) for (known = 1, i = 0; i < 3; i++) ofs[i] = WeaponField(names[i]);
+    for (i = 0; i < 3; i++) if (ofs[i] > 0 && MEM(float, d + ofs[i]) != 0) MEM(float, d + ofs[i]) = 0;
+}
+
 static void WeaponTweaks(void)
 {
     int i, n, k;
-    if ((cfg.gunSway && !cfg.grenadeHold && !cfg.hipAccuracy && !cfg.instantAds && cfg.drawTime <= 0) || !InLevel()) return;
+    if ((cfg.gunSway && !cfg.binocHand && !cfg.grenadeHold && !cfg.hipAccuracy && !cfg.instantAds && cfg.drawTime <= 0) || !InLevel()) return;
     __try {
         n = MEM(int, ADDR_bg_numWeapons);
         if (n > 128) n = 128;
@@ -4264,6 +4274,7 @@ static void WeaponTweaks(void)
                 if (!cfg.gunSway) SteadyGun(d);
             }
             if (!cfg.gunSway && type == WEAPTYPE_BULLET) SteadyGun(d);
+            if (cfg.binocHand && type == 3) SteadyBinoculars(d);
             if (cfg.hipAccuracy && type == WEAPTYPE_BULLET) {
                 float ads = MEM(float, d + WEAPDEF_OFS_adsSpread), *hip = (float *)(d + WEAPDEF_OFS_hipSpreadStandMin);
                 if (hip[3] != ads || hip[9] != 0) {   // not done yet (Max, MoveAdd)
@@ -4732,7 +4743,7 @@ static void AfterPresentWork(void)
         RecenterAtStart();
         UpdatePhysicalCrouch();
         UpdateViewAngles();
-    }
+    } else if (g_targetsVR == 2 && g_fakeHands == 9 && g_lastWorld && InLevel()) UpdateViewAngles();   // the binoculars: aimed as they point
 }
 
 void VR_BeforePresent(void) { RunOnBigStack(BeforePresentWork); }

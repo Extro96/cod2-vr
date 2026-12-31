@@ -85,7 +85,7 @@ body with either hand's grip:
 | Over the left shoulder | Weapon 2 |
 | Behind you, at the lower back | Frag grenade: pull its pin with the other hand (the fuse starts), throw it by opening your hand |
 | At the left hip | Smoke grenade (the same) |
-| On the chest | Binoculars (up while the grip holds them) |
+| At the right hip | Binoculars: held while the grip is. Bring them to your eyes to look through them; that hand's trigger marks the target for the artillery |
 
 Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a light vibration.
 
@@ -286,9 +286,11 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
     and the buttons, which depend on the dominant hand.
 - [x] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
       pulled: one when the pin comes out, then closer and closer together
-- [ ] Remove the binoculars' grab point on the chest
-  - Note: already possible in the launcher, CONTROLS page, "Chest" set to "Nothing" (`[Holsters] Chest=none`). It remains to
-    make it the default. The binoculars can go on a button: spotting for the artillery uses them.
+- [x] Remove the binoculars' grab point on the chest
+  - Note: they are at the right hip by default. The launcher's CONTROLS page can put them elsewhere, or on a button.
+- [ ] Binoculars held in the hand and looked through
+  - Note: made, to be tried in the headset. Settings: `cod2_vr.ini`, `[Scope]`, `BinocularsZoom` (magnification),
+    `BinocularsSteady`. The game's flat view is still there: `BinocularsInHand=0`.
 
 ### Turrets and vehicles
 
@@ -361,7 +363,7 @@ The first release.
 - The gun in your dominant hand, aimed with the controller; the shots leave its muzzle along the barrel; a crosshair
   where they will hit (style, colour, opacity); two-handed hold.
 - The soldier's arms follow your controllers (beta), or only the gun is shown; the gun is mirrored in the left hand.
-- Weapons and grenades on your body: shoulders, lower back, left hip (smoke grenades), chest (binoculars), waist.
+- Weapons and grenades on your body: shoulders, lower back, left hip (smoke grenades), right hip (binoculars), chest, waist.
 - Melee by swinging the gun; use and pick up with either hand; objectives on the back of your hand.
 - Continuous movement or Blink / Shift jumps (beta), snap or smooth turning, physical crouch, ladders, head
   collision, comfort vignette, less camera shake, no view movement from the reload animation.
