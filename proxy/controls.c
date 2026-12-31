@@ -793,7 +793,7 @@ static void UpdateAutoAds(const vr_pose_t *head)
 {
     float d[3], dist, c;
     int i, on = 0;
-    if (ccfg.autoAds && g_gunValid && head && g_gunIn != GUN_AWAY) {
+    if (ccfg.autoAds && !VR_ScopeLens() && g_gunValid && head && g_gunIn != GUN_AWAY) {
         for (i = 0; i < 3; i++) d[i] = g_gun.pos[i] - head->pos[i];
         dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         c = g_gun.axis[0][0] * head->axis[0][0] + g_gun.axis[0][1] * head->axis[0][1] + g_gun.axis[0][2] * head->axis[0][2];
@@ -1583,7 +1583,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
         {
             // a scoped rifle: the free hand's trigger held zooms (aim down the sights, +speed), as the CoD 1 mod's
             static int zoomOn;
-            int scoped = VR_ScopedWeapon(), want = 0;
+            int scoped = VR_ScopedWeapon() && !VR_ScopeLens(), want = 0;   // (looked through: nothing to press)
             if (scoped && !g_useEnt && pin != off && g_gunIn != GUN_AWAY) want = g_in.trigger[off] > (zoomOn ? 0.35f : 0.65f);
             if (want != zoomOn) { zoomOn = want; Cbuf(want ? "+speed\n" : "-speed\n"); }
             SetButton(BT_STRIGGER, pin != off && !scoped && !g_useEnt && Pressed(g_in.trigger[off], BT_STRIGGER));
