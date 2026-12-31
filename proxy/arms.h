@@ -42,6 +42,7 @@ typedef struct {
     float dt;
     const hand_pose_t *hand;    // what the free hand does (reload.c), NULL = as the animation and the controller have it
     int   handIsGun;        // ... it is the gun hand's (the gun is held by the other one)
+    float gunHandShift[3];  // model space: its hand moved by this from the animation's (the binoculars, drawn smaller)
     int   gunFree;          // the gun hand has let go: it goes to its own controller, as the free hand does
     int   gunAway;          // no gun: on the player's back, not drawn
     int   domValid;         // the gun hand's controller (world), its fingers

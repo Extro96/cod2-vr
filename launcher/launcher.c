@@ -356,8 +356,8 @@ static const choice_t g_stickActs[] = {
 static struct { const wchar_t *label; const char *section, *key, *def; const choice_t *ch; int n; int cur; int soon; } g_ctl[] = {
     { L"Left shoulder", "Holsters", "LeftShoulder", "primaryb", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
     { L"Right shoulder", "Holsters", "RightShoulder", "primary", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
-    { L"Chest", "Holsters", "Chest", "binocular", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
-    { L"Waist, right", "Holsters", "WaistRight", "none", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
+    { L"Chest", "Holsters", "Chest", "none", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
+    { L"Waist, right", "Holsters", "WaistRight", "binocular", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
     { L"Waist, left", "Holsters", "WaistLeft", "smokegrenade", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
     { L"Waist, front", "Holsters", "WaistFront", "none", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
     { L"Waist, back", "Holsters", "LowerBack", "grenade", g_holsterActs, NUM_HOLSTER_ACTS, 0 },

@@ -1,0 +1,162 @@
+// The binoculars held in the hand and looked through with both eyes ([Scope] BinocularsInHand), as the scopes are (scope.h).
+//
+// The game keeps them up as it does (+binoculars: its own raise, zoom and script events); only what is seen of it changes. Its
+// first person model goes into the hand that took them, by the bone j_gun alone: none of the game's own placement is kept.
+// They are drawn smaller, so that the eyepieces are as far apart as the eyes. Near the eyes they slip into place before them:
+// two controllers and a headset cannot be brought as near as binoculars are.
+// Included by cod2_vr.c.
+
+// Measured on viewmodel_binoculars, in the frame of j_gun (x ahead, y left, z up; units): the discs of the eyepieces.
+#define BINOC_VERTS  1156
+#define BINOC_X     (-3.72f)    // just behind them (-3.6915)
+#define BINOC_Y      0.0078f    // the middle between the two
+#define BINOC_HALF   1.546f     // from there to each
+#define BINOC_Z     (-0.786f)
+#define BINOC_R      0.867f
+static const float g_binocHold[3] = { 0.2f, -4.6f, -1.5f };   // the controller: the palm at the right tube, where the game's hand has it
+#define BINOC_RELIEF 0.025f     // metres from the eyes to the glass once in place
+#define BINOC_PULL   0.16f      // metres from there where they start to slip into it
+#define BINOC_SNAP   0.07f      // ... and are in it
+
+static struct { int ok, hand; vr_pose_t pose; float scale, near_; } g_binoc;   // tracking space; near_: 1 = at the eyes
+
+// Where they are: the holding hand's way of pointing (as a gun's), smoothed at the eyes, and the place of j_gun. Worked out each time it is asked.
+static int BinocPose(void)
+{
+    static LARGE_INTEGER last;
+    static float sf[3], su[3];
+    LARGE_INTEGER now, freq;
+    vr_pose_t h;
+    float cy = cosf(RAD(cfg.wYaw)), sy = sinf(RAD(cfg.wYaw)), cp = cosf(RAD(cfg.wPitch)), sp = sinf(RAD(cfg.wPitch));
+    float f[3], l[3], u[3], v[3], at[3], want[3], mid[3], side, dt, a, d, w;
+    int i, hand = VR_BinocHand(), fresh;
+    if (hand < 0) { g_binoc.ok = 0; return 0; }
+    if (!Controls_HandPose(hand, &h)) return g_binoc.ok;   // not tracked for a moment: they stay
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    dt = (float)((double)(now.QuadPart - last.QuadPart) / (double)freq.QuadPart);
+    fresh = !g_binoc.ok || g_binoc.hand != hand || !last.QuadPart || dt > 0.3f;
+    last = now;
+    side = hand ? 1.0f : -1.0f;
+    for (i = 0; i < 3; i++) f[i] = cp * (cy * h.axis[0][i] + sy * h.axis[1][i]) + sp * h.axis[2][i];
+    memcpy(u, h.axis[2], sizeof(u));
+    if (fresh) {
+        for (d = 0, i = 0; i < 3; i++) { v[i] = g_eyes[0].pos[i] - g_eyes[1].pos[i]; }
+        d = sqrtf(Dot(v, v)) * cfg.worldScale / (2 * BINOC_HALF);
+        g_binoc.scale = d < 0.7f ? 0.7f : d > 1.1f ? 1.1f : d;
+        g_binoc.near_ = 0;
+        memcpy(sf, f, sizeof(sf)); memcpy(su, u, sizeof(su));
+        if (!g_binoc.ok) Log("binoculars: in the %s hand, eyes %.1f cm apart, drawn at %.2f of their size", hand ? "right" : "left", sqrtf(Dot(v, v)) * 100, g_binoc.scale);
+    } else {
+        // the tremor taken out, a movement followed: the farther behind, the quicker. In the hand, away from the eyes, not at all
+        float tau = cfg.binocSteady * g_binoc.near_;
+        for (i = 0; i < 3; i++) v[i] = f[i] - sf[i];
+        d = DEG(sqrtf(Dot(v, v))) / 1.5f;
+        tau /= 1 + d * d;
+        a = tau > 0.001f ? 1.0f - expf(-dt / tau) : 1.0f;
+        for (i = 0; i < 3; i++) { sf[i] += (f[i] - sf[i]) * a; su[i] += (u[i] - su[i]) * a; }
+    }
+    d = sqrtf(Dot(sf, sf));
+    if (d < 0.1f) { memcpy(sf, f, sizeof(sf)); d = 1; }
+    for (i = 0; i < 3; i++) { sf[i] /= d; f[i] = sf[i]; }
+    // two rounds: how near the eyes they are decides how much the head's own tilt counts, which moves them a little
+    for (i = 0; i < 3; i++) mid[i] = 0.5f * (g_eyes[0].pos[i] + g_eyes[1].pos[i]);
+    for (i = 0; i < 3; i++) u[i] = su[i] + (g_head.axis[2][i] - su[i]) * g_binoc.near_;
+    Cross(u, f, l);
+    d = sqrtf(Dot(l, l));
+    if (d < 0.05f) { memcpy(l, h.axis[1], sizeof(l)); d = 1; }
+    for (i = 0; i < 3; i++) l[i] /= d;
+    Cross(f, l, u);
+    for (i = 0; i < 3; i++) {
+        float k = g_binoc.scale / cfg.worldScale;
+        at[i] = h.pos[i] - k * (g_binocHold[0] * f[i] + side * g_binocHold[1] * l[i] + g_binocHold[2] * u[i]);
+        want[i] = mid[i] + BINOC_RELIEF * f[i] - k * (BINOC_X * f[i] + side * BINOC_Y * l[i] + BINOC_Z * u[i]);
+        v[i] = want[i] - at[i];
+    }
+    w = (BINOC_PULL - sqrtf(Dot(v, v))) / (BINOC_PULL - BINOC_SNAP);
+    w = w < 0 ? 0 : w > 1 ? 1 : w * w * (3 - 2 * w);
+    d = (Dot(f, g_head.axis[0]) - 0.64f) / 0.17f;   // looked along: nothing from 50 degrees, all of it within 36
+    w *= d < 0 ? 0 : d > 1 ? 1 : d;
+    g_binoc.near_ += (w - g_binoc.near_) * (fresh ? 1.0f : 1.0f - expf(-dt / 0.06f));
+    for (i = 0; i < 3; i++) g_binoc.pose.pos[i] = at[i] + v[i] * g_binoc.near_;
+    memcpy(g_binoc.pose.axis[0], f, sizeof(f));
+    memcpy(g_binoc.pose.axis[1], l, sizeof(l));
+    memcpy(g_binoc.pose.axis[2], u, sizeof(u));
+    g_binoc.hand = hand;
+    g_binoc.ok = 1;
+    return 1;
+}
+
+// Which way they point (tracking space): the player's aim while they are up.
+static int BinocAim(float dir[3])
+{
+    if (!BinocPose()) return 0;
+    memcpy(dir, g_binoc.pose.axis[0], 12);
+    return 1;
+}
+
+// The view weapon is the binoculars, in a hand: placed there, the arms, the glasses. 0 = something else.
+static int BinocWeapon(BYTE *ent)
+{
+    const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
+    float *org = (float *)(ent + VIEWENT_origin), (*ax)[3] = (float (*)[3])(ent + VIEWENT_axis);
+    float base[3], body, p[3], b[3][3], r[3][3], t[3], side;
+    int i, k, j, w, mirror;
+    BYTE *dobj;
+    if (VR_BinocHand() < 0 || !BinocPose()) return 0;
+    w = ViewWeaponIndex();
+    if (w <= 0 || w >= 256 || fabsf(Dot(rd->viewaxis[0], rd->viewaxis[0]) - 1.0f) > 0.05f) return 0;
+    dobj = MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE);
+    if (!Reload_BoneAt(dobj, "j_gun", r, t)) return 0;
+    body = BodyYaw(rd->viewaxis[0]);
+    ShakeFilter(rd->vieworg);
+    for (i = 0; i < 3; i++) base[i] = rd->vieworg[i] + g_shakeOfs[i];
+    TrackingToWorld(g_binoc.pose.pos, base, body, p);
+    for (k = 0; k < 3; k++) RotateZ(g_binoc.pose.axis[k], body, b[k]);
+    // the glasses: each eye has its own
+    side = BINOC_HALF * g_binoc.scale;
+    for (i = 0; i < 3; i++) {
+        float m = p[i] + g_binoc.scale * (BINOC_X * b[0][i] + BINOC_Z * b[2][i]);
+        g_lens.c[0][i] = m + side * b[1][i];
+        g_lens.c[1][i] = m - side * b[1][i];
+        g_lens.from[i] = base[i];   // the soldier's eye, where the artillery's script looks from
+    }
+    memcpy(g_lens.n, b, sizeof(b));
+    memcpy(g_lens.ax, b, sizeof(b));
+    g_lens.r = BINOC_R * g_binoc.scale;
+    g_lens.cross = 0;
+    g_lens.binoc = 1;
+    g_lens.placed = g_frameNo;
+    // the model so that its j_gun is there. In the left hand it is mirrored, as a gun is: its only hand is the right one
+    mirror = g_binoc.hand == 0;
+    for (k = 0; k < 3; k++) for (i = 0; i < 3; i++) for (ax[k][i] = 0, j = 0; j < 3; j++) ax[k][i] += r[j][k] * (j == 1 && mirror ? -b[j][i] : b[j][i]);
+    for (i = 0; i < 3; i++) org[i] = p[i] - t[0] * ax[0][i] - t[1] * ax[1][i] - t[2] * ax[2][i];
+    Proxy_SetMirrorGun(mirror);
+    Proxy_SetTrigger(0);
+    Proxy_SetScale(BINOC_VERTS, g_binoc.scale);
+    if (g_fakeHands == 9) FakeShot();
+    if (cfg.armBones && !ArmsHidden()) {
+        arms_in_t a;
+        vr_pose_t off;
+        float wrist[3], elbow[3], palm[3], up[3];
+        memset(&a, 0, sizeof(a));
+        TrackingToWorld(g_head.pos, base, body, a.eye);
+        RotateZ(g_head.axis[0], body, a.headFwd);
+        memcpy(a.gunAxis, b, sizeof(a.gunAxis));
+        memcpy(a.gunPos, p, sizeof(a.gunPos));
+        if (Controls_HandPose(1 - g_binoc.hand, &off)) {
+            a.offValid = 1;
+            TrackingToWorld(off.pos, base, body, a.offPos);
+            for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, a.offAxis[k]);
+        }
+        a.rightHanded = g_binoc.hand;
+        a.gun = "binoculars";
+        // its hand comes in as far as the tube it holds
+        for (i = 0; i < 3; i++) a.gunHandShift[i] = (1 - g_binoc.scale) * (-g_binocHold[1] * r[1][i] - g_binocHold[2] * r[2][i]);
+        ArmsCommon(&a, g_binoc.hand);
+        Arms_Pose(dobj, org, (const float (*)[3])ax, &a);
+        RotateZ(g_head.axis[2], body, up);
+        if (Arms_Forearm(g_binoc.hand == Controls_DominantHand() ? 0 : 1, wrist, elbow, palm)) PlaceCompass(wrist, elbow, palm, a.eye, up);
+    }
+    return 1;
+}

@@ -25,8 +25,9 @@ static const lens_t *LensOf(const char *name)
 
 static struct {
     int placed;                   // g_frameNo when the gun was last placed with its glass
-    float c[3], n[3][3], ax[3][3], r;   // the glass (world): centre, its bone's axes; the gun hand's axes; its radius
+    float c[2][3], n[3][3], ax[3][3], r;   // the glass before each eye (world; a scope's is the same for both): centre, its bone's axes; the gun hand's axes; its radius
     int on, cross;                // drawn this frame
+    int binoc;                    // the binoculars' (binoc.h)
     float mag, tanV, tanH;        // the magnification; the picture's half height and width (tangents)
     float eye[2][3], fade[2];
     float from[3];                // where the shots start (world)
@@ -42,20 +43,21 @@ static void PlaceLens(BYTE *dobj, const char *name, const float org[3], const fl
     if (!l || !Reload_BoneAt(dobj, l->bone, r, t)) return;
     for (i = 0; i < 3; i++) p[i] = t[i] + l->at[0] * r[0][i] + l->at[1] * r[1][i] + l->at[2] * r[2][i];
     for (k = 0; k < 3; k++) for (i = 0; i < 3; i++) for (n[k][i] = 0, j = 0; j < 3; j++) n[k][i] += r[k][j] * ax[j][i];
-    for (i = 0; i < 3; i++) g_lens.c[i] = org[i] + p[0] * ax[0][i] + p[1] * ax[1][i] + p[2] * ax[2][i];
+    for (i = 0; i < 3; i++) g_lens.c[0][i] = g_lens.c[1][i] = org[i] + p[0] * ax[0][i] + p[1] * ax[1][i] + p[2] * ax[2][i];
     memcpy(g_lens.n, n, sizeof(n));
     memcpy(g_lens.ax, hax, sizeof(g_lens.ax));
     g_lens.r = l->radius;
     g_lens.cross = l->cross;
+    g_lens.binoc = 0;
     g_lens.placed = g_frameNo;
 }
 
 // A point of the glass: a turn round it, how far from its middle (0 .. 1).
-static void LensPoint(float a, float q, float out[3])
+static void LensPoint(int eye, float a, float q, float out[3])
 {
     float y = cosf(a) * q * g_lens.r, z = sinf(a) * q * g_lens.r;
     int i;
-    for (i = 0; i < 3; i++) out[i] = g_lens.c[i] + g_lens.n[1][i] * y + g_lens.n[2][i] * z;
+    for (i = 0; i < 3; i++) out[i] = g_lens.c[eye][i] + g_lens.n[1][i] * y + g_lens.n[2][i] * z;
 }
 
 // Which way a point is seen from an eye: tangents to the left and up of the scope's axis. 0 = not ahead.
@@ -77,13 +79,13 @@ static void LensFrame(const cod2_refdef_t *game)
     float need = 0, l;
     int e, i, k;
     g_lens.on = 0;
-    if (g_mode != MODE_VR || !cfg.scopeLens || !g_lensTex || g_lens.placed != g_frameNo || g_scopeWanted || BinocularsUp()) return;
-    g_lens.mag = cfg.lensZoom;
+    if (g_mode != MODE_VR || !g_lensTex || g_lens.placed != g_frameNo || g_scopeWanted || BinocularsUp() != g_lens.binoc) return;
+    g_lens.mag = g_lens.binoc ? cfg.binocZoom : cfg.lensZoom;
     for (e = 0; e < 2; e++) {
         float d[3], back, side[2], off;
         memcpy(g_lens.eye[e], g_eyeRef[e].vieworg, sizeof(g_lens.eye[e]));
         g_lens.fade[e] = 0;
-        for (i = 0; i < 3; i++) d[i] = g_lens.eye[e][i] - g_lens.c[i];
+        for (i = 0; i < 3; i++) d[i] = g_lens.eye[e][i] - g_lens.c[e][i];
         back = -Dot(d, g_lens.ax[0]);
         side[0] = Dot(d, g_lens.ax[1]); side[1] = Dot(d, g_lens.ax[2]);
         off = sqrtf(side[0] * side[0] + side[1] * side[1]);
@@ -95,8 +97,8 @@ static void LensFrame(const cod2_refdef_t *game)
         if (l < 0.3f) continue;
         for (i = 0; i < 16; i++) {
             float p[3], a, b, y = 6.2831853f * i / 16;
-            LensPoint(y, 1, p);
-            for (k = 0; k < 3; k++) d[k] = p[k] - g_lens.c[k];
+            LensPoint(e, y, 1, p);
+            for (k = 0; k < 3; k++) d[k] = p[k] - g_lens.c[e][k];
             a = Dot(d, g_lens.ax[1]) / g_lens.r + side[0] / (cfg.lensEyebox * 100.0f * cm);
             b = Dot(d, g_lens.ax[2]) / g_lens.r + side[1] / (cfg.lensEyebox * 100.0f * cm);
             if (a * a + b * b > 1.2f * 1.2f) continue;   // dark there (DrawLens): no picture needed
@@ -162,7 +164,13 @@ static void LensEnd(void)
     if (rt == want && (sb = MadeDrawBegin(&cull)) != NULL) {
         thin = max(1.0f, 0.0009f * s);
         w = max(2.0f, 0.0065f * s);
-        if (g_lens.cross) {
+        if (g_lens.binoc) {   // a small open cross: the spotted place is in its middle
+            const float in = 0.012f * s, out = 0.05f * s;
+            ReticleBar(o, cx - out, cy - thin, cx - in, cy + thin); n = 6;
+            ReticleBar(o + n, cx + in, cy - thin, cx + out, cy + thin); n += 6;
+            ReticleBar(o + n, cx - thin, cy - out, cx + thin, cy - in); n += 6;
+            ReticleBar(o + n, cx - thin, cy + in, cx + thin, cy + out); n += 6;
+        } else if (g_lens.cross) {
             ReticleBar(o, 0, cy - thin, (float)g_hudW, cy + thin); n = 6;
             ReticleBar(o + n, cx - thin, 0, cx + thin, (float)g_hudH); n += 6;
         } else {
@@ -193,17 +201,17 @@ static void DrawLens(int eye)
     DWORD cull;
     int i, j, m, n = 0;
     if (!g_lens.on || g_lens.fade[eye] <= 0 || g_mode != MODE_VR) return;
-    for (i = 0; i < 3; i++) d[i] = g_lens.eye[eye][i] - g_lens.c[i];
+    for (i = 0; i < 3; i++) d[i] = g_lens.eye[eye][i] - g_lens.c[eye][i];
     side[0] = Dot(d, g_lens.ax[1]) / box; side[1] = Dot(d, g_lens.ax[2]) / box;
     for (i = 0; i <= LENS_RINGS; i++) for (j = 0; j <= LENS_SIDES; j++) {
         glass_t *g = &at[i][j];
         float p[3], l, u, q = (float)i / LENS_RINGS, y, z, k;
         DWORD c;
-        LensPoint(6.2831853f * j / LENS_SIDES, q, p);
+        LensPoint(eye, 6.2831853f * j / LENS_SIDES, q, p);
         if (!EyePoint(p, &g->x) || !LensDir(eye, p, &l, &u)) return;
         g->u = 0.5f - 0.5f * l / (g_lens.mag * g_lens.tanH);
         g->v = 0.5f - 0.5f * u / (g_lens.mag * g_lens.tanV);
-        for (m = 0; m < 3; m++) d[m] = p[m] - g_lens.c[m];
+        for (m = 0; m < 3; m++) d[m] = p[m] - g_lens.c[eye][m];
         y = Dot(d, g_lens.ax[1]) / g_lens.r + side[0];
         z = Dot(d, g_lens.ax[2]) / g_lens.r + side[1];
         k = (1.2f - sqrtf(y * y + z * z)) / 0.35f;   // the dark edge, coming in from the side the eye goes to

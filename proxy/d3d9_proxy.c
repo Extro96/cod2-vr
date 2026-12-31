@@ -474,12 +474,32 @@ static void Trigger(IDirect3DDevice9 *d)
     DrawMesh(d, src, STRIP_VERTS, ix, STRIP_TRIS, 0, 0);
 }
 
+// A surface of the view weapon drawn smaller, about its bone (the binoculars, for the eyes' distance). Its bone's matrices as in Copies.
+static int   g_scaleVerts;
+static float g_scale = 1;
+void Proxy_SetScale(int verts, float scale) { g_scaleVerts = verts; g_scale = scale; }
+
+static HRESULT Scaled(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
+{
+    float was[11][4], c[11][4];
+    HRESULT hr;
+    int r, j;
+    if (FAILED(IDirect3DDevice9_GetVertexShaderConstantF(d, 0, was[0], 11))) return o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    memcpy(c, was, sizeof(c));
+    for (r = 0; r < 11; r++) if (r != 7) for (j = 0; j < 3; j++) c[r][j] *= g_scale;
+    IDirect3DDevice9_SetVertexShaderConstantF(d, 0, c[0], 11);
+    hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    IDirect3DDevice9_SetVertexShaderConstantF(d, 0, was[0], 11);
+    return hr;
+}
+
 static int g_lensPass;
 static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
 {
     const int *n = g_gunPass ? g_twoSided : NULL;
     HRESULT hr;
     if (g_lensPass && g_gunPass) return D3D_OK;
+    if (g_gunPass && g_scaleVerts && g_scaleVerts == (int)numV) return Scaled(d, type, base, minV, numV, start, prims);
     if (g_gunPass && g_trigger && g_trigger == (int)numV) Trigger(d);
     if (g_gunPass) MadeParts(d, (int)numV);
     if (g_gunPass && g_copies.verts && g_copies.verts == (int)numV) {

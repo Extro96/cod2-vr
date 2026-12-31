@@ -117,9 +117,9 @@ void Controls_LoadConfig(int (*getInt)(const char *, const char *, int), float (
         getStr("Holsters", "RightShoulder", "primary", v, sizeof(v)); ccfg.zoneAct[0] = ZoneAct(v, ZA_PRIMARY);
         getStr("Holsters", "LeftShoulder", "primaryb", v, sizeof(v)); ccfg.zoneAct[1] = ZoneAct(v, ZA_PRIMARYB);
         getStr("Holsters", "LowerBack", "grenade", v, sizeof(v));     ccfg.zoneAct[2] = ZoneAct(v, ZA_GRENADE);
-        getStr("Holsters", "Chest", "binocular", v, sizeof(v));       ccfg.zoneAct[3] = ZoneAct(v, ZA_BINOC);
+        getStr("Holsters", "Chest", "none", v, sizeof(v));            ccfg.zoneAct[3] = ZoneAct(v, ZA_NONE);
         getStr("Holsters", "WaistLeft", "smokegrenade", v, sizeof(v)); ccfg.zoneAct[4] = ZoneAct(v, ZA_SMOKE);
-        getStr("Holsters", "WaistRight", "none", v, sizeof(v));       ccfg.zoneAct[5] = ZoneAct(v, ZA_NONE);
+        getStr("Holsters", "WaistRight", "binocular", v, sizeof(v));  ccfg.zoneAct[5] = ZoneAct(v, ZA_BINOC);
         getStr("Holsters", "WaistFront", "none", v, sizeof(v));       ccfg.zoneAct[6] = ZoneAct(v, ZA_NONE);
     }
     ccfg.throwByHand = getInt("Grenade", "ThrowByHand", 1);
@@ -793,7 +793,7 @@ static void UpdateAutoAds(const vr_pose_t *head)
 {
     float d[3], dist, c;
     int i, on = 0;
-    if (ccfg.autoAds && !VR_ScopeLens() && g_gunValid && head && g_gunIn != GUN_AWAY) {
+    if (ccfg.autoAds && !VR_ScopeLens() && VR_BinocHand() < 0 && g_gunValid && head && g_gunIn != GUN_AWAY) {
         for (i = 0; i < 3; i++) d[i] = g_gun.pos[i] - head->pos[i];
         dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         c = g_gun.axis[0][0] * head->axis[0][0] + g_gun.axis[0][1] * head->axis[0][1] + g_gun.axis[0][2] * head->axis[0][2];
@@ -806,6 +806,15 @@ static void UpdateAutoAds(const vr_pose_t *head)
 
 // Everything let go (menu opened, controllers lost): a short press waiting for its release is
 // dropped, not run.
+// The binoculars' trigger: the game's use, which spots for the artillery while one looks through them.
+static int g_spotOn;
+static void SpotButton(int on)
+{
+    if (on == g_spotOn) return;
+    g_spotOn = on;
+    Cbuf(on ? "+activate\n" : "-activate\n");
+}
+
 static void ReleaseAll(void)
 {
     static const int none[4] = { 0, 0, 0, 0 };
@@ -813,6 +822,7 @@ static void ReleaseAll(void)
     if (g_shortcutHeld >= 0) g_shortcutUsed = 1;   // a wildcard held as everything lets go is no tap
     UpdateFaceButtons(none);                       // a held shortcut lets go too
     if (g_autoAdsOn) { g_autoAdsOn = 0; Cbuf("-speed\n"); }
+    SpotButton(0);
     if (g_useEnt) { g_useEnt = 0; Cbuf("-activate\n"); }
     if (g_gripUseEnt) { g_gripUseEnt = 0; g_gripUseHand = -1; Cbuf("-activate\n"); }
     for (b = 0; b < BT_COUNT; b++) {
@@ -1166,7 +1176,7 @@ static int UpdateZone(int h)
     // the game's grenades held: GrenadeHold in cod2_vr.c)
     else if (act == ZA_GRENADE) { Cbuf("+frag\n"); g_grenadeHand = h; }
     else if (act == ZA_SMOKE) { Cbuf("+smoke\n"); g_grenadeHand = h; }
-    // the binoculars (as the CoD 1 mod's chest holster): up while the grip holds them
+    // the binoculars (as the CoD 1 mod's holster): up while the grip holds them
     else if (act == ZA_BINOC) Cbuf("+binoculars\n");
     if (ccfg.hapHolsters > 0) {
         XR_Haptic(h, 0.85f * ccfg.hapHolsters, ccfg.holsterHum ? 30 : 40);
@@ -1417,11 +1427,52 @@ static void FakeAim(vr_input_t *in, int dom)
     in->grip[1 - dom] = both > 1 ? 1.0f : 0.0f;
 }
 
+static float FakeGlide(float t, float from, float to) { t = (t - from) / (to - from); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
+
+// FakeHands=9: the binoculars taken at the right hip, brought before the eyes, turned, their trigger pressed, put away; by the
+// gun hand, then by the other one. Pictures: 6 each time.
+static void FakeBinoc(vr_input_t *in, int dom)
+{
+    // seconds, the hand from the head (forward, left, up), its turn to the left (degrees), grip, trigger; the picture is taken at the end
+    static const struct { float t, p[3], yaw, grip, trigger; } way[] = {
+        { 1.5f, { 0.05f, -0.22f, -0.75f }, 0, 0, 0 }, { 2.0f, { 0.05f, -0.22f, -0.75f }, 0, 1, 0 },
+        { 4.0f, { 0.40f, -0.10f, -0.20f }, 0, 1, 0 }, { 6.0f, { 0.15f, -0.12f, -0.05f }, 0, 1, 0 },
+        { 8.0f, { 0.15f, -0.12f, -0.05f }, 10, 1, 0 }, { 10.0f, { 0.15f, -0.12f, -0.05f }, 10, 1, 1 }, { 11.5f, { 0.05f, -0.22f, -0.75f }, 0, 0, 0 },
+    };
+    static double start;
+    const int steps = sizeof(way) / sizeof(way[0]);
+    float t, u, yaw, was;
+    int i, k, n, h;
+    if (!start) start = Seconds();
+    t = (float)(Seconds() - start);
+    n = (int)(t / 12.0f);
+    t -= n * 12.0f;
+    h = n & 1 ? 1 - dom : dom;
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    for (k = 0; k < 2; k++) for (i = 0; i < 3; i++) in->hand[k].axis[i][i] = 1;
+    in->hand[1 - h].pos[0] = 0.35f; in->hand[1 - h].pos[1] = h ? 0.25f : -0.25f; in->hand[1 - h].pos[2] = -0.35f;
+    for (k = 0; k < steps - 1 && t > way[k].t; k++) ;
+    was = k ? way[k - 1].t : 0;
+    u = FakeGlide(t, was, was + 0.6f);
+    for (i = 0; i < 3; i++) {
+        float from = way[k ? k - 1 : steps - 1].p[i];
+        in->hand[h].pos[i] = from + (way[k].p[i] - from) * u;
+        if (i == 1 && !h && way[k].p[2] > -0.5f) in->hand[h].pos[i] = -in->hand[h].pos[i];   // the left hand holds the left tube
+    }
+    yaw = 0.0174533f * (way[k ? k - 1 : steps - 1].yaw + (way[k].yaw - way[k ? k - 1 : steps - 1].yaw) * u);
+    in->hand[h].axis[0][0] = in->hand[h].axis[1][1] = cosf(yaw);
+    in->hand[h].axis[0][1] = sinf(yaw); in->hand[h].axis[1][0] = -sinf(yaw);
+    in->grip[h] = way[k].grip;
+    in->trigger[h] = way[k].trigger;
+    g_fakeStep = k < 1 || k > 5 ? -1 : n * 6 + k;
+    g_fakeIn = t > way[k].t - 0.3f ? FAKE_SECS : 0;
+}
+
 // FakeHands=2: grenades taken at the lower back and thrown, one every FAKE_THROW seconds; 3: only the first case, quicker; 5: the same, from the lower back and the hip in turn;
 // 6: each one held 5 s longer than usual, its pin pulled, more than any fuse
 // (every kind of grenade: vr_nade in vrtest.gsc).
 #define FAKE_THROW 8.0f
-static float FakeGlide(float t, float from, float to) { t = (t - from) / (to - from); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
 
 static void FakeThrows(vr_input_t *in, int dom)
 {
@@ -1491,12 +1542,13 @@ static void NoteUseHand(int dom, int off);
 void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
 {
     int dom = ccfg.rightHanded ? 1 : 0, off = 1 - dom, ms, zd, zo, fr, zf;
-    int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0, pin;
+    int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0, pin, binoc;
 
     if (Reload_SimOn()) Reload_SimInput(&g_in, dom);
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands == 8) FakeInput(&g_in, dom);
     else if (g_fakeHands == 7) FakeAim(&g_in, dom);
+    else if (g_fakeHands == 9) FakeBinoc(&g_in, dom);
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
@@ -1535,12 +1587,18 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     UpdateHandMotion(dt);
     pin = UpdatePin();   // a hand on a grenade's pin does nothing else
     if (pin >= 0) g_gripWas[pin] = 1;
-    SetButton(BT_PTRIGGER, pin != dom && Pressed(g_in.trigger[dom], BT_PTRIGGER));
+    {
+        // the binoculars in a hand: its trigger spots for the artillery (the game's use), and neither trigger does anything else
+        int h = VR_BinocHand();
+        SpotButton(h >= 0 && g_in.trigger[h] > (g_spotOn ? 0.35f : 0.65f));
+        binoc = h >= 0;
+    }
+    SetButton(BT_PTRIGGER, !binoc && pin != dom && Pressed(g_in.trigger[dom], BT_PTRIGGER));
     // the body's zones first: a grip taken there is not "use", melee or the handguard
     // (fr: the hand the reload listens to, zf: its grip is taken)
     fr = g_gunIn == GUN_OFF ? dom : off;
     zd = zo = 0;
-    // closed on the gun that both hands hold, or as it takes it again: not a press at a zone (the binoculars, at the chest)
+    // closed on the gun that both hands hold, or as it takes it again: not a press at a zone (the binoculars, at the hip)
     if (fr == off && !g_zoneGrip[dom] && (g_domGripEaten || g_twoHand || g_support) && g_in.grip[dom] > 0.35f) g_gripWas[dom] = 1;
     if (fr == off) zd = pin == dom ? 1 : UpdateZone(dom);
     if (ReloadHand() && pin != fr && !g_zoneGrip[fr] && !(fr == dom && g_domGripEaten)) {
@@ -1567,7 +1625,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
         // trigger_use: switches, explosives to plant): +activate is held with the aim on it (UpdateViewAngles) and it
         // does nothing else; anywhere else it is its own button (aim down the sights). Taken at the press only.
         int down = g_useEnt ? g_in.trigger[off] > 0.35f : g_in.trigger[off] > 0.65f;
-        if (down && pin != off && !g_useEnt && !g_useTrigWas && !g_btnDown[BT_STRIGGER] && !g_twoHand && g_in.handValid[off]) {
+        if (down && !binoc && pin != off && !g_useEnt && !g_useTrigWas && !g_btnDown[BT_STRIGGER] && !g_twoHand && g_in.handValid[off]) {
             int ent = VR_UsableNear(g_in.hand[off].pos);
             if (ent) {
                 g_useEnt = ent;
@@ -1586,7 +1644,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
             int scoped = VR_ScopedWeapon() && !VR_ScopeLens(), want = 0;   // (looked through: nothing to press)
             if (scoped && !g_useEnt && pin != off && g_gunIn != GUN_AWAY) want = g_in.trigger[off] > (zoomOn ? 0.35f : 0.65f);
             if (want != zoomOn) { zoomOn = want; Cbuf(want ? "+speed\n" : "-speed\n"); }
-            SetButton(BT_STRIGGER, pin != off && !scoped && !g_useEnt && Pressed(g_in.trigger[off], BT_STRIGGER));
+            SetButton(BT_STRIGGER, !binoc && pin != off && !scoped && !g_useEnt && Pressed(g_in.trigger[off], BT_STRIGGER));
         }
     }
     SetButton(BT_SGRIP, !g_twoHand && !g_support && !zo && g_gripUseHand != off && Pressed(g_in.grip[off], BT_SGRIP));   // on the handguard it holds the gun
@@ -1772,6 +1830,11 @@ int Controls_MoveStick(float *x, float *y, int *hand)
     *y = g_in.stick[ms][1];
     *hand = ms;
     return 1;
+}
+
+int Controls_BinocHand(void)
+{
+    return g_zoneGrip[0] == ZA_BINOC ? 0 : g_zoneGrip[1] == ZA_BINOC ? 1 : ccfg.rightHanded ? 1 : 0;
 }
 
 int Controls_HandPose(int h, vr_pose_t *out)
