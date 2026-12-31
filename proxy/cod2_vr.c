@@ -2638,7 +2638,7 @@ static __declspec(naked) void hk_FireWeapon(void)
     }
 }
 
-// The call 0x4b6ecc of CG_AddViewWeapon: entity in ESI, playerState the first argument.
+// The call 0x4b6ecc of CG_AddViewWeapon: entity in ESI, playerState the first argument, the third one: is the weapon drawn.
 static __declspec(naked) void hk_AddPlayerWeapon(void)
 {
     __asm {
@@ -2648,6 +2648,11 @@ static __declspec(naked) void hk_AddPlayerWeapon(void)
         push esi
         call FixViewWeapon
         add esp, 8
+        call VR_BinocHand
+        test eax, eax
+        js asked
+        mov dword ptr [esp + 44], 1     // drawn: the game leaves them out while its flat picture is up
+    asked:
         popad
         mov eax, ADDR_CG_AddPlayerWeapon
         jmp eax
@@ -2895,6 +2900,7 @@ static void UpdateViewAngles(void)
         // the game's crosshair is in the middle of the HUD screen, which follows the head: with the
         // gun aiming it would lie (you aim with the gun's own sights, or [Controllers] Crosshair)
         Controls_Command(hand ? "cg_drawCrosshair 0\n" : "cg_drawCrosshair 1\n");
+        Controls_Command("player_toggleBinoculars 0\n");   // up while the grip holds them; the game's default is a press for up, one for down
         g_aimYawPrev = yaw;
         g_aimYawInit = 1;
         g_aimHand = hand;
@@ -3021,6 +3027,10 @@ static void __cdecl hk_StretchPic(float x, float y, float w, float h, float s0, 
                                   const float *color, void *material)
 {
     int ui = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0;
+    if (VR_BinocHand() >= 0) {   // the flat view's picture and its four black sides, all of this material
+        const char *n = MaterialName(material);
+        if (n && !_stricmp(n, "binocular_overlay")) return;
+    }
     if (g_deathFrame) { orig_StretchPic(x, y, w, h, s0, t0, s1, t1, color, material); return; }   // to the HUD, not shown
     if (g_mode == MODE_VR && g_fullSurf && x <= 1 && y <= 1 &&
         ((x + w >= g_winW - 1 && y + h >= g_winH - 1) || (x + w >= 639 && y + h >= 479 && x + w <= 641))) {
