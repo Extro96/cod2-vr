@@ -370,6 +370,13 @@ The first release.
 - Effects (smoke, fire) and decals no longer vanish when the gun points away.
 - Launcher with GRAPHICS, VR, CONTROLS (profiles), MODS and ABOUT, a diagnostic report, and an installer.
 
+## Changing the mod
+
+Much of what looks odd in this fork was done on purpose, and often after another way had been tried in the headset.
+Before changing how something plays or works, read its item in [docs/doorstop](docs/doorstop/README.md): what the mod
+shall do and why, how the code does it, and the tests that validate it. It is managed with
+[Doorstop](https://doorstop.readthedocs.io) (`pip install doorstop`, then `doorstop` to check it).
+
 ## Building
 
 Visual Studio with the C++ tools (x86), and the Khronos OpenXR loader in `deps/openxr/`

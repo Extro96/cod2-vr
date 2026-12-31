@@ -1,0 +1,22 @@
+attributes:
+  defaults:
+    doc:
+      name: TST
+      title: 'Call of Duty 2 VR: tests'
+    headset: not-reported
+    last_run: none recorded
+    simulation: not-run
+  publish:
+  - simulation
+  - headset
+  - last_run
+  reviewed:
+  - simulation
+  - headset
+  - last_run
+settings:
+  digits: 3
+  itemformat: markdown
+  parent: DES
+  prefix: TST
+  sep: ''
