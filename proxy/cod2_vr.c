@@ -741,6 +741,16 @@ static int OpenTexture(int w, int h, HANDLE share, IDirect3DTexture9 **tex, IDir
     return 1;
 }
 
+// The scope's picture is seen several times smaller than it is drawn: with its smaller copies (made by the driver each time it is
+// drawn), or thin lines fall between the pixels and it shimmers.
+static int OpenLensTexture(int w, int h)
+{
+    HRESULT hr = IDirect3DDevice9Ex_CreateTexture(g_dev, w, h, 0, D3DUSAGE_RENDERTARGET | D3DUSAGE_AUTOGENMIPMAP, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &g_lensTex, NULL);
+    if (FAILED(hr)) { Log("scope texture %dx%d failed: %08x", w, h, hr); return 0; }
+    IDirect3DTexture9_GetSurfaceLevel(g_lensTex, 0, &g_lensSurf);
+    return 1;
+}
+
 // VR: the headset's shared textures. Side by side: local ones of the window's size.
 static int CreateTargets(int vr)
 {
@@ -783,7 +793,7 @@ static int CreateTargets(int vr)
     // optional too: without it no compass on the arm. The HUD's size: the 2D's pixels go by it
     if (vr && cfg.armCompass && !OpenTexture(hw, hh, NULL, &g_compTex, &g_compSurf)) { g_compTex = NULL; g_compSurf = NULL; }
     // the scope's picture: that size too, the world's pixels go by the window's. Multisampled as the eyes are
-    if (vr && cfg.scopeLens && !OpenTexture(hw, hh, NULL, &g_lensTex, &g_lensSurf)) { g_lensTex = NULL; g_lensSurf = NULL; }
+    if (vr && cfg.scopeLens && !OpenLensTexture(hw, hh)) { g_lensTex = NULL; g_lensSurf = NULL; }
     if (g_lensSurf && g_eyeMS[0]) {
         D3DMULTISAMPLE_TYPE type = (D3DMULTISAMPLE_TYPE)cfg.msaa;
         if (FAILED(IDirect3DDevice9Ex_CreateRenderTarget(g_dev, hw, hh, D3DFMT_A8R8G8B8, type, 0, FALSE, &g_lensMS, NULL))) g_lensMS = NULL;
@@ -1713,7 +1723,15 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         }
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 0, &r);
         if (w > 0 && w < 256 && Controls_GrenadeHand() < 0) Reload_PoseWeapon(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), &r);
-        if (w > 0 && w < 256 && Controls_GrenadeHand() < 0 && gunIn != GUN_AWAY) PlaceLens(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), ViewWeaponName(), org, (const float (*)[3])ax, (const float (*)[3])hax);
+        if (w > 0 && w < 256 && Controls_GrenadeHand() < 0 && gunIn != GUN_AWAY) {
+            // the scope looks from where the shots start (VR_BulletFromGun), along the barrel as they go
+            float from[3], f;
+            ShotOrigin(&gun, from);
+            TrackingToWorld(from, base, body, g_lens.from);
+            f = WorldTrace(base, g_lens.from, 0, MASK_SHOT, NULL, NULL);
+            if (f < 1.0f) for (i = 0; i < 3; i++) g_lens.from[i] = base[i] + (g_lens.from[i] - base[i]) * (f > 0.05f ? f - 0.05f : 0.0f);
+            PlaceLens(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), ViewWeaponName(), org, (const float (*)[3])ax, (const float (*)[3])hax);
+        }
     }
     if (cfg.armBones && !ArmsHidden()) {
         // the soldier's arms from the player's shoulders to the hands (arms.c)
@@ -2675,7 +2693,6 @@ static void RenderStereo(cod2_refdef_t *fd)
     // R_RenderScene sets up the next viewParms of the frame
     g_vp = fe + GFX_FE_viewParms + MEM(int, fe + GFX_FE_viewParmsCount) * GFX_VIEWPARMS_SIZE;
     g_stereoReady = 1;
-    LensDetail();
     Marker(MARK_WORLD_BEGIN);
     orig_RenderScene(fd);
     Marker(MARK_WORLD_END);

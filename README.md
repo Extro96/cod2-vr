@@ -124,7 +124,7 @@ The launcher has the settings most players want, saved as soon as you change the
 - **VR:** movement (continuous, or Blink / Shift jumps, beta), comfort vignette, camera shake, snap or smooth turning,
   roomscale, physical crouch, menus fixed or following the head, what of the HUD stays on screen, subtitle size,
   the soldier's arms (shown, beta, or hidden), crosshair style, colour and opacity, grenade trajectory, melee by
-  swinging the gun, two-hand steadiness and recoil, objectives on the hand, and vibration strength for shots, hits
+  swinging the gun, the scope (looked through, or the original full-screen zoom), two-hand steadiness and recoil, objectives on the hand, and vibration strength for shots, hits
   and holsters.
 - **CONTROLS:** what each body zone holds, each button's action and shortcut, the dominant hand, which stick moves
   you, with profiles.
@@ -266,8 +266,9 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 - [x] Adjust the rocket launchers
   - Note: the Panzerschreck, the only one the campaign gives.
 - [ ] Natural sniper aiming, as in standard VR games
-  - Note: today, the game's zoomed view shows in front of the eyes as long as the free hand's trigger is held.
-    Suggested reading: bring the eye to the scope and see the zoom in the scope itself.
+  - Note: made, to be tried in the headset. Bring the eye to the scope: the zoomed picture is in its glass, nothing to
+    press. Settings: `cod2_vr.ini`, `[Scope]`, `LensZoom` (magnification), `LensEyebox`, `LensReach`. The full-screen
+    zoom is still there: launcher, "Scope" set to "Original".
 - [x] A weapon picked up with the left or the right hand replaces the one on the matching shoulder
 
 ### Hands and grips

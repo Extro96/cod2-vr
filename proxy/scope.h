@@ -1,6 +1,6 @@
 // The scope of a scoped rifle, looked through as a real one ([Scope] Lens): bring the eye to the eyepiece, no button.
 //
-// The world is drawn once more, before the eyes, from the soldier's eye along the aim (where the shots go) into a texture (g_lensTex),
+// The world is drawn once more, before the eyes, from where the shots start, along the barrel, into a texture (g_lensTex),
 // without the gun; at the end of each eye's view the eyepiece's glass is drawn with it, against the view weapon's depth. The picture is
 // not a screen stuck on the glass: each point of the glass shows what lies in the direction it is seen in, divided by the
 // magnification. So it is far away for the eyes, the reticle is on the aim wherever the eye is, and the picture darkens from one side
@@ -29,6 +29,7 @@ static struct {
     int on, cross;                // drawn this frame
     float mag, tanV, tanH;        // the magnification; the picture's half height and width (tangents)
     float eye[2][3], fade[2];
+    float from[3];                // where the shots start (world)
     cod2_refdef_t view;
 } g_lens;
 
@@ -74,7 +75,7 @@ static void LensFrame(const cod2_refdef_t *game)
 {
     const float cm = cfg.worldScale / 100.0f;
     float need = 0, l;
-    int e, i;
+    int e, i, k;
     g_lens.on = 0;
     if (g_mode != MODE_VR || !cfg.scopeLens || !g_lensTex || g_lens.placed != g_frameNo || g_scopeWanted || BinocularsUp()) return;
     g_lens.mag = cfg.lensZoom;
@@ -90,8 +91,12 @@ static void LensFrame(const cod2_refdef_t *game)
         l = (cfg.lensReach * 100.0f * cm - back) / (8.0f * cm);
         g_lens.fade[e] = l > 1 ? 1 : l;
         for (i = 0; i < 16; i++) {
-            float p[3], a, b;
-            LensPoint(6.2831853f * i / 16, 1, p);
+            float p[3], a, b, y = 6.2831853f * i / 16;
+            LensPoint(y, 1, p);
+            for (k = 0; k < 3; k++) d[k] = p[k] - g_lens.c[k];
+            a = Dot(d, g_lens.ax[1]) / g_lens.r + side[0] / (cfg.lensEyebox * 100.0f * cm);
+            b = Dot(d, g_lens.ax[2]) / g_lens.r + side[1] / (cfg.lensEyebox * 100.0f * cm);
+            if (a * a + b * b > 1.2f * 1.2f) continue;   // dark there (DrawLens): no picture needed
             if (!LensDir(e, p, &a, &b)) continue;
             need = max(need, max(fabsf(a), fabsf(b)));
         }
@@ -102,16 +107,8 @@ static void LensFrame(const cod2_refdef_t *game)
     if (g_lens.tanV > 0.5f) g_lens.tanV = 0.5f;
     g_lens.tanH = g_lens.tanV * g_hudW / g_hudH;
     g_lens.view = *game;
-    // along the aim; turned with the gun, so that the picture's up is the reticle's
-    if (Dot(game->viewaxis[0], g_lens.ax[0]) < 0.985f) memcpy(g_lens.view.viewaxis[0], g_lens.ax[0], sizeof(g_lens.ax[0]));   // the game looks elsewhere (a ladder, a scripted scene)
-    {
-        float *f = g_lens.view.viewaxis[0], *s = g_lens.view.viewaxis[1], *u = g_lens.view.viewaxis[2];
-        l = Dot(g_lens.ax[2], f);
-        for (i = 0; i < 3; i++) u[i] = g_lens.ax[2][i] - f[i] * l;
-        l = sqrtf(Dot(u, u));
-        for (i = 0; i < 3; i++) u[i] /= l;
-        Cross(u, f, s);
-    }
+    memcpy(g_lens.view.vieworg, g_lens.from, sizeof(g_lens.from));
+    memcpy(g_lens.view.viewaxis, g_lens.ax, sizeof(g_lens.ax));   // turned with the gun, so that the picture's up is the reticle's
     g_lens.view.fov_x = 2.0f * DEG(atanf(g_lens.tanH));
     g_lens.view.fov_y = 2.0f * DEG(atanf(g_lens.tanV));
     g_lens.on = 1;
@@ -123,15 +120,6 @@ static void LensFrame(const cod2_refdef_t *game)
                 ViewWeaponName() ? ViewWeaponName() : "?", g_lens.mag, g_lens.view.fov_y);
         }
     }
-}
-
-// The game picks how detailed its models are by how far they are: in the scope the far ones are seen near.
-static void LensDetail(void)
-{
-    static int was;
-    if (g_lens.on == was) return;
-    was = g_lens.on;
-    Controls_Command(was ? "set r_lodBias -1000\n" : "set r_lodBias 0\n");
 }
 
 // The backend, before the eyes: the lens's own view.
@@ -234,7 +222,7 @@ static void DrawLens(int eye)
     IDirect3DDevice9Ex_SetTextureStageState(dev, 0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
     IDirect3DDevice9Ex_SetSamplerState(dev, 0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
     IDirect3DDevice9Ex_SetSamplerState(dev, 0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
-    IDirect3DDevice9Ex_SetSamplerState(dev, 0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    IDirect3DDevice9Ex_SetSamplerState(dev, 0, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR);
     IDirect3DDevice9Ex_SetSamplerState(dev, 0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     IDirect3DDevice9Ex_SetSamplerState(dev, 0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
     IDirect3DDevice9Ex_SetSamplerState(dev, 0, D3DSAMP_SRGBTEXTURE, FALSE);
