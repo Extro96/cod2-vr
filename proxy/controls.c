@@ -1460,6 +1460,7 @@ static void FakeBinoc(vr_input_t *in, int dom)
         in->hand[h].pos[i] = from + (way[k].p[i] - from) * u;
         if (i == 1 && !h && way[k].p[2] > -0.5f) in->hand[h].pos[i] = -in->hand[h].pos[i];   // the left hand holds the left tube
     }
+    in->stick[ccfg.rightHanded ? 0 : 1][1] = k == 2 && t > 2.8f && t < 3.6f ? 1.0f : 0.0f;   // walks a little
     yaw = 0.0174533f * (way[k ? k - 1 : steps - 1].yaw + (way[k].yaw - way[k ? k - 1 : steps - 1].yaw) * u);
     memset(in->hand[h].axis, 0, sizeof(in->hand[h].axis));   // the fingers up, the thumb's side to the face
     in->hand[h].axis[0][2] = 1;
@@ -1858,6 +1859,8 @@ static void __cdecl AddVrMove(BYTE *cmd)
 {
     float d, c, s, f, r;
     VR_OnCreateCmd();
+    // the binoculars held: walking as fast as without them. Lying down the button is left, the game goes by it there
+    if (VR_BinocHand() >= 0 && !(MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_PRONE)) MEM(int, cmd + USERCMD_buttons) &= ~BUTTON_ADS;
     if (!VR_StickWalks()) return;   // Blink / Shift: the stick aims a jump, it does not walk
     if (g_moveF == 0 && g_moveR == 0) {
         // roomscale: the soldier walks to where the real head went (VR_RoomMove, already relative to the game's view)

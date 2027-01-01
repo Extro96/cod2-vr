@@ -18,7 +18,7 @@ static const float g_binocHold[3] = { 0.2f, -4.6f, -1.5f };   // the controller:
 #define BINOC_FRONT_X  3.95f    // a little behind the rim (4.157)
 #define BINOC_FRONT_Y  3.394f
 #define BINOC_FRONT_Z (-1.171f)
-#define BINOC_FRONT_R  1.55f    // the rim: 1.634 outside
+#define BINOC_FRONT_R  1.605f   // the wall, one sheet with 18 sides: 1.609 to 1.634
 #define BINOC_RELIEF 0.025f     // metres from the eyes to the glass once in place
 #define BINOC_PULL   0.16f      // metres from there where they start to slip into it
 #define BINOC_SNAP   0.07f      // ... and are in it
