@@ -808,6 +808,7 @@ static void UpdateAutoAds(const vr_pose_t *head)
 // dropped, not run.
 // The binoculars' trigger: the game's use, which spots for the artillery while one looks through them.
 static int g_spotOn;
+static int g_binocCrawl;   // held, but down: the player crawls (BinocCrawl)
 static void SpotButton(int on)
 {
     if (on == g_spotOn) return;
@@ -1594,7 +1595,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
         // the binoculars in a hand: its trigger spots for the artillery (the game's use), and neither trigger does anything else
         int h = VR_BinocHand();
         SpotButton(h >= 0 && g_in.trigger[h] > (g_spotOn ? 0.35f : 0.65f));
-        binoc = h >= 0;
+        binoc = h >= 0 || g_binocCrawl;
     }
     SetButton(BT_PTRIGGER, !binoc && pin != dom && Pressed(g_in.trigger[dom], BT_PTRIGGER));
     // the body's zones first: a grip taken there is not "use", melee or the handguard
@@ -1878,12 +1879,35 @@ static void __cdecl AddVrMove(BYTE *cmd)
     cmd[USERCMD_rightmove] = ClampMove((signed char)cmd[USERCMD_rightmove] + (int)(r * 127.0f));
 }
 
+// The binoculars held while crawling: the game takes them down as the player moves and the held key brings them up again, many
+// times a second. They stay down until the player has lain still for a moment.
+#define BINOC_CRAWL_MS 400
+static void BinocCrawl(const BYTE *cmd)
+{
+    static DWORD movedAt;
+    DWORD now = GetTickCount();
+    int crawl;
+    if (g_zoneGrip[0] != ZA_BINOC && g_zoneGrip[1] != ZA_BINOC) { g_binocCrawl = 0; return; }   // the grip let go: put away there
+    if (!(MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_PRONE)) crawl = 0;
+    else if (cmd[USERCMD_forwardmove] || cmd[USERCMD_rightmove]) { movedAt = now; crawl = 1; }
+    else crawl = g_binocCrawl && now - movedAt < BINOC_CRAWL_MS;
+    if (crawl == g_binocCrawl) return;
+    g_binocCrawl = crawl;
+    Cbuf(crawl ? "-binoculars\n" : "+binoculars\n");
+}
+
+static void __cdecl FinishVrMove(BYTE *cmd)
+{
+    AddVrMove(cmd);
+    BinocCrawl(cmd);
+}
+
 static __declspec(naked) void hk_FinishMove(void)
 {
     __asm {
         pushad
         push ebx
-        call AddVrMove
+        call FinishVrMove
         add esp, 4
         popad
         mov eax, ADDR_CL_FinishMove
