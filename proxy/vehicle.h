@@ -74,7 +74,112 @@ static int EntityTag(int ent, int tag, float at[3], float fwd[3])
     return 0;
 }
 
-// Once per world frame, before the eyes are drawn: the barrel, and the compass on the free hand (no arm is drawn in a vehicle).
+// The soldier's two arms in the vehicle, where the game draws none (hk_AddViewWeapon lets the view weapon through): the weapon itself is
+// away, as with empty hands on foot (GripHolds), and each hand is at its controller.
+int VR_VehicleHands(void) { return VR_Vehicle() && cfg.vehicleHands && cfg.armBones && !ArmsHidden() && Controls_Active(); }
+
+static int VehicleHands(BYTE *ent)
+{
+    const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
+    float *org = (float *)(ent + VIEWENT_origin), (*ax)[3] = (float (*)[3])(ent + VIEWENT_axis);
+    float base[3], body, wrist[3], elbow[3], palm[3], up[3];
+    int i, k, w = ViewWeaponIndex();
+    arms_in_t a;
+    vr_pose_t h;
+    if (!VR_VehicleHands() || w <= 0 || w >= 256 || fabsf(Dot(rd->viewaxis[0], rd->viewaxis[0]) - 1.0f) > 0.05f) return 0;
+    body = BodyYaw(rd->viewaxis[0]);
+    ShakeFilter(rd->vieworg);
+    for (i = 0; i < 3; i++) base[i] = org[i] = rd->vieworg[i] + g_shakeOfs[i];
+    for (k = 0; k < 3; k++) {
+        const float e[3] = { k == 0, k == 1, k == 2 };
+        RotateZ(e, body, ax[k]);
+    }
+    Proxy_SetMirrorGun(0);
+    Proxy_SetTrigger(0);
+    Proxy_SetScale(0, 1, NULL);
+    memset(&a, 0, sizeof(a));
+    TrackingToWorld(g_head.pos, base, body, a.eye);
+    RotateZ(g_head.axis[0], body, a.headFwd);
+    memcpy(a.gunAxis, ax, sizeof(a.gunAxis));
+    memcpy(a.gunPos, org, sizeof(a.gunPos));
+    a.rightHanded = 1;   // no weapon: the model's arms are the player's, whichever hand is the gun's
+    a.gunFree = a.gunAway = 1;
+    if (Controls_HandPose(0, &h)) {
+        a.offValid = 1;
+        TrackingToWorld(h.pos, base, body, a.offPos);
+        for (k = 0; k < 3; k++) RotateZ(h.axis[k], body, a.offAxis[k]);
+    }
+    if (Controls_HandPose(1, &h)) {
+        a.domValid = 1;
+        TrackingToWorld(h.pos, base, body, a.domPos);
+        for (k = 0; k < 3; k++) RotateZ(h.axis[k], body, a.domAxis[k]);
+        Controls_HandInput(1, &a.domGrip, &a.domTrigger);
+        a.domFingers = cfg.fingerTracking ? Controls_Fingers(1) : NULL;
+    }
+    ArmsCommon(&a, 1);
+    a.gun = ViewWeaponName();
+    Arms_Pose(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, &a);
+    RotateZ(g_head.axis[2], body, up);
+    if (Arms_Forearm(Controls_DominantHand() ? 0 : 1, wrist, elbow, palm)) { PlaceCompass(wrist, elbow, palm, a.eye, up); g_vehicleArms = g_frameNo; }
+    return 1;
+}
+
+// The binoculars are at the eyes: the turret is theirs (UpdateViewAngles). Lowered a little they keep it, not to lose it by a tremor.
+static int VehicleSights(void)
+{
+    static int on;
+    int was = on;
+    on = VR_Vehicle() && VR_BinocHand() >= 0 && BinocPose() && g_binoc.near_ > (on ? 0.3f : 0.7f);
+    if (on != was) Log("vehicle: the turret follows %s", on ? "the binoculars" : "the gun hand");
+    return on;
+}
+
+// What the controllers feel of it ([Vehicles] Rumble): the tracks, quicker and stronger with the speed, the bumps of the ground, and
+// the shells that hit it. (the game's own "playrumble" does nothing on a PC)
+static void VehicleRumble(int ent)
+{
+    static float last[3], speed, climb, bump;
+    static DWORD at, next;
+    static int was, health;
+    DWORD now = GetTickCount();
+    float here[3], fwd[3], dt = (now - at) / 1000.0f, v, amp;
+    int hp = MEM(int, ADDR_g_entities + ent * GENTITY_SIZE + GENT_OFS_health);
+    if (cfg.vehicleRumble <= 0 || MenuActive()) { was = 0; return; }
+    if (was == ent && hp < health && hp > 0) {
+        XR_Haptic(0, cfg.vehicleRumble / 0.6f, 260);
+        XR_Haptic(1, cfg.vehicleRumble / 0.6f, 260);
+        g_vehicleQuiet = now + 280;
+        if (cfg.fakeHmd) Log("vehicle: hit, %d", health - hp);
+    }
+    health = hp;
+    if (was == ent && dt < 0.05f) return;
+    if (!EntityTag(ent, MEM(WORD, ADDR_tag_body), here, fwd)) return;
+    if (was != ent || dt > 0.5f) {
+        was = ent; at = now; speed = climb = bump = 0;
+        memcpy(last, here, sizeof(last));
+        return;
+    }
+    v = (here[2] - last[2]) / dt;
+    bump *= expf(-dt / 0.15f);
+    bump = max(bump, fabsf(v - climb) / 150.0f);
+    climb = v;
+    v = sqrtf((here[0] - last[0]) * (here[0] - last[0]) + (here[1] - last[1]) * (here[1] - last[1])) / dt;
+    speed += (v - speed) * (1.0f - expf(-dt / 0.2f));
+    memcpy(last, here, sizeof(last));
+    at = now;
+    if (now < next || now < g_vehicleQuiet || (speed < 15 && bump < 0.1f)) return;
+    v = min(1.0f, speed / 500.0f);   // 46 km/h
+    amp = (0.12f + 0.38f * v + min(0.5f, bump)) * cfg.vehicleRumble / 0.6f;
+    XR_Haptic(0, min(1.0f, amp), 45);
+    XR_Haptic(1, min(1.0f, amp), 45);
+    next = now + (DWORD)(150 - 80 * v);
+    if (cfg.fakeHmd) {
+        static DWORD told;
+        if (now > told) { told = now + 1000; Log("vehicle: %.0f units/s, rumble %.2f", speed, amp); }
+    }
+}
+
+// Once per world frame, before the eyes are drawn: the barrel, and the compass on the free hand when no arm is drawn.
 static void VehicleFrame(void)
 {
     static int was;
@@ -85,7 +190,8 @@ static void VehicleFrame(void)
         Log("vehicle: %s (entity %d)", ent ? "the player drives" : "left", ent);
     }
     if (!ent) return;
-    CompassOnHand(g_lastViewOrg, BodyYaw(g_lastViewFwd));
+    if (g_vehicleArms != g_frameNo) CompassOnHand(g_lastViewOrg, BodyYaw(g_lastViewFwd));
+    VehicleRumble(ent);
     if (!EntityTag(ent, MEM(WORD, ADDR_tag_flash), g_veh.muzzle, g_veh.fwd) &&
         !EntityTag(ent, MEM(WORD, ADDR_tag_barrel), g_veh.muzzle, g_veh.fwd)) return;
     g_veh.on = 1;
@@ -126,6 +232,13 @@ static void VehicleShell(int ent, const float aim[3])
     }
     for (i = 0; i < 3; i++) from[i] = g_veh.muzzle[i] - dir[i] * back;
     g_veh.hitEnt = VehicleTrace(from, dir, ent, g_veh.hit);
+}
+
+static int VehicleLanding(float at[3])
+{
+    if (!VR_Vehicle() || !g_veh.on || !cfg.vehicleMarks) return 0;
+    memcpy(at, g_veh.hit, sizeof(g_veh.hit));
+    return 1;
 }
 
 // A mark at a point of the world, facing the head, its size an angle.
@@ -176,7 +289,8 @@ static void VehicleMarks(void)
     float at[3], a[3], b[3], f, apart;
     static DWORD next;
     int i, ent = VR_Vehicle();
-    if (!ent || !g_veh.on || !g_lastWorld || MenuActive() || BinocularsUp()) return;
+    int seen = !BinocularsUp() || (VR_BinocHand() >= 0 && !VehicleSights());   // (at the eyes, the mark is in their picture: LensEnd)
+    if (!ent || !g_veh.on || !g_lastWorld || MenuActive()) return;
     // the game's own line: from the player's eye along its view, which is the hand's aim
     VehicleTrace(g_lastViewOrg, g_lastViewFwd, ent, at);
     VehicleShell(ent, at);
@@ -185,7 +299,7 @@ static void VehicleMarks(void)
         b[i] = g_veh.hit[i] - g_lastViewOrg[i];
     }
     apart = AngleBetween(a, b);
-    if (cfg.vehicleMarks) {
+    if (cfg.vehicleMarks && seen) {
         VehicleMark(g_veh.hit, cfg.crosshair ? cfg.crosshair : 1, cfg.crossSize);
         if (apart > 0.7f) VehicleMark(at, 2, cfg.crossSize * 0.6f);
     }

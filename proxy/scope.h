@@ -149,15 +149,18 @@ static void ReticleBar(reticle_t *o, float x0, float y0, float x1, float y1)
     for (i = 0; i < 6; i++) { o[i].x = x[k[i]] - 0.5f; o[i].y = y[k[i]] - 0.5f; o[i].z = 0; o[i].rhw = 1; o[i].col = 0xff000000; }
 }
 
+static int VehicleLanding(float at[3]);   // vehicle.h
+
 // ... and its end: the reticle over it. Its sizes are as seen in the scope (tangents).
 static void LensEnd(void)
 {
     IDirect3DStateBlock9 *sb;
     IDirect3DSurface9 *rt = NULL, *want = g_lensMS ? g_lensMS : g_lensSurf;
-    reticle_t o[24];
+    reticle_t o[48];
     DWORD cull;
     float s = 0.5f * g_hudH / (g_lens.tanV * g_lens.mag), cx = 0.5f * g_hudW, cy = 0.5f * g_hudH, w, thin;
-    int n = 0;
+    float mark[3];
+    int n = 0, i, k;
     Proxy_SetLensPass(0);
     IDirect3DDevice9Ex_GetRenderTarget(g_dev, 0, &rt);
     if (rt) IDirect3DSurface9_Release(rt);
@@ -170,6 +173,23 @@ static void LensEnd(void)
             ReticleBar(o + n, cx + in, cy - thin, cx + out, cy + thin); n += 6;
             ReticleBar(o + n, cx - thin, cy - out, cx + thin, cy - in); n += 6;
             ReticleBar(o + n, cx - thin, cy + in, cx + thin, cy + out); n += 6;
+            if (VehicleLanding(mark)) {   // in a tank: a square where its shell would land now, round the cross once the turret is there
+                float d[3], f, x, y, h = 0.03f * s, t = max(1.5f, 0.002f * s);
+                for (i = 0; i < 3; i++) d[i] = mark[i] - g_lens.view.vieworg[i];
+                f = Dot(d, g_lens.view.viewaxis[0]);
+                if (f > 1) {
+                    x = cx - Dot(d, g_lens.view.viewaxis[1]) / f * 0.5f * g_hudW / g_lens.tanH;
+                    y = cy - Dot(d, g_lens.view.viewaxis[2]) / f * 0.5f * g_hudH / g_lens.tanV;
+                    if (x > -h && x < g_hudW + h && y > -h && y < g_hudH + h) {
+                        k = n;
+                        ReticleBar(o + n, x - h, y - h, x + h, y - h + 2 * t); n += 6;
+                        ReticleBar(o + n, x - h, y + h - 2 * t, x + h, y + h); n += 6;
+                        ReticleBar(o + n, x - h, y - h, x - h + 2 * t, y + h); n += 6;
+                        ReticleBar(o + n, x + h - 2 * t, y - h, x + h, y + h); n += 6;
+                        for (; k < n; k++) o[k].col = D3DCOLOR_XRGB((int)(255 * cfg.crossColor[0]), (int)(255 * cfg.crossColor[1]), (int)(255 * cfg.crossColor[2]));
+                    }
+                }
+            }
         } else if (g_lens.cross) {
             ReticleBar(o, 0, cy - thin, (float)g_hudW, cy + thin); n = 6;
             ReticleBar(o + n, cx - thin, 0, cx + thin, (float)g_hudH); n += 6;

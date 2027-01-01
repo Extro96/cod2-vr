@@ -1946,7 +1946,8 @@ static void FakeThrows(vr_input_t *in, int dom)
 
 // FakeHands=20: a tank driven (libya): still, forward, the gun hand turned aside, steering, +gostand held, shots, backwards;
 // from the moment the player drives it, over and over. 21: the tank stays still and shoots at the targets of the tank's test map
-// (char.gsc), a little lower each time, to compare where the shells land with the mark.
+// (char.gsc), a little lower each time, to compare where the shells land with the mark. 22: the free hand takes the binoculars (at the
+// right hip), aims the turret at the near target through them, the gun hand pointing elsewhere, two shots, then puts them back.
 static void FakeTank(vr_input_t *in, int dom)
 {
     // seconds (the end), the move stick (forward, right), the gun hand turned to the left and up (degrees), A, the trigger pulled now and then
@@ -1982,6 +1983,38 @@ static void FakeTank(vr_input_t *in, int dom)
     in->stick[MoveHand()][0] = way[k].r;
     if (way[k].a) in->buttons |= VRB_A;
     in->trigger[dom] = way[k].fire && fmodf(t, 2.0f) < 0.3f ? 1.0f : 0.0f;
+    if (g_fakeHands == 22) {
+        // seconds (the end), the free hand from the head, its grip, at the eyes
+        static const struct { float t, p[3], grip; } b[] = {
+            { 20, { 0.38f, 0.02f, -0.30f }, 0 }, { 22, { 0.05f, -0.22f, -0.75f }, 0 }, { 23, { 0.05f, -0.22f, -0.75f }, 1 },
+            { 27, { 0.40f, 0.10f, -0.20f }, 1 }, { 39, { 0.15f, 0.12f, -0.05f }, 1 }, { 43, { 0.40f, 0.10f, -0.20f }, 1 }, { 45, { 0.05f, -0.22f, -0.75f }, 1 }, { 47, { 0.05f, -0.22f, -0.75f }, 0 },
+        };
+        const int n = sizeof(b) / sizeof(b[0]);
+        static int told = -1;
+        t = fmodf((float)(Seconds() - start), b[n - 1].t);
+        for (k = 0; k < n - 1 && t > b[k].t; k++) ;
+        up = FakeGlide(t, k ? b[k - 1].t : 0, (k ? b[k - 1].t : 0) + 0.8f);
+        for (i = 0; i < 3; i++) o->pos[i] = b[k ? k - 1 : n - 1].p[i] + (b[k].p[i] - b[k ? k - 1 : n - 1].p[i]) * up;
+        in->grip[1 - dom] = b[k].grip;
+        if (k >= 3 && k <= 5) {   // the fingers up, the thumb's side to the face (BinocHeld)
+            const float y = -VR_BodyYaw() * 0.0174533f, p = -4.2f * 0.0174533f;
+            o->axis[2][0] = -cosf(y) * cosf(p); o->axis[2][1] = -sinf(y) * cosf(p); o->axis[2][2] = -sinf(p);
+            o->axis[1][0] = -sinf(y); o->axis[1][1] = cosf(y); o->axis[1][2] = 0;
+            Cross3(o->axis[1], o->axis[2], o->axis[0]);
+        } else if (k) {
+            memset(o->axis, 0, sizeof(o->axis));
+            for (i = 0; i < 3; i++) o->axis[i][i] = 1;
+        }
+        yaw = -25 * 0.0174533f;   // the gun hand points to the right
+        g->axis[0][0] = cosf(yaw); g->axis[0][1] = sinf(yaw); g->axis[0][2] = 0;
+        g->axis[1][0] = -sinf(yaw); g->axis[1][1] = cosf(yaw); g->axis[1][2] = 0;
+        Cross3(g->axis[0], g->axis[1], g->axis[2]);
+        memset(in->stick, 0, sizeof(in->stick));
+        in->buttons = 0;
+        in->trigger[dom] = (t > 33 && t < 33.3f) || (t > 37 && t < 37.3f) ? 1.0f : 0.0f;
+        if (told != k) { told = k; Log("fake tank: binoculars step %d, grip %.0f", k, b[k].grip); }
+        return;
+    }
     if (g_fakeHands == 21) {
         // the targets seen from the start: to the left in the world (degrees; the body turns a little at each shot), then the first shot's
         // height and the step down
@@ -2323,7 +2356,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands == 8) FakeInput(&g_in, dom);
     else if (g_fakeHands == 7) FakeAim(&g_in, dom);
-    else if (g_fakeHands == 20 || g_fakeHands == 21) FakeTank(&g_in, dom);
+    else if (g_fakeHands >= 20 && g_fakeHands <= 22) FakeTank(&g_in, dom);
     else if (g_fakeHands == 9) FakeBinoc(&g_in, dom);
     else if (g_fakeHands == 13) FakeToss(&g_in);
     else if (g_fakeHands == 14) FakeHold(&g_in);
@@ -2372,10 +2405,10 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     {
         // the binoculars in a hand: its trigger spots for the artillery (the game's use), and neither trigger does anything else
         int h = VR_BinocHand();
-        SpotButton(h >= 0 && !g_item.state && g_in.trigger[h] > (g_spotOn ? 0.35f : 0.65f));
+        SpotButton(h >= 0 && !VR_Vehicle() && !g_item.state && g_in.trigger[h] > (g_spotOn ? 0.35f : 0.65f));
         binoc = h >= 0 || g_binocCrawl;
     }
-    SetButton(BT_PTRIGGER, !binoc && pin != dom && Pressed(g_in.trigger[dom], BT_PTRIGGER));
+    SetButton(BT_PTRIGGER, (!binoc || VR_Vehicle()) && pin != dom && Pressed(g_in.trigger[dom], BT_PTRIGGER));
     // the body's zones first: a grip taken there is not "use", melee or the handguard
     // (fr: the hand the reload listens to, zf: its grip is taken)
     fr = g_gunIn == GUN_OFF ? dom : off;

@@ -84,6 +84,8 @@ static struct {
     float hapShots;      // controller vibration on the player's shots, 0 = off .. 1
     int   crosshair;     // where the gun is aimed: 0 none, 1 cross, 2 dot, 3 circle, 4 circle + dot, 5 cross + dot
     float crossColor[3]; // its colour ([Controllers] CrosshairColor: a name or RRGGBB, as the CoD 1 mod's)
+    float vehicleRumble; // the controllers shake as it drives and is hit ([Vehicles] Rumble), 0 = off .. 1
+    int   vehicleHands;  // the soldier's arms are drawn in it ([Vehicles] Hands)
     int   vehicleMarks;  // the marks of a vehicle's gun ([Vehicles] Marks, vehicle.h)
     float crossAlpha;    // its opacity 0.1 .. 1 (CrosshairOpacity)
     float crossSize;     // ... its size, degrees
@@ -437,6 +439,8 @@ static void LoadConfig(void)
     cfg.hapShots     = GetFloat("Controllers", "HapticsShots", GetFloat("Controllers", "Haptics", 0.6f));
     cfg.crosshair    = GetInt("Controllers", "Crosshair", 0);
     cfg.vehicleMarks = GetInt("Vehicles", "Marks", 1);
+    cfg.vehicleHands = GetInt("Vehicles", "Hands", 1);
+    cfg.vehicleRumble = GetFloat("Vehicles", "Rumble", 0.6f);
     {
         static const struct { const char *name; float rgb[3]; } cols[] = {
             { "white", { 1.0f, 1.0f, 1.0f } }, { "red", { 1.0f, 0.15f, 0.12f } }, { "green", { 0.2f, 1.0f, 0.25f } },
@@ -1678,6 +1682,10 @@ static void LooseHand(arms_in_t *a, int hand, const float base[3], float body)
 }
 
 #include "binoc.h"
+static int g_vehicleArms;   // g_frameNo when the arms were last placed, here or in a vehicle (vehicle.h)
+static int VehicleHands(BYTE *ent);
+static int VehicleSights(void);
+int VR_VehicleHands(void);
 
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
 {
@@ -1695,7 +1703,8 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     int domValid = 0;
     Controls_GunDrawn();
     gunIn = Controls_GunIn();
-    if (BinocWeapon(ent)) return;
+    if (BinocWeapon(ent)) { if (cfg.armBones && !ArmsHidden()) g_vehicleArms = g_frameNo; return; }
+    if (VehicleHands(ent)) return;
     Proxy_SetScale(0, 1, NULL);
     if (g_mode != MODE_VR || !GunPose(&gun)) { Proxy_SetMirrorGun(0); return; }
     if (fabsf(Dot(rd->viewaxis[0], rd->viewaxis[0]) - 1.0f) > 0.05f) return;   // not a view (should not happen)
@@ -2752,6 +2761,8 @@ static void FxCullFrame(void)
     if (cv && MEM(BYTE, cv + 8)) { Controls_Command("set fx_cull 0\n"); Log("effects: fx_cull 0 (drawn wherever the gun points)"); }
 }
 
+static DWORD g_vehicleQuiet;    // no rumble of the tracks until then (vehicle.h)
+
 // CG_FireWeapon (every shot event the cgame plays): the player's own shot buzzes the gun hand.
 static void __cdecl OnFireWeapon(const BYTE *cent)
 {
@@ -2760,8 +2771,9 @@ static void __cdecl OnFireWeapon(const BYTE *cent)
     if (g_mode != MODE_VR || !cent || !snap || cfg.hapShots <= 0) return;
     if (VR_Vehicle() && MEM(WORD, cent + CENT_OFS_number) == VR_Vehicle()) {
         // the tank's gun: the whole of it shakes
-        XR_Haptic(0, min(1.0f, cfg.hapShots * 1.5f), 160);
-        XR_Haptic(1, min(1.0f, cfg.hapShots * 1.5f), 160);
+        XR_Haptic(0, min(1.0f, cfg.hapShots * 1.7f), 280);
+        XR_Haptic(1, min(1.0f, cfg.hapShots * 1.7f), 280);
+        g_vehicleQuiet = GetTickCount() + 300;   // the rumble of the tracks would cut it short
         if (cfg.fakeHmd) Log("vehicle: its gun fired");
         return;
     }
@@ -2827,9 +2839,13 @@ static __declspec(naked) void hk_AddPlayerWeapon(void)
         push esi
         call FixViewWeapon
         add esp, 8
+        call VR_VehicleHands
+        test eax, eax
+        jnz drawn
         call VR_BinocHand
         test eax, eax
         js asked
+    drawn:
         mov dword ptr [esp + 44], 1     // drawn: the game leaves them out while its flat picture is up
     asked:
         popad
@@ -3032,6 +3048,8 @@ static int UseTargetAt(int ent, float out[3])
     return 1;
 }
 
+static float g_vehicleDir[3];   // the last aim (tracking space)
+
 // The aim -> cl.viewangles. With a tracked gun hand: along its barrel, seen from the soldier's eye
 // (where the game fires from) so that the shots cross the barrel's line ConvergeDistance ahead;
 // otherwise the head. Yaw as a delta (the stick and the mouse keep turning the body), pitch
@@ -3048,6 +3066,16 @@ static void UpdateViewAngles(void)
         float hy = RAD(YawOf(g_head.axis[0]));
         dir[0] = cosf(hy) * 0.6428f; dir[1] = sinf(hy) * 0.6428f; dir[2] = 0.766f;
         hand = g_aimHand;
+    } else if (VR_Vehicle() && VR_BinocHand() >= 0) {
+        // the binoculars in a tank: at the eyes the turret goes where they point, as in the flat game; away from them it stays the gun
+        // hand's, or where it was while that hand is the one that holds them
+        if (VehicleSights() && BinocAim(dir)) ;
+        else if (hand && VR_BinocHand() != Controls_DominantHand()) {
+            float p[3];
+            for (i = 0; i < 3; i++) p[i] = gun.pos[i] + gun.axis[0][i] * VEHICLE_CONVERGE;
+            TrackingRel(p, dir);
+        } else memcpy(dir, g_vehicleDir, sizeof(dir));
+        hand = g_aimHand;   // not a change of the aim's source
     } else if (VR_BinocHand() >= 0 && BinocAim(dir)) {
         // the binoculars in the hand: where they point, so that the spotted place is the middle of their picture
         hand = g_aimHand;
@@ -3075,6 +3103,7 @@ static void UpdateViewAngles(void)
     len = sqrtf(Dot(dir, dir));
     if (len < 1e-4f) return;
     for (i = 0; i < 3; i++) dir[i] /= len;
+    memcpy(g_vehicleDir, dir, sizeof(dir));
     yaw = YawOf(dir);
     pitch = PitchOf(dir);
     g_headYawNow = YawOf(g_head.axis[0]);
@@ -4751,7 +4780,7 @@ static void SimShot(void)
         next = GetTickCount() + g_eyeShots;
         _snprintf(path, sizeof(path), "%s.%d.hud.bmp", g_userIni, n);
         if (g_hudSurf) SaveSurface(g_hudSurf, g_hudW, g_hudH, path);
-        if (g_fakeHands == 20 || g_fakeHands == 21) Log("picture %d", n);
+        if (g_fakeHands >= 20 && g_fakeHands <= 22) Log("picture %d", n);
     } else if (n >= SIM_SHOTS || Reload_SimTime() < g_simShots[n]) return;
     _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, run * 100 + n);
     SaveSurface(g_eyeSurf[0], g_eyeW, g_eyeH, path);
@@ -5004,7 +5033,7 @@ static void AfterPresentWork(void)
         UpdatePhysicalCrouch();
         UpdateViewAngles();
     } else if (g_targetsVR == 2 && g_lastWorld && InLevel() && (g_fakeHands == 9 || g_fakeHands == 15 || Reload_SimAims())) UpdateViewAngles();   // the binoculars, the Panzerschreck: aimed as they point
-    if (g_targetsVR == 2 && (g_fakeHands == 20 || g_fakeHands == 21) && g_lastWorld && InLevel()) { UpdateViewAngles(); VehicleMarks(); }   // the scripted tank
+    if (g_targetsVR == 2 && g_fakeHands >= 20 && g_fakeHands <= 22 && g_lastWorld && InLevel()) { UpdateViewAngles(); VehicleMarks(); }   // the scripted tank
 }
 
 void VR_BeforePresent(void) { RunOnBigStack(BeforePresentWork); }
