@@ -120,11 +120,19 @@ static void VehicleMarks(void)
         if (apart > 0.7f) VehicleMark(at, 2, cfg.crossSize * 0.6f);
     }
     if (cfg.fakeHmd && GetTickCount() >= next) {
-        float hull[4][3];
-        next = GetTickCount() + 500;
+        float hull[4][3], at2[2][2], d[3];
+        int k;
+        next = GetTickCount() + 250;
+        for (k = 0; k < 2; k++) {   // where both are in the left eye's picture (0 .. 1 from its top left)
+            const cod2_refdef_t *e = &g_eyeRef[0];
+            for (i = 0; i < 3; i++) d[i] = (k ? at : g_veh.hit)[i] - e->vieworg[i];
+            f = Dot(d, e->viewaxis[0]);
+            at2[k][0] = f > 1 ? (-Dot(d, e->viewaxis[1]) / f - g_eyes[0].tanLeft) / (g_eyes[0].tanRight - g_eyes[0].tanLeft) : -1;
+            at2[k][1] = f > 1 ? (g_eyes[0].tanUp - Dot(d, e->viewaxis[2]) / f) / (g_eyes[0].tanUp - g_eyes[0].tanDown) : -1;
+        }
         if (!EntityTag(ent, MEM(WORD, ADDR_tag_body), hull)) memset(hull, 0, sizeof(hull));
-        Log("vehicle: eye %.0f %.0f %.0f, hull %.1f, barrel %.1f up %.1f, hand %.1f up %.1f, the marks %.1f deg apart, the shell's at %.0f m, body %.1f",
+        Log("vehicle: eye %.0f %.0f %.0f, hull %.1f, barrel %.1f up %.1f, hand %.1f up %.1f, the marks %.1f deg apart, the shell's at %.0f m, body %.1f, picture %.3f %.3f and %.3f %.3f",
             g_lastViewOrg[0], g_lastViewOrg[1], g_lastViewOrg[2], YawOf(hull[1]), YawOf(g_veh.fwd), -PitchOf(g_veh.fwd), YawOf(a), -PitchOf(a),
-            apart, sqrtf(Dot(b, b)) / cfg.worldScale, BodyYaw(g_lastViewFwd));
+            apart, sqrtf(Dot(b, b)) / cfg.worldScale, BodyYaw(g_lastViewFwd), at2[0][0], at2[0][1], at2[1][0], at2[1][1]);
     }
 }
