@@ -210,9 +210,9 @@ static const wchar_t *const g_difficultyHints[] = {
     L"God mode: you never die.",
 };
 static option_t g_modOpts[] = {
-    { L"Manual reload", L"(Beta) You change the magazine with your hands: the reload button drops it, take a new one at your waist and push it in. With your free hand on the magazine, the button takes it out to see what is left in it. The Webley breaks open: tip it to empty it, then push a speedloader in. The M1 Garand: draw its bolt a little to see the rounds left, all the way to throw the clip out, then push a new one in from above. The bolt action rifles have their own setting, just below. The Panzerschreck: a rocket into the rear of the tube, then its handle drawn back.",
+    { L"Manual reload", L"(Beta) Change the magazine by hand: the reload button drops it, take a new one at your waist and push it in. With your free hand on the magazine, the button takes it out to show what is left. Webley: tip it to empty it, then push a speedloader in. M1 Garand: draw the bolt a little to see the rounds, all the way to throw the clip out. Panzerschreck: a rocket into the rear of the tube, then draw its handle back.",
       "ManualReload", 2, { L"Off", L"On (beta)" }, { "Enabled=0", "Enabled=1" }, 1 },
-    { L"Manual reload: bolt-action rifles", L"(Beta) A choice of its own, whatever the line above says. Work the bolt after each shot; drawn all the way back it stays there, and a clip goes in from above, or single rounds one after the other: take them at your waist and bring your hand down over the opening for each. Off: the game's own reload.",
+    { L"Manual reload: bolt-action rifles", L"(Beta) On or off whatever the line above says. Work the bolt after each shot. Drawn all the way back it stays there: a clip goes in from above, or single rounds, taken at your waist, your hand brought down over the opening for each. Off: the game's own reload.",
       "ManualReload", 2, { L"Off", L"On (beta)" }, { "BoltAction=0", "BoltAction=1" }, 1 },
     { L"Blinking parts", L"With manual reload: the part to take next blinks in yellow (the magazine of an empty gun, the slide held back).",
       "ManualReload", 2, { L"Off", L"On" }, { "Blink=0", "Blink=1" }, 1 },
@@ -1196,6 +1196,7 @@ enum { HIT_NONE, HIT_PLAY, HIT_NAV, HIT_PREV, HIT_NEXT, HIT_ROW, HIT_LINK, HIT_R
 typedef struct { RECT r; int type, arg; } hit_t;
 static hit_t   g_hits[256];   // a page of options has up to 3 areas each (row, left arrow, right arrow)
 static int     g_numHits, g_hover = -1, g_page = PAGE_HOME;
+static hit_t   g_over;       // the area under the mouse as Paint starts: it makes the list again while it draws
 static HBITMAP g_banner;
 static int     g_bannerW, g_bannerH;
 static HFONT   g_fTitle, g_fNav, g_fPlay, g_fText, g_fSmall, g_fBold;
@@ -1212,7 +1213,7 @@ static void AddHit(int x0, int y0, int x1, int y1, int type, int arg)
 
 static int Hovered(int type, int arg)
 {
-    return g_hover >= 0 && g_hover < g_numHits && g_hits[g_hover].type == type && g_hits[g_hover].arg == arg;
+    return g_hover >= 0 && g_over.type == type && g_over.arg == arg;
 }
 
 static void Fill(HDC dc, int x0, int y0, int x1, int y1, COLORREF c)
@@ -2049,6 +2050,8 @@ static void Paint(HWND wnd, HDC wdc)
     bmp = CreateCompatibleBitmap(wdc, rc.right, rc.bottom);
     old = SelectObject(dc, bmp);
     SetBkMode(dc, TRANSPARENT);
+    if (g_hover >= g_numHits) g_hover = -1;
+    if (g_hover >= 0) g_over = g_hits[g_hover];
     g_numHits = 0;
 
     DrawBanner(dc);
@@ -2076,6 +2079,11 @@ static void Paint(HWND wnd, HDC wdc)
         } else if (g_page == PAGE_ABOUT) DrawAbout(dc);
     }
     DrawBar(dc);
+    if (g_hover >= 0) {   // the same area in the new list (another page: another place in it, or none)
+        int i;
+        for (i = 0; i < g_numHits && (g_hits[i].type != g_over.type || g_hits[i].arg != g_over.arg); i++) ;
+        g_hover = i < g_numHits ? i : -1;
+    }
 
     BitBlt(wdc, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);
