@@ -76,8 +76,8 @@ os criou).
 
 ## Controles
 
-A arma fica na sua mão dominante (escolha no launcher, CONTROLS). Armas e granadas são pegas do corpo com o grip de
-qualquer mão:
+A missão começa com a arma na sua mão dominante (escolha no launcher, CONTROLS). Armas e granadas são pegas do corpo com
+o grip de qualquer mão. A mão que pega uma arma fica com ela e passa a atirar:
 
 | Ponha a mão aqui e aperte o grip | Você pega |
 |---|---|
