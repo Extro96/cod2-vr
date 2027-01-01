@@ -1864,6 +1864,8 @@ static void __cdecl AddVrMove(BYTE *cmd)
     if (VR_BinocHand() >= 0 && !(MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_PRONE)) MEM(int, cmd + USERCMD_buttons) &= ~BUTTON_ADS;
     if (!VR_StickWalks()) return;   // Blink / Shift: the stick aims a jump, it does not walk
     if (g_moveF == 0 && g_moveR == 0) {
+        // lying down with the binoculars held: a move of the head is no crawl, which would put them down (BinocCrawl)
+        if ((MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_PRONE) && (g_zoneGrip[0] == ZA_BINOC || g_zoneGrip[1] == ZA_BINOC)) return;
         // roomscale: the soldier walks to where the real head went (VR_RoomMove, already relative to the game's view)
         if (VR_RoomMove(&f, &r)) {
             cmd[USERCMD_forwardmove] = ClampMove((signed char)cmd[USERCMD_forwardmove] + (int)(f * 127.0f));
