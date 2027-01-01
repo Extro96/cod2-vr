@@ -1962,9 +1962,9 @@ static void ShotOrigin(const vr_pose_t *gun, float out[3])
 static BYTE *PlayerClient(void);
 
 // A launcher's rocket leaves the mouth of the tube that is drawn, and goes to what its sights cover: they are beside the tube,
-// so a rocket along them would leave from the air next to it. The game's own line is of no use here: a weapon fired aimed is
-// fired along the flat game's raised view model (CG 0x4b60e0, 0x4b6030: its angles and place go out with the usercmd), not
-// along the view, and that one is not where the hand has the tube: the rocket went into the ground a few metres ahead.
+// so a rocket along them would leave from the air next to it. The game's own line is of no use here: it is the view's, and that
+// turns to the thing a hand's grip holds (UpdateViewAngles). The grip that took the weapon off a rack and stays closed kept it on
+// the rack, a few metres away, and the rocket went there (simulated: Simulate=13, SimFree=16, FireFromGun=0).
 static float g_tubeMouth[3];     // from the controller, along its axes, metres (FixViewWeapon)
 static int   g_tubeMouthWeapon;  // the weapon it is of, 0 = not known
 
