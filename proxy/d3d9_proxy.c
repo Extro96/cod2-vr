@@ -474,10 +474,12 @@ static void Trigger(IDirect3DDevice9 *d)
     DrawMesh(d, src, STRIP_VERTS, ix, STRIP_TRIS, 0, 0);
 }
 
+static int g_lensPass;
 static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
 {
     const int *n = g_gunPass ? g_twoSided : NULL;
     HRESULT hr;
+    if (g_lensPass && g_gunPass) return D3D_OK;
     if (g_gunPass && g_trigger && g_trigger == (int)numV) Trigger(d);
     if (g_gunPass) MadeParts(d, (int)numV);
     if (g_gunPass && g_copies.verts && g_copies.verts == (int)numV) {
@@ -504,6 +506,8 @@ static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3
     o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
     return hr;
 }
+
+void Proxy_SetLensPass(int on) { g_lensPass = on; }
 
 void Proxy_SetTwoSidedGun(const int *verts) { g_twoSided = verts; }
 
