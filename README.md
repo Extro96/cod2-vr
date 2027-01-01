@@ -308,7 +308,8 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 - [ ] Driving the tank (I think there is a mission)
   - Note: there are two, both British: "libya" and "88ridge". The move stick drives and steers the tank, the gun hand aims the
     turret (a mark shows where the shell will go, a dot where the turret is sent: `[Vehicles] Marks`), the trigger fires, A
-    held turns the hull to the gun hand. Seen without a headset only: still to be tried in the headset.
+    held turns the hull to the gun hand. The soldier's hands are drawn and the
+    controllers shake (`[Vehicles] Hands`, `Rumble`); through the binoculars held at the eyes, the turret follows them. Seen without a headset only: still to be tried in the headset.
 
 ### Options and comfort
 
