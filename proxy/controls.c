@@ -1750,11 +1750,11 @@ static int __cdecl KeyBindingText(const char *cmd, char *out)
                 _snprintf(text + len, sizeof(text) - len, "%s%c + %c", n ? " or " : "", faces[m], faces[f]);
                 n++;
             }
-    if (!_stricmp(cmd, "+frag") || !_stricmp(cmd, "+smoke")) {
-        // the body zone that holds that grenade
+    if (!_stricmp(cmd, "+frag") || !_stricmp(cmd, "+smoke") || !_stricmp(cmd, "+binoculars") || !_stricmp(cmd, "+breath_binoculars")) {
+        // the body zone that holds that grenade, or the binoculars
         static const char *const where[7] = { "THE RIGHT SHOULDER", "THE LEFT SHOULDER", "THE LOWER BACK", "THE CHEST",
                                               "THE LEFT HIP", "THE RIGHT HIP", "THE FRONT OF THE WAIST" };
-        int z, want = !_stricmp(cmd, "+frag") ? ZA_GRENADE : ZA_SMOKE;
+        int z, want = !_stricmp(cmd, "+frag") ? ZA_GRENADE : !_stricmp(cmd, "+smoke") ? ZA_SMOKE : ZA_BINOC;
         for (z = 0; z < 7 && n < 3; z++)
             if (ccfg.zoneAct[z] == want) {
                 size_t len = strlen(text);

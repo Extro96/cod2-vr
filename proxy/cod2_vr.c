@@ -3306,6 +3306,15 @@ static void UpdateVignette(float dt)
     static int havePrev;
     float speed = 0, target = 0, tau, stick = Controls_MoveAmount(), turnRate = Controls_TurnRate();
     if (!g_lastWorld) havePrev = 0;   // menus and loading screens: no motion
+    {
+        // a tank's hull turning carries the view along: as the turn stick's turning
+        static float bodyWas, rate;
+        float body = BodyYaw(g_lastViewFwd), d = fabsf(AngleNormalize180(body - bodyWas));
+        if (!VR_Vehicle() || !havePrev || d > 15.0f) d = 0;   // (a snap turn is no turning)
+        if (dt > 0) rate += (d / dt - rate) * (1.0f - expf(-dt / 0.15f));
+        bodyWas = body;
+        if (rate > turnRate) turnRate = rate;
+    }
     if (havePrev && dt > 0) {
         float dx = g_lastViewOrg[0] - prev[0], dy = g_lastViewOrg[1] - prev[1];
         speed = sqrtf(dx * dx + dy * dy) / dt;
