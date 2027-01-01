@@ -64,6 +64,9 @@ main()
 	if (getcvar("vr_nade") == "guns") thread gun_pick(center);
 	if (getcvar("vr_nade") == "aim") thread aim_tour();
 	if (getcvar("vr_nade") == "ring") thread ring_pick(center);
+	if (getcvar("vr_nade") == "turret") precacheTurret("mg42_bipod_stand");
+	if (getcvar("vr_nade") == "turret") precacheModel("xmodel/weapon_mg42");
+	if (getcvar("vr_nade") == "turret") thread turret(center);
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
 }
@@ -170,6 +173,22 @@ ring_pick(center)
 		wait 0.4;
 	}
 	println("vrtest: ring done");
+}
+
+// vr_nade turret (with FakeHands=12): an MG42 on its bipod in front of the player, down the street.
+turret(center)
+{
+	wait 1;
+	at = ground(along(center, level.yaw, 70)) + (0, 0, 40);
+	gun = spawnTurret("misc_turret", at, "mg42_bipod_stand");
+	gun setModel("xmodel/weapon_mg42");
+	gun.angles = (0, level.yaw, 0);
+	gun setleftarc(45);
+	gun setrightarc(45);
+	gun settoparc(40);
+	gun setbottomarc(40);
+	look(ground(along(at, level.yaw, -60)) + (0, 0, 1), level.yaw, 0);
+	println("vrtest: turret at " + at);
 }
 
 // vr_nade aim (with FakeHands=7): every weapon of the ring in the hand in turn, 4.5 s each.

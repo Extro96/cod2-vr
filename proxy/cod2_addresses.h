@@ -163,6 +163,33 @@
 // ebx = the attacker's gentity; cdecl, 2 arguments): the end is muzzleTrace + forward * 8192 with the spread along right /
 // up (0x531210), traced by Bullet_Fire_Extended 0x531340 (mask 0x280e831). Called for the player's weapons at 0x531cf7
 // (also 0x51af9f, AI, and 0x550c08, turrets).
+// The fixed machine guns. Taking one (0x51db50) sets ps.eFlags 0x300 (0x100 prone, 0x200 crouched, both standing), viewlocked 1
+// (2 as it fires) and viewlocked_entNum; each client frame 0x51b2b0 turns the gun to ps.viewangles and puts the player 34 units
+// behind it. PM_UpdateViewAngles (0x50b239) clamps ps.viewangles to base +- range by changing delta_angles. The cgame (0x4aee10)
+// puts refdef.vieworg at the gun's tag_player, and turns the player's own gun to refdefViewAngles (0x4ab0d0: its tag_aim).
+// Turret_Fire 0x51ada0: the shot starts from that same tag_player, moved along ps.viewangles level with tag_flash. The use key
+// takes the gun (an entity of eType 8, contents 0x200004, its box -32 -32 0 .. 32 32 56) and leaves it again.
+#define EF_TURRET                  0x300
+#define EF_VEHICLE                 0x20000
+#define PS_OFS_delta_angles        0x54         // int[3], 65536 a turn
+#define PS_OFS_eFlags              0x7c
+#define PS_OFS_viewangles          0xc4         // float[3]
+#define PS_OFS_viewAngleClampBase  0xe8         // float[2]: pitch, yaw
+#define PS_OFS_viewAngleClampRange 0xf0         // float[2]
+#define PS_OFS_viewlocked_entNum   0x568
+#define ADDR_cg_entities           0x00f7eb80   // centity_t[], by entity number
+#define CENTITY_SIZE               0x184
+#define CENT_OFS_eFlags            0xb0
+#define ADDR_cg_predictedEntity    0x00f78ea8   // the player's own centity_t
+#define ADDR_clientDObjIndex       0x0077f480   // short[], by entity number: 0 = none
+#define ADDR_dobjs                 0x0074c200
+#define DOBJ_SIZE                  0x64
+#define ADDR_CG_DObjGetWorldTagPos 0x004abb20   // eax = the bone's name (script string), ecx = DObj; cdecl (centity, float out[3]); 1 = found
+#define ADDR_tag_aim               0x01c7f146   // script string ids (u16), registered at 0x506fe8 ..
+#define ADDR_tag_flash             0x01c7f14a
+#define ADDR_tag_player            0x01c7f166
+#define ADDR_CG_AddViewWeapon_turret 0x004b6d97 // test ah, 3 (ps.eFlags & EF_TURRET): no view weapon at a turret
+#define ADDR_Turret_BulletFire_call 0x0051af9f  // its call of Bullet_Fire (ebx = the turret's gentity)
 #define ADDR_Bullet_Fire           0x005312b0
 #define ADDR_Bullet_Fire_call      0x00531cf7
 #define MASK_SHOT                  0x0280e831

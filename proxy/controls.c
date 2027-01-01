@@ -348,11 +348,18 @@ static float  g_heldT, g_apart, g_apartV[3];   // seconds; the way between the h
 static float  g_easeT;              // from g_easeFrom to where the gun is now
 static vr_pose_t g_easeFrom;
 static float  g_openT;
+// At a fixed machine gun (Controls_Turret, TurretControls)
+static struct {
+    int   on, hold, closed[2];   // the hands that hold it (bits), the hands closed
+    int   fire, use, used;       // +attack, +activate held; the stick left it, not yet back in the middle
+    float push, t;               // seconds the move stick is pushed; seconds at the gun
+    float useT;
+} g_tc;
 static int    g_gripHad;            // while both have it, the gun hand closed: 1 = its grip button, 2 = its fingers only (sensors)
 static int    g_domGripEaten;       // the gun hand's grip took the gun: nothing else until it opens
 static int    g_notDrawn;           // frames since the view weapon was drawn
 
-int  Controls_GunIn(void) { return g_gunIn; }
+int  Controls_GunIn(void) { return g_tc.on ? GUN_AWAY : g_gunIn; }
 void Controls_GunDrawn(void) { g_notDrawn = 0; }
 
 // p in o's axes, from o
@@ -810,6 +817,9 @@ static void ReleaseAll(void)
 {
     static const int none[4] = { 0, 0, 0, 0 };
     int b;
+    if (g_tc.fire) { g_tc.fire = 0; Cbuf("-attack\n"); }
+    if (g_tc.use) { g_tc.use = 0; Cbuf("-activate\n"); }
+    if (g_tc.on) { g_tc.hold = 0; VR_TurretHold(0); }
     if (g_shortcutHeld >= 0) g_shortcutUsed = 1;   // a wildcard held as everything lets go is no tap
     UpdateFaceButtons(none);                       // a held shortcut lets go too
     if (g_autoAdsOn) { g_autoAdsOn = 0; Cbuf("-speed\n"); }
@@ -1486,6 +1496,98 @@ static void FakeThrows(vr_input_t *in, int dom)
     }
 }
 
+// At a fixed machine gun. Taken with a grip as anything is (GripUse); the hands closed on its back then hold it, a trigger of
+// one that does fires. The use key would leave it: the grips and triggers run nothing else here, and the move stick, pushed
+// with no hand on the gun, leaves it. What is held then acts again only once let go (g_inMenu).
+#define TURRET_REACH 0.35f
+void Controls_Turret(int on)
+{
+    ReleaseAll();
+    memset(&g_tc, 0, sizeof(g_tc));
+    VR_TurretHold(0);
+    g_twoHand = g_support = g_magHold = 0;
+    if (on) { g_tc.on = 1; g_tc.used = 1; }   // (a stick pushed on the way to it: let go first)
+    else g_inMenu = 1;
+}
+
+static void TurretControls(int dom, int off, float dt)
+{
+    int h, ms = MoveHand(), fire = 0, face[4], hold = g_tc.hold;
+    float push = sqrtf(g_in.stick[ms][0] * g_in.stick[ms][0] + g_in.stick[ms][1] * g_in.stick[ms][1]);
+    g_tc.t += dt;
+    for (h = 0; h < 2; h++) {
+        int down = g_in.grip[h] > (g_tc.closed[h] ? 0.35f : 0.65f), press = down && !g_tc.closed[h], first = g_tc.t < 0.5f;
+        g_tc.closed[h] = g_gripWas[h] = down;
+        if (!down) hold &= ~(1 << h);
+        else if ((press || first) && !(hold & (1 << h)) && g_in.handValid[h] && VR_TurretReach(g_in.hand[h].pos, first ? 0.6f : TURRET_REACH)) {
+            hold |= 1 << h;
+            XR_Haptic(h, 0.4f, 30);
+        }
+        if ((hold & (1 << h)) && g_in.trigger[h] > (g_tc.fire ? 0.35f : 0.65f)) fire = 1;
+    }
+    if (hold != g_tc.hold) Log("turret: held by %s", !hold ? "no hand" : hold == 3 ? "both hands" : hold == 1 << dom ? "the gun hand" : "the free hand");
+    g_tc.hold = hold;
+    VR_TurretHold(hold);
+    if (fire != g_tc.fire) { g_tc.fire = fire; Cbuf(fire ? "+attack\n" : "-attack\n"); }
+
+    if (push < 0.3f) g_tc.used = 0;
+    g_tc.push = push > 0.7f && !hold && !g_tc.used ? g_tc.push + dt : 0;
+    if (g_tc.use) {
+        if ((g_tc.useT += dt) > 0.15f) { g_tc.use = 0; Cbuf("-activate\n"); }
+    } else if (g_tc.push > 0.25f) {
+        g_tc.use = g_tc.used = 1;
+        g_tc.useT = 0;
+        Cbuf("+activate\n");
+        Log("turret: the move stick leaves it");
+    }
+
+    UpdateWatchGesture(off);
+    face[FACE_A] = (g_in.buttons & VRB_A) != 0;
+    face[FACE_B] = (g_in.buttons & VRB_B) != 0;
+    face[FACE_X] = (g_in.buttons & VRB_X) != 0;
+    face[FACE_Y] = (g_in.buttons & VRB_Y) != 0;
+    UpdateFaceButtons(face);
+    SetButton(BT_LCLICK, (g_in.buttons & VRB_LSTICK) != 0);
+    SetButton(BT_RCLICK, (g_in.buttons & VRB_RSTICK) != 0);
+    SetButton(BT_MENU, (g_in.buttons & VRB_MENU) != 0);
+    UpdateHolds();
+    FreeStick(1 - ms, dt);
+}
+
+// FakeHands=12: a fixed machine gun (vr_nade turret in vrtest.gsc), 2.5 s a step: the hands near it, closed on it, to the right
+// and firing, up, far to the left (past its arc), back, let go, taken again, a turn with the stick, let go, the move stick
+// forward, away from it.
+#define TURRET_STEP 2.5f
+static void FakeTurret(vr_input_t *in, int dom)
+{
+    static const struct { float side, up; int grip, trigger; float turn, move; } st[] = {
+        { 0, 0, 0, 0, 0, 0 }, { 0, 0, 1, 0, 0, 0 }, { -0.25f, 0, 1, 1, 0, 0 }, { 0, 0.15f, 1, 1, 0, 0 }, { 0.95f, 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 0, 0 },
+        { 0.20f, -0.10f, 0, 1, 0, 0 }, { 0, 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 1, 0 }, { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 1 }, { 0, 0, 0, 0, 0, 0 } };
+    static double start;
+    static float side, up;
+    const int steps = sizeof(st) / sizeof(st[0]);
+    int h, i, n;
+    float t;
+    if (!start) start = Seconds();
+    t = (float)(Seconds() - start) - 4.0f;   // the map's script puts the player there first
+    n = t < 0 ? 0 : (int)(t / TURRET_STEP);
+    t -= n * TURRET_STEP;
+    if (n >= steps) { n = steps - 1; t = 1.0f; g_fakeStep = -1; }
+    else { g_fakeStep = t < 0 ? -1 : n; g_fakeIn = t > 2.1f ? FAKE_SECS : 0; }
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    side += (st[n].side - side) * 0.15f;
+    up += (st[n].up - up) * 0.15f;
+    for (h = 0; h < 2; h++) {
+        for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
+        in->hand[h].pos[0] = 0.27f; in->hand[h].pos[1] = (h ? -0.05f : 0.05f) + side; in->hand[h].pos[2] = -0.26f + up;
+        in->grip[h] = (float)(st[n].grip && t > 0.3f);
+    }
+    in->trigger[dom] = (float)(st[n].trigger && t > 1.0f && t < 1.8f);
+    in->stick[1 - MoveHand()][0] = t > 0.5f && t < 0.8f ? st[n].turn : 0;
+    in->stick[MoveHand()][1] = t > 0.3f && t < 1.0f ? st[n].move : 0;
+}
+
 static void NoteUseHand(int dom, int off);
 
 void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
@@ -1497,14 +1599,16 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands == 8) FakeInput(&g_in, dom);
     else if (g_fakeHands == 7) FakeAim(&g_in, dom);
+    else if (g_fakeHands == 12) FakeTurret(&g_in, dom);
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
-    Reload_Frame(g_gunIn == GUN_OFF ? dom : off, g_in.active, g_gunIn == GUN_OFF ? &g_gun : &g_in.hand[dom], g_gunIn);
+    Reload_Frame(g_gunIn == GUN_OFF ? dom : off, g_in.active, g_gunIn == GUN_OFF ? &g_gun : &g_in.hand[dom], Controls_GunIn());
     g_moveF = g_moveR = 0;
     g_turnRate = 0;
     if (!g_in.active) { ReleaseAll(); return; }
-    UpdateGunPose(dom, off, dt);
+    if (!g_tc.on) UpdateGunPose(dom, off, dt);
+    else if ((g_gunValid = g_in.handValid[dom]) != 0) g_gun = g_in.hand[dom];
 
     if (menu) {
         if (!g_inMenu) {
@@ -1533,6 +1637,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
         } else cinBtn = 0;
     }
     UpdateHandMotion(dt);
+    if (g_tc.on) { TurretControls(dom, off, dt); return; }
     pin = UpdatePin();   // a hand on a grenade's pin does nothing else
     if (pin >= 0) g_gripWas[pin] = 1;
     SetButton(BT_PTRIGGER, pin != dom && Pressed(g_in.trigger[dom], BT_PTRIGGER));
@@ -1685,7 +1790,8 @@ static int __cdecl KeyBindingText(const char *cmd, char *out)
     int b, n = 0, f, m;
     static const char faces[] = "ABXY";
     if (!g_in.active || !cmd || !cmd[0]) return -1;
-    if (!_stricmp(cmd, "+forward") || !_stricmp(cmd, "+back") || !_stricmp(cmd, "+moveleft") || !_stricmp(cmd, "+moveright")) {
+    if (!_stricmp(cmd, "+forward") || !_stricmp(cmd, "+back") || !_stricmp(cmd, "+moveleft") || !_stricmp(cmd, "+moveright") ||
+        (g_tc.on && !_stricmp(cmd, "+activate"))) {   // (at a fixed machine gun: the move stick leaves it)
         _snprintf(text, sizeof(text), "%s STICK", MoveHand() ? "RIGHT" : "LEFT");
         n = 1;
     }
