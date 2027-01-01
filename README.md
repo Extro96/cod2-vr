@@ -284,7 +284,7 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
   - The hand that catches the weapon becomes the one that fires. No direct pass from one hand to the other: only the throw, or
     the choice of the hand that takes the weapon from the back.
   - Note: on by default (`[Controllers] ThrowGun` in `cod2_vr.ini`). Open the grip while the hand goes up, close a grip on the
-    weapon to catch it. `ThrowGunGravity` sets how fast it falls. Not tried in the headset yet.
+    weapon to catch it. `ThrowGunGravity` sets how fast it falls.
 - [x] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
       pulled: one when the pin comes out, then closer and closer together
 - [x] Remove the binoculars' grab point on the chest
