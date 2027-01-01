@@ -1653,11 +1653,12 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     static DWORD nextDiag;
     static int diags;
     float base[3];
-    int inLeft, gunIn = Controls_GunIn();
+    int inLeft, gunIn;
     reload_in_t r;
     float domPos[3], domAxis[3][3];   // the gun hand's own controller, when it is not on the gun
     int domValid = 0;
     Controls_GunDrawn();
+    gunIn = Controls_GunIn();
     if (BinocWeapon(ent)) return;
     Proxy_SetScale(0, 1, NULL);
     if (g_mode != MODE_VR || !GunPose(&gun)) { Proxy_SetMirrorGun(0); return; }
@@ -4898,7 +4899,7 @@ static void PatchPointer(DWORD addr, void *value)
 // weapon stays. The game puts down the weapon in use (ps->weapon) and fills the first empty slot: so the weapon of that
 // shoulder is made the one in use for the time of the call, and with a slot empty (nothing is put down) the two are
 // exchanged after it if the new one came to the other shoulder.
-static int __cdecl hk_PickupWeapon(BYTE *item, BYTE *player, int *event, int touched)
+static int __cdecl PickupForHand(BYTE *item, BYTE *player, int *event, int touched)
 {
     int (__cdecl *pickup)(BYTE *, BYTE *, int *, int) = (void *)ADDR_Pickup_Weapon;
     BYTE *ps = MEM(BYTE *, player + GENT_OFS_client), *slots;
@@ -4928,6 +4929,21 @@ static int __cdecl hk_PickupWeapon(BYTE *item, BYTE *player, int *event, int tou
             Log("pickup: it was at %.0f %.0f %.0f, the gun hand at %.0f %.0f %.0f, towards %.0f", at[0], at[1], at[2], w[0], w[1], w[2],
                 AngleNormalize180(body + YawOf(gun.axis[0])));
         }
+    }
+    return ret;
+}
+
+static int HasWeapon(const BYTE *ps, int weapon) { return MEM(int, ps + PS_OFS_weapons + (weapon >> 5) * 4) >> (weapon & 31) & 1; }
+
+static int __cdecl hk_PickupWeapon(BYTE *item, BYTE *player, int *event, int touched)
+{
+    BYTE *ps = MEM(BYTE *, player + GENT_OFS_client);
+    int weapon = MEM(WORD, item + GENT_OFS_itemIndex), ret;
+    int isNew = !touched && ps && player == (BYTE *)ADDR_g_entities && weapon > 0 && weapon < 128 && !HasWeapon(ps, weapon);
+    ret = PickupForHand(item, player, event, touched);
+    if (isNew && HasWeapon(ps, weapon)) {
+        const BYTE *slots = ps + PS_OFS_weaponslots;
+        Controls_PickedUp(weapon, slots[1] == weapon ? 1 : slots[2] == weapon ? 2 : 0);
     }
     return ret;
 }

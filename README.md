@@ -76,8 +76,8 @@ them).
 
 ## Controls
 
-A mission starts with the gun in your dominant hand (set it in the launcher, CONTROLS). Weapons and grenades are taken
-from your body with either hand's grip. The hand that takes a weapon keeps it and becomes the one that fires:
+Your hands are empty until you take something. Weapons and grenades are taken from your body with either hand's grip. The
+hand that takes a weapon becomes the one that fires, and has it as long as its grip stays closed:
 
 | Put the hand here and press the grip | You take |
 |---|---|
@@ -93,10 +93,11 @@ Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a li
 |---|---|
 | Gun hand's trigger | Fire. The shots leave the gun's muzzle along the barrel |
 | Grip of either hand at something to use or pick up | Use it (a weapon on a table, a switch, explosives to plant). A weapon takes the place of the one at that hand's shoulder; the other one stays |
-| Gun hand's grip elsewhere | Use / pick up where the gun points |
+| Gun hand's grip elsewhere, the hands empty | Use / pick up where you look |
 | Free hand's grip on the gun's handguard | Hold the gun with both hands (steadier, less recoil) |
 | Free hand's trigger, with the hand on something to use | Use it |
-| Open the gun hand's grip while the hand goes up | Throw the gun in the air. The hand that closes its grip on it catches it and fires from then on; on the ground, the gun goes to your back |
+| Open the grip that holds the gun | Let go of it: it falls, or flies if the hand was moving. The hand that closes its grip on it in the air catches it and fires from then on; on the ground, the gun goes to your back. At a shoulder, it is put there |
+| Open one grip of a gun held with both hands | The gun stays in the other hand |
 | Swing the gun into an enemy | Melee: any part of the gun, muzzle or stock |
 | Back of the free hand turned to your eyes | Objectives, like looking at a watch |
 | Left stick | Move (where you look) |
@@ -285,7 +286,10 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
   - The hand that catches the weapon becomes the one that fires. No direct pass from one hand to the other: only the throw, or
     the choice of the hand that takes the weapon from the back.
   - Note: on by default (`[Controllers] ThrowGun` in `cod2_vr.ini`). Open the grip while the hand goes up, close a grip on the
-    weapon to catch it. `ThrowGunGravity` sets how fast it falls. Not tried in the headset yet.
+    weapon to catch it. `ThrowGunGravity` sets how fast it falls. Tried in the headset.
+- [x] The hands are empty by default: a weapon is in a hand only while that hand is closed
+  - Note: `[Controllers] GripHolds=0` in `cod2_vr.ini` goes back to a weapon that stays in the open hand. Not tried in the
+    headset yet.
 - [x] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
       pulled: one when the pin comes out, then closer and closer together
 - [x] Remove the binoculars' grab point on the chest

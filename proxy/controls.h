@@ -63,6 +63,7 @@ int  Controls_UseTarget(void);
 // A weapon is being picked up: the weapon slot (1, 2) of the shoulder on the side of the hand that takes it, 0 = no hand's
 // doing, or that shoulder holds no weapon of its own ([Holsters]). *hand: 0 left, 1 right.
 int  Controls_PickupSlot(int *hand);
+void Controls_PickedUp(int weapon, int slot);   // the game gave it, in that slot (0 = not known): the hand that took it holds it ([Controllers] GripHolds)
 int  Controls_ObjectivesHeld(void);
 int  Controls_HoldsGrenade(void);       // a grenade from the body is in a hand that has not opened yet
 int  Controls_GrenadeHand(void);       // the hand holding a grenade from the body (0 left, 1 right), -1 = none   // +scores is held (a button or the watch gesture)
