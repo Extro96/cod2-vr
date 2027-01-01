@@ -265,8 +265,8 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
     probably have to be made. To be confirmed in the game.
 - [x] Adjust the rocket launchers
   - Note: the Panzerschreck, the only one the campaign gives.
-- [ ] Natural sniper aiming, as in standard VR games
-  - Note: made, to be tried in the headset. Bring the eye to the scope: the zoomed picture is in its glass, nothing to
+- [x] Natural sniper aiming, as in standard VR games
+  - Note: tried in the headset, not in a mission yet. Bring the eye to the scope: the zoomed picture is in its glass, nothing to
     press. Settings: `cod2_vr.ini`, `[Scope]`, `LensZoom` (magnification), `LensEyebox`, `LensReach`. The full-screen
     zoom is still there: launcher, "Scope" set to "Original".
 - [x] A weapon picked up with the left or the right hand replaces the one on the matching shoulder
