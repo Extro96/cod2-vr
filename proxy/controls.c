@@ -1995,6 +1995,10 @@ static void FakeTank(vr_input_t *in, int dom)
         for (k = 0; k < n - 1 && t > b[k].t; k++) ;
         up = FakeGlide(t, k ? b[k - 1].t : 0, (k ? b[k - 1].t : 0) + 0.8f);
         for (i = 0; i < 3; i++) o->pos[i] = b[k ? k - 1 : n - 1].p[i] + (b[k].p[i] - b[k ? k - 1 : n - 1].p[i]) * up;
+        if (!dom && k >= 3 && k <= 5) {   // written for the left hand: the right one is at the other tube, its place along the binoculars' left
+            const float w = k == 3 ? up : 1.0f, y = -VR_BodyYaw() * 0.0174533f;
+            o->pos[0] += w * 0.189f * sinf(y); o->pos[1] -= w * 0.189f * cosf(y);
+        }
         in->grip[1 - dom] = b[k].grip;
         if (k >= 3 && k <= 5) {   // the fingers up, the thumb's side to the face (BinocHeld)
             const float y = -VR_BodyYaw() * 0.0174533f, p = -4.2f * 0.0174533f;
