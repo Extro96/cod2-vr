@@ -1,4 +1,5 @@
 // Manual reload ([ManualReload] Enabled, on by default; the weapons of g_specs, any other one keeps the game's reload).
+// The bolt action rifles have a switch of their own, BoltAction: either one can be on without the other (ByHand).
 //
 //   reload button           the magazine falls out (a round in the chamber stays; the rest goes back to the reserve)
 //   free grip at the waist  takes a new magazine; letting go drops it
@@ -240,7 +241,7 @@ enum { MAG_IN, MAG_OUT, MAG_HELD, MAG_PUSH };   // MAG_PUSH: in the well, the pa
 #define PUSH_SLACK 1.5f     // cm the hand comes back before it pushes again (a hand that trembles does not push)
 typedef struct { int mag, needRack, kept, rounds, drawn; float pull; } wstate_t;   // kept: the magazine is the gun's own, with so many rounds; drawn, pull: spec_t.push, its bolt has been at its stop, how far back it is
 
-static struct { int enabled, simulate, simWeapon, simFree, blink; float insertCm, slideCm, pushCm, flick, boltZone; } rcfg;
+static struct { int enabled, bolt, simulate, simWeapon, simFree, blink; float insertCm, slideCm, pushCm, flick, boltZone; } rcfg;
 static wstate_t g_w[MAX_WEAPONS];
 static const spec_t *g_spec;         // the weapon in the hand, NULL = not one of ours
 static int    g_index, g_off, g_active, g_pressTaken, g_trigTaken;
@@ -352,7 +353,8 @@ static void SimScene(void)
 void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*getFloat)(const char *, const char *, float))
 {
     static int logged = -1;
-    rcfg.enabled  = getInt("ManualReload", "Enabled", 1);
+    rcfg.enabled  = getInt("ManualReload", "Enabled", 1) != 0;
+    rcfg.bolt     = getInt("ManualReload", "BoltAction", rcfg.enabled) != 0;   // (not set, as in an older ini: one switch for all)
     rcfg.simulate = getInt("ManualReload", "Simulate", 0);
     rcfg.simWeapon = getInt("ManualReload", "SimWeapon", 0);   // of g_specs
     rcfg.simFree = getInt("ManualReload", "SimFree", 0);
@@ -372,7 +374,10 @@ void Reload_LoadConfig(int (*getInt)(const char *, const char *, int), float (*g
     if (rcfg.boltZone > 0.75f) rcfg.boltZone = 0.75f;   // (more would not leave it open)
     rcfg.flick    = getFloat("ManualReload", "FlickSpeed", 450.0f);
     if (rcfg.pushCm < 0.5f) rcfg.pushCm = 0.5f;
-    if (rcfg.enabled != logged) { logged = rcfg.enabled; Log("manual reload: %s", logged ? "on" : "off"); }
+    if ((rcfg.enabled | rcfg.bolt << 1) != logged) {
+        logged = rcfg.enabled | rcfg.bolt << 1;
+        Log("manual reload: %s, bolt action rifles %s", rcfg.enabled ? "on" : "off", rcfg.bolt ? "on" : "off");
+    }
 }
 
 // ---- the weapon's definition and its rounds -------------------------------------------------------------------------
@@ -396,6 +401,8 @@ static const spec_t *SpecOf(int w)
     }
     return s;
 }
+
+static int ByHand(const spec_t *s) { return s && (s->bolt ? rcfg.bolt : rcfg.enabled); }
 
 static int *Clip(BYTE *ps, int w)    { return (int *)(ps + PS_OFS_ammoclip) + MEM(int, Def(w) + WEAPDEF_OFS_clipIndex); }
 static int *Reserve(BYTE *ps, int w) { return (int *)(ps + PS_OFS_ammo) + MEM(int, Def(w) + WEAPDEF_OFS_ammoIndex); }
@@ -553,9 +560,15 @@ void Reload_Frame(int offHand, int controllersActive, const vr_pose_t *gun, int 
         BoltReset();
         g_slideHeld = 0; g_slidePull = 0; g_near = 0; g_fall.on = 0; g_back.on = 0; g_magReach = g_takeHold = 0;
     }
-    g_active = rcfg.enabled && controllersActive && g_spec && !g_away && !(MEM(int, ps + PS_OFS_pmFlags) & (PMF_BINOCULARS | 0x10));
+    g_active = ByHand(g_spec) && controllersActive && !g_away && !(MEM(int, ps + PS_OFS_pmFlags) & (PMF_BINOCULARS | 0x10));
     if (!rcfg.simulate || fmodf(g_simT, 24.5f) < 19.05f || fmodf(g_simT, 24.5f) > 19.3f) Proxy_SetTwoSidedGun(g_active ? g_spec->verts : NULL);
     Proxy_SetTint(NULL, 0, 0);
+    if (g_spec && g_spec->bolt && !rcfg.bolt) {   // switched off while playing, its bolt open: the game has it shut, its own bit says if it was fired
+        memset(&g_bolts[g_index], 0, sizeof(g_bolts[0]));
+        BoltReset();
+        g_w[g_index].mag = MAG_IN;
+        g_slideHeld = g_near = g_fall.on = 0;
+    }
     if (!g_active || !g_spec->bolt) Proxy_SetCopies(NULL);
     Proxy_SetMagTop(NULL);
     if (g_spec && g_spec->handle) Proxy_SetHandle(g_spec->handle, g_spec->boltAt, g_spec->slideTravel, 0, 0);   // (Pose has it with the hand)
@@ -744,7 +757,7 @@ void Reload_OffGrip(int down, int atPouch)
 // Reload_Frame has seen it back.
 int __cdecl Reload_Blocks(const BYTE *ps)
 {
-    return rcfg.enabled && g_hands && SpecOf(MEM(int, ps + PS_OFS_weapon)) != NULL;
+    return g_hands && ByHand(SpecOf(MEM(int, ps + PS_OFS_weapon)));
 }
 
 static const DWORD g_startReload = ADDR_PM_StartReload;
@@ -800,7 +813,7 @@ int Reload_Install(void)
         if (MEM(BYTE, at[i].site) == at[i].op && to == at[i].now) return 1;   // done (vid_restart)
         if (MEM(BYTE, at[i].site) != at[i].op || to != at[i].was) {
             Log("manual reload: unexpected code at %08x, off", at[i].site);
-            rcfg.enabled = 0;
+            rcfg.enabled = rcfg.bolt = 0;
             return 0;
         }
     }
@@ -1753,6 +1766,16 @@ void Reload_SimInput(vr_input_t *in, int dom)
         g->pos[0] = 0.30f; g->pos[1] = v == 1 ? 0.12f : v == 2 ? -0.12f : v ? 0 : dom ? -0.06f : 0.06f; g->pos[2] = v == 3 ? 0.08f : v ? -0.02f : -0.14f;   // (the stock in the middle)
         if (TAP(rcfg.simFree & 1 ? 0.1f : 5.4f)) in->trigger[dom] = 1;
         if (rcfg.simFree & 1 && TAP(0.7f)) in->buttons |= VRB_B;   // +1: the game's own reload, seen from the left
+        {
+            static int was = -1;
+            BYTE *ps = VR_PlayerClient();
+            int clip, reserve, now;
+            if (Rounds(&clip, &reserve)) {
+                int fired = MEM(int, ps + PS_OFS_weaponrechamber + (g_index >> 5) * 4) >> (g_index & 31) & 1;
+                now = g_index << 16 | clip << 8 | reserve << 1 | fired;
+                if (now != was) { was = now; Log("simulate: %.2f s: %s, %d in the gun, %d in reserve%s", t, g_spec->name, clip, reserve, fired ? ", the bolt not worked" : ""); }
+            }
+        }
         return;
     }
     if (rcfg.simulate == 4) {   // the magazine looked at: let go; pushed back in after the chamber was fired; an empty one
