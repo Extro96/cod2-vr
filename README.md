@@ -76,8 +76,8 @@ them).
 
 ## Controls
 
-The gun stays in your dominant hand (set it in the launcher, CONTROLS). Weapons and grenades are taken from your
-body with either hand's grip:
+A mission starts with the gun in your dominant hand (set it in the launcher, CONTROLS). Weapons and grenades are taken
+from your body with either hand's grip. The hand that takes a weapon keeps it and becomes the one that fires:
 
 | Put the hand here and press the grip | You take |
 |---|---|
@@ -106,7 +106,8 @@ Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a li
 | Right stick click | Go prone |
 | Menu | Game menu |
 
-- A gun in the left hand (left-handed setting) is mirrored.
+- A gun in the left hand is mirrored.
+- The menus, the sticks and the A / B / X / Y buttons stay as the dominant hand has them, whichever hand fires.
 - Crouch for real and the soldier crouches. Stand up straight and click the left stick to recenter.
 - The trigger (or A) skips the campaign's movies and starts a mission as soon as it has loaded.
 - The controllers vibrate when you fire, get hit and reach a holster.
@@ -274,9 +275,9 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 
 - [x] Have both hands free. A weapon dropped on the ground goes back to the player's back
   - Note: the weapon stays in the hand that still holds it. Let go by both, it goes straight to the back.
-- [ ] Grabbing a weapon from the back takes it by its grip: the hand that takes it keeps it and becomes the one that fires
-  - Note: feasible. Today, grabbing at the shoulder switches weapons, and the weapon always ends up in the dominant hand,
-    even when the other hand took it.
+- [x] Grabbing a weapon from the back takes it by its grip: the hand that takes it keeps it and becomes the one that fires
+  - Note: the shoulder of the weapon that is already in the other hand gives nothing. `[Holsters] TakeByHand=0` in
+    `cod2_vr.ini` goes back to the dominant hand.
 - [ ] Switch between left-handed and right-handed on the fly by throwing the weapon in the air. The weapon goes back to the
       player's back if it touches the ground
   - The hand that catches the weapon becomes the one that fires. No direct pass from one hand to the other: only the throw, or

@@ -1921,7 +1921,7 @@ static void DrawControls(HDC dc)
     }
     // the dominant hand is the most important choice: a row of its own across the page
     DrawDropDown(dc, CTL_HAND, P(92), P(118), P(60), P(230), P(40), P(470));
-    Text(dc, g_fText, COL_DIM, P(520), P(92), P(960), P(118), L"Weapon in hand: the gun stays in your dominant hand",
+    Text(dc, g_fText, COL_DIM, P(520), P(92), P(960), P(118), L"Has the gun at first; then the hand that takes one fires",
          DT_SINGLELINE | DT_VCENTER);
     // left column: the weapons on the body, then the sticks; right column: the buttons, then their shortcuts
     Text(dc, g_fBold, COL_GOLD, P(50), P(130), P(480), P(154), L"Grip on your body (either hand): weapon to your hand", DT_SINGLELINE);

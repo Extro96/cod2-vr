@@ -40,6 +40,7 @@ static struct {
     float aimSmoothing;  // seconds: the one-handed gun direction filter, 0 = off
     int   autoAds;       // 1 = aim down the sights (+speed) while the gun is at the eye
     int   pickupByHand;  // a weapon picked up takes the place of the one at that hand's shoulder (0 = of the one in use, the game's way)
+    int   takeByHand;    // [Holsters] TakeByHand: the hand that takes a weapon at a shoulder keeps it and fires
     int   holsterHum;    // 1 = two taps on reaching a body zone (at most once a second), a double click on taking; 0 = one tick
     char  shortcut[4][4][64];   // [A, B, X, Y held][A, B, X, Y pressed]: a wildcard's shortcut ([Buttons] ShortcutYA ...)
 } ccfg = { 1, 45.0f, 150.0f, 0.15f, -1 };
@@ -135,6 +136,7 @@ void Controls_LoadConfig(int (*getInt)(const char *, const char *, int), float (
     ccfg.autoAds = getInt("Controllers", "AutoADS", 0);
     ccfg.holsterHum = getInt("Controllers", "HolsterHum", 1);
     ccfg.pickupByHand = getInt("Holsters", "PickupByHand", 1);
+    ccfg.takeByHand = getInt("Holsters", "TakeByHand", 1);
     for (i = 0; i < BT_COUNT; i++) {
         getStr("Buttons", g_buttons[i].key, g_buttons[i].def, ccfg.bind[i], sizeof(ccfg.bind[i]));
         _snprintf(key, sizeof(key), "%sHold", g_buttons[i].key);
@@ -959,9 +961,9 @@ static void FreeStick(int ts, float dt)
 }
 
 // ---------------------------------------------------------------------------
-// The body (as the CoD 1 mod's always-armed mode: the gun stays in the dominant hand). Either hand's
-// grip at the right shoulder takes weapon 1, at the left shoulder weapon 2 ("weaponslot primary /
-// primaryb"); at the lower back it holds a grenade (+frag) that is thrown when the grip lets go.
+// The body (as the CoD 1 mod's always-armed mode). Either hand's grip at the right shoulder takes
+// weapon 1, at the left shoulder weapon 2 ("weaponslot primary / primaryb"), and that hand keeps it
+// and fires (TakeWeapon); at the lower back it holds a grenade (+frag) that is thrown when the grip lets go.
 // Reaching a zone that does something gives a light vibration.
 // ---------------------------------------------------------------------------
 static const vr_pose_t *g_head;   // this frame's head (Controls_SetHead)
@@ -1107,6 +1109,43 @@ static int HandZone(int h)
 
 static int ZoneAction(int zone) { return zone == ZONE_NONE ? ZA_NONE : ccfg.zoneAct[zone - 1]; }
 
+// A hand took a weapon at a shoulder ([Holsters] TakeByHand): it keeps it and becomes the one that fires. The weapon held by
+// the other hand until then is put away first, in that hand: the new one is in the hand as it becomes the weapon in use
+// (UpdateTake). The weapon that is already in the other hand is not on the back: its shoulder gives nothing, and it does not
+// go from one hand to the other.
+#define TAKE_MS 3000                // the game did not change the weapon within this time: it will not
+static int   g_takeHand = -1, g_takeWeapon;
+static DWORD g_takeAt;
+
+static void TakeWeapon(int h, int act)
+{
+    BYTE *ps = VR_PlayerClient();
+    const BYTE *slots = ps ? ps + PS_OFS_weaponslots : NULL;
+    int used = GunWeapon(), w = 0;
+    g_takeHand = -1;   // the last hand at a shoulder counts
+    if (slots) w = act == ZA_PRIMARY ? slots[1] : act == ZA_PRIMARYB ? slots[2] : slots[1] == used ? slots[2] : slots[1];
+    if (g_gunIn == GUN_AWAY) {   // no hand has a weapon
+        if (ccfg.takeByHand) Controls_SetGunHand(h, "taken at the shoulder");
+        else GunTo(GUN_DOM, "taken at the shoulder");
+    } else if (ccfg.takeByHand && h != g_gunRight && w && w != used) {
+        g_takeHand = h;
+        g_takeWeapon = w;
+        g_takeAt = GetTickCount();
+    }
+}
+
+// Once per frame: the weapon taken is the one in use now.
+static void UpdateTake(void)
+{
+    if (g_takeHand < 0) return;
+    if (g_grenadeHand >= 0) g_takeAt = GetTickCount();   // the game changes the weapon once the grenade is thrown
+    if (!VR_PlayerClient() || GetTickCount() - g_takeAt > TAKE_MS) { g_takeHand = -1; return; }
+    if (GunWeapon() != g_takeWeapon) return;
+    memset(g_regrip, 0, sizeof(g_regrip));
+    Controls_SetGunHand(g_takeHand, "it took the weapon at the shoulder");
+    g_takeHand = -1;
+}
+
 // Returns 1 when this hand's grip belongs to a zone this frame (its ordinary use is skipped).
 static int UpdateZone(int h)
 {
@@ -1162,7 +1201,7 @@ static int UpdateZone(int h)
     Log("holster: the %s hand's grip at zone %d, %s; from the head %.2f %.2f %.2f", h ? "right" : "left", zone, g_zoneActNames[act],
         g_in.hand[h].pos[0] - g_head->pos[0], g_in.hand[h].pos[1] - g_head->pos[1], g_in.hand[h].pos[2] - g_head->pos[2]);
     if (act == ZA_GRENADE || act == ZA_SMOKE) { g_throwState = 0; g_pinIn = ccfg.pinPull && Controls_ThrowByHand(); }
-    if (act == ZA_PRIMARY || act == ZA_PRIMARYB || act == ZA_SWITCH) if (g_gunIn == GUN_AWAY) GunTo(GUN_DOM, "taken at the shoulder");
+    if (act == ZA_PRIMARY || act == ZA_PRIMARYB || act == ZA_SWITCH) TakeWeapon(h, act);
     if (act == ZA_PRIMARY) Cbuf("weaponslot primary\n");
     else if (act == ZA_PRIMARYB) Cbuf("weaponslot primaryb\n");
     else if (act == ZA_SWITCH) Cbuf("weapnext\n");   // the other of the two weapons (as the CoD 1 mod's "switch")
@@ -1490,6 +1529,64 @@ static void FakeThrows(vr_input_t *in, int dom)
     }
 }
 
+// FakeHands=10: weapons taken at the shoulders by either hand, a shot after each: the hand that took it has to fire.
+// A step each: the hand, the shoulder (1 right, 2 left, 0 none), the hand whose trigger is pressed, and 1 = the gun put on the
+// back before (the free hand takes the handguard, then both let go).
+static void FakeTakes(vr_input_t *in)
+{
+    static const struct { int hand, at, trigger, drop; } c[] = {
+        { 0, 2, 0, 0 },     // the left hand, the other weapon: it fires
+        { 0, 0, 1, 0 },     // ... and the right trigger does not
+        { 1, 2, 0, 0 },     // the right hand at the shoulder whose weapon the left one has: nothing changes
+        { 1, 1, 1, 0 },     // the right hand, the other weapon
+        { 0, 1, 1, 1 },     // on the back, and the same weapon taken by the left hand
+        { 1, 2, 1, 0 },     // the right hand again
+    };
+    static double start;
+    static int told = -1;
+    const int cases = sizeof(c) / sizeof(c[0]);
+    int h, i, n;
+    float t;
+    if (!start) start = Seconds();
+    t = (float)(Seconds() - start) - 4.0f;
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    for (h = 0; h < 2; h++) {
+        for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
+        in->hand[h].pos[0] = 0.42f; in->hand[h].pos[1] = h ? -0.14f : 0.14f; in->hand[h].pos[2] = -0.18f;
+    }
+    if (t < 0) return;
+    n = (int)(t / 5.0f);
+    t -= n * 5.0f;
+    if (n >= cases) { g_fakeStep = -1; return; }
+    h = c[n].hand;
+    if (c[n].drop && t < 1.8f) {   // the free hand to the handguard, the gun hand opens, then the other
+        int d = g_gunRight;
+        if (t < 1.2f) {
+            in->hand[1 - d].pos[0] = in->hand[d].pos[0] + 0.30f; in->hand[1 - d].pos[1] = in->hand[d].pos[1]; in->hand[1 - d].pos[2] = in->hand[d].pos[2] - 0.04f;
+        }
+        in->grip[d] = t > 0.2f && t < 0.8f ? 1.0f : 0.0f;
+        in->grip[1 - d] = t > 0.3f && t < 1.2f ? 1.0f : 0.0f;
+    }
+    if (c[n].at && t > 1.9f && t < 2.8f && g_head) {   // behind the head, beside it
+        in->hand[h].pos[0] = g_head->pos[0] - 0.12f;
+        in->hand[h].pos[1] = g_head->pos[1] + (c[n].at == 1 ? -0.20f : 0.20f);
+        in->hand[h].pos[2] = g_head->pos[2] - 0.05f;
+    }
+    if (c[n].at && t > 2.2f && t < 4.5f) in->grip[h] = 1;
+    if (t > 3.9f && t < 4.05f) in->trigger[c[n].trigger] = 1;
+    g_fakeStep = n;
+    g_fakeIn = t > 3.3f ? FAKE_SECS : 0;
+    if (t > 4.3f && told != n) {
+        BYTE *ps = VR_PlayerClient();
+        int rounds = 0;
+        told = n;
+        for (i = 0; ps && i < 128; i++) rounds += MEM(int, ps + PS_OFS_ammoclip + i * 4);
+        Log("faketake %d: weapon %d, slots %d %d, the %s hand fires, gun state %d, %d rounds in all", n, GunWeapon(), ps ? ps[PS_OFS_weaponslots + 1] : 0,
+            ps ? ps[PS_OFS_weaponslots + 2] : 0, g_gunRight ? "right" : "left", g_gunIn, rounds);
+    }
+}
+
 static void NoteUseHand(int dom, int off);
 
 // ---------------------------------------------------------------------------
@@ -1556,12 +1653,14 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     int dom, off, ms, zd, zo, fr, zf;
     int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0, pin;
 
+    UpdateTake();
     ApplyGunHand();
     dom = g_gunRight; off = 1 - dom;
     if (Reload_SimOn()) Reload_SimInput(&g_in, dom);
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands == 8) FakeInput(&g_in, dom);
     else if (g_fakeHands == 7) FakeAim(&g_in, dom);
+    else if (g_fakeHands == 10) FakeTakes(&g_in);
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
