@@ -166,8 +166,8 @@ static void VehicleMarks(void)
             at2[k][1] = f > 1 ? (g_eyes[0].tanUp - Dot(d, e->viewaxis[2]) / f) / (g_eyes[0].tanUp - g_eyes[0].tanDown) : -1;
         }
         if (!EntityTag(ent, MEM(WORD, ADDR_tag_body), hullAt, hull)) memset(hull, 0, sizeof(hull));
-        Log("vehicle: eye %.0f %.0f %.0f, hull %.1f, barrel %.1f up %.1f, hand %.1f up %.1f, the marks %.1f deg apart, the shell's at %.0f m, body %.1f, picture %.3f %.3f and %.3f %.3f",
+        Log("vehicle: eye %.0f %.0f %.0f, hull %.1f, barrel %.1f up %.1f, hand %.1f up %.1f, the marks %.1f deg apart, the shell's at %.0f m (%.0f %.0f %.0f), body %.1f, picture %.3f %.3f and %.3f %.3f",
             g_lastViewOrg[0], g_lastViewOrg[1], g_lastViewOrg[2], YawOf(hull), YawOf(g_veh.fwd), -PitchOf(g_veh.fwd), YawOf(g_lastViewFwd), -PitchOf(g_lastViewFwd),
-            apart, sqrtf(Dot(b, b)) / cfg.worldScale, BodyYaw(g_lastViewFwd), at2[0][0], at2[0][1], at2[1][0], at2[1][1]);
+            apart, sqrtf(Dot(b, b)) / cfg.worldScale, g_veh.hit[0], g_veh.hit[1], g_veh.hit[2], BodyYaw(g_lastViewFwd), at2[0][0], at2[0][1], at2[1][0], at2[1][1]);
     }
 }

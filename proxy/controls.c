@@ -1493,7 +1493,8 @@ static void FakeThrows(vr_input_t *in, int dom)
 }
 
 // FakeHands=10: a tank driven (libya): still, forward, the gun hand turned aside, steering, +gostand held, shots, backwards;
-// from the moment the player drives it, over and over.
+// from the moment the player drives it, over and over. 11: the tank stays still and shoots at the targets of the tank's test map
+// (char.gsc), a little lower each time, to compare where the shells land with the mark.
 static void FakeTank(vr_input_t *in, int dom)
 {
     // seconds (the end), the move stick (forward, right), the gun hand turned to the left and up (degrees), A, the trigger pulled now and then
@@ -1520,7 +1521,7 @@ static void FakeTank(vr_input_t *in, int dom)
     if (!start) start = Seconds();
     t = fmodf((float)(Seconds() - start), way[steps - 1].t);
     for (k = 0; k < steps - 1 && t > way[k].t; k++) ;
-    if (k != was) { was = k; Log("fake tank: step %d, stick %.0f %.0f, hand %.0f deg left, %.0f up, A %d, trigger %d", k, way[k].f, way[k].r, way[k].yaw, way[k].up, way[k].a, way[k].fire); }
+    if (k != was && g_fakeHands == 10) { was = k; Log("fake tank: step %d, stick %.0f %.0f, hand %.0f deg left, %.0f up, A %d, trigger %d", k, way[k].f, way[k].r, way[k].yaw, way[k].up, way[k].a, way[k].fire); }
     yaw = way[k].yaw * 0.0174533f; up = way[k].up * 0.0174533f;
     g->axis[0][0] = cosf(yaw) * cosf(up); g->axis[0][1] = sinf(yaw) * cosf(up); g->axis[0][2] = sinf(up);
     g->axis[1][0] = -sinf(yaw); g->axis[1][1] = cosf(yaw); g->axis[1][2] = 0;
@@ -1529,6 +1530,23 @@ static void FakeTank(vr_input_t *in, int dom)
     in->stick[MoveHand()][0] = way[k].r;
     if (way[k].a) in->buttons |= VRB_A;
     in->trigger[dom] = way[k].fire && fmodf(t, 2.0f) < 0.3f ? 1.0f : 0.0f;
+    if (g_fakeHands == 11) {
+        // the targets seen from the start: to the left of the tank's own way (degrees), then the first shot's height and the step down
+        static const struct { float yaw, up, step; } at[] = { { 2, -1, 0.5f }, { 18, 0.25f, 0.35f }, { -6, 0.25f, 0.2f } };
+        static int shot = -1;
+        int n;
+        t = (float)(Seconds() - start) - 20.0f;   // the targets come and the words on the screen pass
+        n = t < 0 ? 0 : (int)(t / 4.0f);
+        k = n / 8 % 3;
+        yaw = at[k].yaw * 0.0174533f; up = (at[k].up - at[k].step * (n % 8)) * 0.0174533f;
+        g->axis[0][0] = cosf(yaw) * cosf(up); g->axis[0][1] = sinf(yaw) * cosf(up); g->axis[0][2] = sinf(up);
+        g->axis[1][0] = -sinf(yaw); g->axis[1][1] = cosf(yaw); g->axis[1][2] = 0;
+        Cross3(g->axis[0], g->axis[1], g->axis[2]);
+        memset(in->stick, 0, sizeof(in->stick));
+        in->buttons = 0;
+        in->trigger[dom] = t > 0 && fmodf(t, 4.0f) > 3.0f && fmodf(t, 4.0f) < 3.3f ? 1.0f : 0.0f;
+        if (in->trigger[dom] > 0 && shot != n) { shot = n; Log("fake tank: shot %d, hand %.1f deg left, %.2f up", n, at[k].yaw, at[k].up - at[k].step * (n % 8)); }
+    }
 }
 
 static void NoteUseHand(int dom, int off);
@@ -1542,7 +1560,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands == 8) FakeInput(&g_in, dom);
     else if (g_fakeHands == 7) FakeAim(&g_in, dom);
-    else if (g_fakeHands == 10) FakeTank(&g_in, dom);
+    else if (g_fakeHands == 10 || g_fakeHands == 11) FakeTank(&g_in, dom);
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
