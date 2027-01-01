@@ -170,7 +170,7 @@ static option_t g_gfxOpts[] = {
                  L"Eagle Eye (160%)", L"Sniper Vision (180%)", L"GPU Furnace (200%)" },
       { "RenderScale=0.5", "RenderScale=0.7", "RenderScale=0.85", "RenderScale=1", "RenderScale=1.2", "RenderScale=1.4",
         "RenderScale=1.6", "RenderScale=1.8", "RenderScale=2" }, 3, 0, 1 },
-    { L"Antialiasing", L"Smooths jagged edges and the shimmer of fences and wires. 4x suits most PCs; 8x is heavier. (Off by default in Call of Duty 2 VR until it is tested.)",
+    { L"Antialiasing", L"Smooths jagged edges and the shimmer of fences and wires. 4x suits most PCs; 8x is heavier. (Off by default until it is tested.)",
       "VR", 4, { L"Off", L"2x MSAA", L"4x MSAA", L"8x MSAA" }, { "MSAA=1", "MSAA=2", "MSAA=4", "MSAA=8" }, 0 },
     { L"Texture filtering", L"Keeps floors and walls sharp when seen at an angle. Almost free on any recent GPU.",
       "Launcher", 4, { L"Off", L"4x anisotropic", L"8x anisotropic", L"16x anisotropic" },
@@ -178,7 +178,7 @@ static option_t g_gfxOpts[] = {
     { L"Texture quality", L"Detail of the game's textures. Maximum suits any recent PC.",
       "Launcher", 3, { L"Maximum", L"High", L"Medium" }, { "Picmip=0", "Picmip=1", "Picmip=2" }, 0 },
     // not a setting of cod2_vr.ini: the font pack in the game folder (FontPack functions); the click is handled by Click
-    { L"Text font", L"Modern: the game's text in a cleaner font (Segoe UI, made on this PC) that is easier to read in the headset. Windows may ask for administrator rights.",
+    { L"Text font", L"Modern: a cleaner font (Segoe UI, made on this PC), easier to read in the headset. Windows may ask for administrator rights.",
       "Launcher", 2, { L"Original", L"Modern" }, { "", "" }, 0 },
     { L"Brightness", L"Makes the game brighter in the headset (applied when the game starts).",
       "Launcher", 4, { L"Normal", L"Brighter", L"Bright", L"Brightest" },
@@ -1869,7 +1869,7 @@ static void DrawDescriptionBox(HDC dc, option_t *opts, int hint)
     SelectObject(dc, oldPen);
     DeleteObject(brush);
     DeleteObject(pen);
-    Text(dc, g_fSmall, hint >= 0 ? COL_TEXT : COL_DIM, x0 + P(14), y0 + P(7), x1 - P(14), y1 - P(6), s, DT_WORDBREAK);
+    Text(dc, g_fSmall, hint >= 0 ? COL_TEXT : COL_DIM, x0 + P(14), y0 + P(5), x1 - P(14), y1 - P(4), s, DT_WORDBREAK);
 }
 
 // GRAPHICS: the main settings, then the post-processing ones under their own title.
