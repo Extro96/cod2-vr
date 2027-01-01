@@ -1654,15 +1654,15 @@ static void FakeToss(vr_input_t *in)
         memcpy(caught, g_gun.pos, sizeof(caught));
         caught[0] += 0.08f; caught[2] -= 0.05f;
         memcpy(in->hand[by].pos, caught, sizeof(caught));
-        in->grip[by] = g_tossVel[2] < -0.5f;
+        in->grip[by] = g_tossVel[2] < -0.5f ? 1.0f : 0.0f;
         if (in->grip[by]) in->trigger[by] = 1;   // the whole hand closes: no shot
     } else if (c < 3 && t > 1.6f && t < 3.0f && g_gunIn == GUN_DOM) {   // held there, let go, then back to its place
         memcpy(in->hand[by].pos, caught, sizeof(caught));
-        in->grip[by] = in->trigger[by] = t < 2.6f;
+        in->grip[by] = in->trigger[by] = t < 2.6f ? 1.0f : 0.0f;
     }
     if (c == 3 && t > 3.2f && t < 4.2f) {
         in->hand[from].pos[0] = -0.15f; in->hand[from].pos[1] = from ? -0.25f : 0.25f; in->hand[from].pos[2] = -0.05f;
-        in->grip[from] = t > 3.5f;
+        in->grip[from] = t > 3.5f ? 1.0f : 0.0f;
     }
     // pictures: held, in the air, caught (or on the back), at the end
     g_fakeStep = n * 4 + (g_gunIn == GUN_AIR ? 1 : t < 1.5f ? 0 : t < 3.0f ? 2 : 3);

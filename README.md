@@ -96,6 +96,7 @@ Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a li
 | Gun hand's grip elsewhere | Use / pick up where the gun points |
 | Free hand's grip on the gun's handguard | Hold the gun with both hands (steadier, less recoil) |
 | Free hand's trigger, with the hand on something to use | Use it |
+| Open the gun hand's grip while the hand goes up | Throw the gun in the air. The hand that closes its grip on it catches it and fires from then on; on the ground, the gun goes to your back |
 | Swing the gun into an enemy | Melee: any part of the gun, muzzle or stock |
 | Back of the free hand turned to your eyes | Objectives, like looking at a watch |
 | Left stick | Move (where you look) |
@@ -277,12 +278,12 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 - [ ] Grabbing a weapon from the back takes it by its grip: the hand that takes it keeps it and becomes the one that fires
   - Note: feasible. Today, grabbing at the shoulder switches weapons, and the weapon always ends up in the dominant hand,
     even when the other hand took it.
-- [ ] Switch between left-handed and right-handed on the fly by throwing the weapon in the air. The weapon goes back to the
+- [x] Switch between left-handed and right-handed on the fly by throwing the weapon in the air. The weapon goes back to the
       player's back if it touches the ground
   - The hand that catches the weapon becomes the one that fires. No direct pass from one hand to the other: only the throw, or
     the choice of the hand that takes the weapon from the back.
-  - Note: feasible. Firing and the mirrored weapon already work on both sides; what remains is the weapon's flight, the catch
-    and the buttons, which depend on the dominant hand.
+  - Note: on by default (`[Controllers] ThrowGun` in `cod2_vr.ini`). Open the grip while the hand goes up, close a grip on the
+    weapon to catch it. `ThrowGunGravity` sets how fast it falls. Not tried in the headset yet.
 - [x] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
       pulled: one when the pin comes out, then closer and closer together
 - [ ] Remove the binoculars' grab point on the chest
