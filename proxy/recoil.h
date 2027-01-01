@@ -56,7 +56,7 @@ enum { REC_PITCH, REC_YAW, REC_BACK, REC_AXES };
 // How fast each answers, 1/s: the peak comes 1 / that after the shot, and it is over after about 6 times as long.
 static const float g_recRate[REC_AXES] = { 16.0f, 16.0f, 24.0f };
 static float g_recAt[REC_AXES], g_recSpeed[REC_AXES];   // degrees, degrees, metres; and by second
-static struct { int on, twoHanded, pictured; char name[64]; float strength, peak[REC_AXES], gun0[3], gun, view0[2], view; } g_recSeen;   // for the log
+static struct { int on, twoHanded, pictured; DWORD at; char name[64]; float strength, peak[REC_AXES], gun0[3], gun, view0[2], view; } g_recSeen;   // for the log
 
 // Critically damped springs, solved exactly: the same at any frame rate, and the shots of an automatic weapon add up to a limit.
 static void RecoilStep(void)
@@ -115,6 +115,7 @@ static void RecoilShot(void)
     if (!g_recSeen.on) {
         memset(&g_recSeen, 0, sizeof(g_recSeen));
         g_recSeen.on = 1;
+        g_recSeen.at = GetTickCount();
         g_recSeen.strength = s;
         g_recSeen.twoHanded = Controls_TwoHanded();
         strncpy(g_recSeen.name, MEM(const char *, d) ? MEM(const char *, d) : "?", sizeof(g_recSeen.name) - 1);
@@ -146,7 +147,7 @@ static void RecoilLog(const float gunFwd[3])
     if (a > g_recSeen.gun) g_recSeen.gun = a;
     for (i = 0; i < 2; i++) if ((a = fabsf(AngleNormalize180(v[i] - g_recSeen.view0[i]))) > g_recSeen.view) g_recSeen.view = a;
     for (i = 0; i < REC_AXES; i++) if (fabsf(g_recAt[i]) > fabsf(g_recSeen.peak[i])) g_recSeen.peak[i] = g_recAt[i];
-    if (g_fakeHands == 7 && !g_recSeen.pictured && g_recAt[REC_PITCH] > 0 && g_recSpeed[REC_PITCH] <= 0) {   // the aim tour: a picture at the peak
+    if (g_fakeHands == 7 && !g_recSeen.pictured && GetTickCount() - g_recSeen.at >= 60) {   // the aim tour: a picture at the peak, whichever the recoil
         g_recSeen.pictured = 1;
         g_shotStep = 201 + lines;
     }
