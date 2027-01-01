@@ -1527,6 +1527,8 @@ static void Pose(BYTE *dobj, reload_in_t *in)
     }
 }
 
+int Reload_SimAims(void) { return rcfg.simulate == 13 && (rcfg.simFree & 16); }   // the simulated hand aims, as in the headset
+
 int Reload_BoneAt(BYTE *dobj, const char *name, float ax[3][3], float t[3])
 {
     __try {
@@ -1680,7 +1682,7 @@ void Reload_SimInput(vr_input_t *in, int dom)
     if (t < 0) return;
     round = (int)(t / 24.5f);
     t = fmodf(t, 24.5f);
-    if (round == 2 || (round == 1 && rcfg.simulate >= 2) || (rcfg.simulate >= 11 && t > (rcfg.simulate == 13 ? 12.5f : 6.4f))) { SimNext(); return; }
+    if (round == 2 || (round == 1 && rcfg.simulate >= 2) || (rcfg.simulate >= 11 && t > (rcfg.simulate == 13 ? (rcfg.simFree & 16 ? 16.5f : 12.5f) : 6.4f))) { SimNext(); return; }
 #define TAP(a) (t >= (a) && t < (a) + 0.15f)
     if (rcfg.simulate == 12) {   // a new magazine near the eyes, its mouth to them; then the gun's right side
         static const float ax[4][3][3] = { { { 0, -1, 0 }, { 0.7f, 0, 0.7f }, { -0.7f, 0, 0.7f } }, { { 0.7f, 0, 0.7f }, { 0, 1, 0 }, { -0.7f, 0, 0.7f } },
@@ -1704,6 +1706,8 @@ void Reload_SimInput(vr_input_t *in, int dom)
     }
     if (rcfg.simulate == 13) {   // the Panzerschreck: fired, the muzzle down, a rocket in (+1: dropped before it is home, another one), the handle, fired
         // +4: the last shot with both hands on it, the trigger held for 0.5 s; +8: aimed (+speed) from a second before that shot
+        // +16: instead of that shot, the gun hand takes the Panzerschreck of the test map's ring (ammunition only: it has one) and
+        // its grip stays closed; fired 4 s later, once another one has come there
         static const struct { float t, d; } way[] = { { 3.2f, 22.0f }, { 4.2f, 16.0f }, { 4.6f, 14.0f }, { 6.2f, -1.0f }, { 30.0f, -1.0f } };   // the hand outside the mouth, inches
         static const float at[] = { 0.0f, 1.0f, 2.8f, 4.5f, 6.4f, 7.3f, 8.4f, 9.3f, 10.8f, 12.0f };
         static int n, run;
@@ -1729,11 +1733,16 @@ void Reload_SimInput(vr_input_t *in, int dom)
             o->pos[0] -= v * 1.05f * 0.0254f * 2.2f;
         }
         if ((t > 2.5f && t < (drop ? 5.1f : 6.5f)) || (t > 8.7f && t < 9.8f)) in->grip[off] = 1;
-        if (TAP(0.3f) || TAP(8.0f) || TAP(11.0f)) in->trigger[dom] = 1;   // the second one before the handle: nothing
+        if (TAP(0.3f) || TAP(8.0f) || TAP(rcfg.simFree & 16 ? 14.6f : 11.0f)) in->trigger[dom] = 1;   // the second one before the handle: nothing
         if (rcfg.simFree & 4 && t > 10.0f && t < 11.8f) {
             o->pos[0] = g->pos[0] + 0.35f; o->pos[1] = g->pos[1]; o->pos[2] = g->pos[2] - 0.04f;
             if (t > 10.3f) in->grip[off] = 1;
             if (t > 11.0f && t < 11.5f) in->trigger[dom] = 1;
+        }
+        if (rcfg.simFree & 16 && t > 10.0f) {
+            static const float ring[3] = { 1497.8f, 326.4f, 24.0f };
+            if (t < 10.8f) VR_WorldToTracking(ring, g->pos);
+            if (t > 10.3f) in->grip[dom] = 1;
         }
         if (rcfg.simFree & 8) {
             static int aimed;

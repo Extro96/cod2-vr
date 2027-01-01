@@ -2819,6 +2819,8 @@ static int BinocularsZoomed(void)
 }
 
 // The centre of the entity the free hand uses, in tracking space (0 = it is gone or no longer usable).
+void VR_WorldToTracking(const float w[3], float out[3]) { WorldToTracking(w, BodyYaw(g_lastViewFwd), out); }
+
 static int UseTargetAt(int ent, float out[3])
 {
     float c[3];
@@ -4697,7 +4699,7 @@ static void AfterPresentWork(void)
         RecenterAtStart();
         UpdatePhysicalCrouch();
         UpdateViewAngles();
-    }
+    } else if (g_targetsVR == 2 && g_lastWorld && InLevel() && Reload_SimAims()) UpdateViewAngles();
 }
 
 void VR_BeforePresent(void) { RunOnBigStack(BeforePresentWork); }
