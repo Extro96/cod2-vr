@@ -288,8 +288,8 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
       pulled: one when the pin comes out, then closer and closer together
 - [x] Remove the binoculars' grab point on the chest
   - Note: they are at the right hip by default. The launcher's CONTROLS page can put them elsewhere, or on a button.
-- [ ] Binoculars held in the hand and looked through
-  - Note: made and tried in the headset, but for the closed body, the crawl and a real artillery mission. Settings: `cod2_vr.ini`, `[Scope]`, `BinocularsZoom` (magnification),
+- [x] Binoculars held in the hand and looked through
+  - Note: tried in the headset, but for a real artillery mission. Settings: `cod2_vr.ini`, `[Scope]`, `BinocularsZoom` (magnification),
     `BinocularsSteady`. The game's flat view is still there: `BinocularsInHand=0`.
 
 ### Turrets and vehicles
