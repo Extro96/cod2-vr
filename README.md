@@ -244,9 +244,9 @@ Extro's list, started on 27 December 2026. The "Note" lines come from reading th
 Note: it is in `main` since 30 December 2026, for every weapon the campaign gives (see the progress above).
 
 - [x] Turn the manual reload on / off
-  - [ ] Bolt action is a separate setting, right below it
-  - Note: on by default. Launcher, "Manual reload" (`[ManualReload] Enabled` in `cod2_vr.ini`). The bolt action row is in the
-    launcher as *Coming soon*: it does nothing yet.
+  - [x] Bolt action is a separate setting, right below it
+  - Note: on by default. Launcher, "Manual reload" (`[ManualReload] Enabled` in `cod2_vr.ini`). The bolt action rifles have
+    their own line below it (`BoltAction`), also on by default: either one can be on without the other.
 - [x] Highlight the moving parts of the weapons when a reload is needed (maybe with the same blinking yellow as the
       objectives?)
   - [x] The blinking is an option of its own, which can be turned on / off

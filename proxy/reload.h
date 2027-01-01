@@ -53,12 +53,14 @@ int  Reload_BoltNear(void);             // the gun hand is at the bolt, not at t
 int  Reload_Racking(void);              // the slide is the next thing to take
 int  Reload_GripWrist(BYTE *dobj, float at[3]);  // the wrist of the hand round the grip (model space), as the animation has it
 int  Reload_GripBase(BYTE *dobj, float at[3]);   // the bottom of a pistol's grip (model space), from the hand that holds it. 0 = not a pistol
+int  Reload_SimAims(void);              // ... and the game's aim follows them, as in the headset
 int  Reload_SimOn(void);                // [ManualReload] Simulate: scripted hands (FakeHeadset tests)
 float Reload_SimTime(void);             // seconds into the scripted sequence, < 0 = not started
 void Reload_SimInput(vr_input_t *in, int dom);
 
 // cod2_vr.c
 float VR_TraceItem(const float start[3], const float end[3], float half, float normal[3]);   // a small box against what grenades hit: the clear fraction
+void VR_WorldToTracking(const float w[3], float out[3]);   // tests: a place of the world for a simulated hand
 BYTE *VR_PlayerClient(void);            // the server's playerState of the player, NULL = no level
 void Reload_SimDump(BYTE *dobj, int fin, const reload_in_t *in);
 int  Reload_SimRun(void);               // which of the scenes ([ManualReload] Scene0..), 0 = the only one
