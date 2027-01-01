@@ -1,4 +1,4 @@
-# Controle du lancer de l'arme : lancee d'une main a l'autre, rattrapee, puis laissee tomber (FakeHands=9, FakeToss dans controls.c).
+# Controle du lancer de l'arme : lancee d'une main a l'autre, rattrapee, puis laissee tomber (FakeHands=13, FakeToss dans controls.c).
 # Images et journal (lignes "gun: " et "throw test: ") dans .local\lancer. La DLL du jeu est remise a la fin.
 #   -Gaucher   la main gauche commence
 param([switch]$Gaucher,[int]$Secs=45)

@@ -65,6 +65,7 @@ static struct {
     float heightOffset;  // metres added to the head height
     int   recenterStart; // [VR] RecenterAtStart: 1 = recentered by itself on arriving in the first level
     float fakeHead[3];   // [Debug] FakeHeadForward / Left / Up: the fake head this far from the tracking origin, metres
+    float fakeAim[2];    // [Debug] FakeAimDistance / FakeAimLeft: FakeHands=7, the gun hand from the left eye, metres
     float fakeHeadYaw;   // ... turned to the left, degrees
     float fakeLost;      // ... its place not known for this many seconds of the level
     int   weaponInHand;  // 1 = the gun hand aims and holds the view weapon (head aim without controllers)
@@ -90,6 +91,14 @@ static struct {
     float scopeDistance;
     int   scopeView;     // [Scope] Enabled: 1 = while the game zooms in (a scope, the binoculars) its zoomed view is drawn
     float scopeZoom;     // [Scope] Zoom: the zoomed view magnified this much more than the game's own (the overlay keeps its size)
+    int   scopeLens;     // [Scope] Lens: 1 = a scoped rifle is looked through, its zoomed picture in the eyepiece (scope.h)
+    float lensZoom;      // [Scope] LensZoom: its magnification
+    float lensEyebox;    // [Scope] LensEyebox: metres off the axis where half of the picture is dark
+    int   binocHand;     // [Scope] BinocularsInHand: 1 = the binoculars are held and looked through (binoc.h), 0 = the game's flat view
+    float binocZoom;     // [Scope] BinocularsZoom: their magnification
+    float binocTurn[3];  // [Scope] BinocularsPitch / Yaw / Roll: turned in the hand by this much, degrees
+    float binocSteady;   // [Scope] BinocularsSteady: seconds, the hand's tremor smoothed while they are at the eyes
+    float lensReach;     // [Scope] LensReach: metres behind the eyepiece where the picture starts
     float scopeMaxFov;   // [Scope] MaxFov: ... when the game's fov is below this (iron sights zoom to about 50)
     float objBackground; // ... the opacity of the dark panel behind them
     int   grenadeHold;   // 1 = grenades are held while their button is (the pin pulled) and thrown on release
@@ -258,6 +267,9 @@ static void ReloadWeaponTuning(void)
     cfg.fuseBeats = GetFloat("Grenade", "FuseVibration", 1.0f);
     cfg.offFollow     = GetInt("Hands", "OffHandFollow", 1);
     cfg.fingerTracking = GetInt("Hands", "FingerTracking", 1);
+    cfg.binocTurn[0] = GetFloat("Scope", "BinocularsPitch", 0.0f);
+    cfg.binocTurn[1] = GetFloat("Scope", "BinocularsYaw", 0.0f);
+    cfg.binocTurn[2] = GetFloat("Scope", "BinocularsRoll", 0.0f);
     cfg.freeAngles[0] = GetFloat("Hands", "FreeHandRoll", 0.0f);
     cfg.freeAngles[1] = GetFloat("Hands", "FreeHandPitch", 0.0f);
     cfg.freeAngles[2] = GetFloat("Hands", "FreeHandYaw", 0.0f);
@@ -373,6 +385,19 @@ static void LoadConfig(void)
     cfg.scopeZoom      = GetFloat("Scope", "Zoom", 1.0f);
     if (cfg.scopeZoom < 0.5f) cfg.scopeZoom = 0.5f;
     if (cfg.scopeZoom > 4.0f) cfg.scopeZoom = 4.0f;
+    cfg.scopeLens      = GetInt("Scope", "Lens", 1);
+    cfg.lensZoom       = GetFloat("Scope", "LensZoom", 4.0f);
+    cfg.lensEyebox     = GetFloat("Scope", "LensEyebox", 0.03f);
+    cfg.binocHand      = GetInt("Scope", "BinocularsInHand", 1);
+    cfg.binocZoom      = GetFloat("Scope", "BinocularsZoom", 6.0f);
+    if (cfg.binocZoom < 1) cfg.binocZoom = 1;
+    if (cfg.binocZoom > 12) cfg.binocZoom = 12;
+    cfg.binocSteady    = GetFloat("Scope", "BinocularsSteady", 0.12f);
+    cfg.lensReach      = GetFloat("Scope", "LensReach", 0.45f);
+    if (cfg.lensZoom < 1.0f) cfg.lensZoom = 1.0f;
+    if (cfg.lensZoom > 12.0f) cfg.lensZoom = 12.0f;
+    if (cfg.lensEyebox < 0.005f) cfg.lensEyebox = 0.005f;
+    if (cfg.lensReach < 0.1f) cfg.lensReach = 0.1f;
     cfg.hud.menuWidth  = GetFloat("HUD", "MenuWidth", cfg.hud.menuWidth);
     cfg.traceCmds   = GetInt("Debug", "TraceCommands", 0);
     cfg.fakeHmd     = GetInt("Debug", "FakeHeadset", 0);
@@ -393,6 +418,8 @@ static void LoadConfig(void)
     cfg.fakeHead[0]  = GetFloat("Debug", "FakeHeadForward", 0.0f);
     cfg.fakeHead[1]  = GetFloat("Debug", "FakeHeadLeft", 0.0f);
     cfg.fakeHead[2]  = GetFloat("Debug", "FakeHeadUp", 0.0f);
+    cfg.fakeAim[0]   = GetFloat("Debug", "FakeAimDistance", 0.35f);
+    cfg.fakeAim[1]   = GetFloat("Debug", "FakeAimLeft", 0.0f);
     cfg.fakeHeadYaw  = GetFloat("Debug", "FakeHeadYaw", 0.0f);
     cfg.fakeLost     = GetFloat("Debug", "FakeHeadLost", 0.0f);
     cfg.weaponInHand = GetInt("Controllers", "WeaponInHand", 1);
@@ -628,7 +655,7 @@ static void  Cross(const float a[3], const float b[3], float o[3])
 enum { MODE_OFF, MODE_SBS, MODE_VR };
 // TGT_HUDK: the HUD bound as it is (not cleared); TGT_FULLK: the full-view texture, TGT_COMP: the compass's, each cleared at its
 // first use in a frame
-enum { TGT_WINDOW, TGT_EYE0, TGT_EYE1, TGT_HUD, MARK_WORLD_BEGIN = 5, MARK_WORLD_END, TGT_HUDK = 9, TGT_FULLK, TGT_COMP };   // backend targets / markers
+enum { TGT_WINDOW, TGT_EYE0, TGT_EYE1, TGT_HUD, MARK_WORLD_BEGIN = 5, MARK_WORLD_END, TGT_HUDK = 9, TGT_FULLK, TGT_COMP, TGT_LENS };   // backend targets / markers
 #define MARKER_MAGIC 0x56523200
 
 static int        g_mode;               // this frame (decided at BeginFrame)
@@ -656,8 +683,8 @@ static int        g_pitchOffsetInit, g_pitchSampled;
 static DWORD      g_nextXrTry;
 
 // D3D9 side of the targets
-static IDirect3DTexture9 *g_eyeTex[2], *g_hudTex, *g_fullTex, *g_compTex;   // g_compTex: the compass of the forearm (compass.h)
-static IDirect3DSurface9 *g_eyeSurf[2], *g_eyeDepth[2], *g_hudSurf, *g_fullSurf, *g_compSurf;
+static IDirect3DTexture9 *g_eyeTex[2], *g_hudTex, *g_fullTex, *g_compTex, *g_lensTex;   // g_compTex: the compass of the forearm (compass.h), g_lensTex: the scope's picture (scope.h)
+static IDirect3DSurface9 *g_eyeSurf[2], *g_eyeDepth[2], *g_hudSurf, *g_fullSurf, *g_compSurf, *g_lensSurf, *g_lensMS, *g_lensMSDepth;
 static IDirect3DSurface9 *g_hudCopy;   // the HUD image while the objectives are inset (InsetHud)
 static IDirect3DSurface9 *g_eyeMS[2], *g_eyeMSDepth[2];   // [VR] MSAA: each eye drawn multisampled, resolved into g_eyeSurf
 static int        g_eyeW, g_eyeH, g_hudW, g_hudH;   // texture sizes
@@ -701,6 +728,11 @@ static void ReleaseTargets(void)
     if (g_hudCopy) IDirect3DSurface9_Release(g_hudCopy);
     if (g_compSurf) IDirect3DSurface9_Release(g_compSurf);
     if (g_compTex) IDirect3DTexture9_Release(g_compTex);
+    if (g_lensMS) IDirect3DSurface9_Release(g_lensMS);
+    if (g_lensMSDepth) IDirect3DSurface9_Release(g_lensMSDepth);
+    if (g_lensSurf) IDirect3DSurface9_Release(g_lensSurf);
+    if (g_lensTex) IDirect3DTexture9_Release(g_lensTex);
+    g_lensMS = g_lensMSDepth = g_lensSurf = NULL; g_lensTex = NULL;
     for (i = 0; i < 2; i++) {
         if (g_eyeMS[i]) IDirect3DSurface9_Release(g_eyeMS[i]);
         if (g_eyeMSDepth[i]) IDirect3DSurface9_Release(g_eyeMSDepth[i]);
@@ -718,6 +750,16 @@ static int OpenTexture(int w, int h, HANDLE share, IDirect3DTexture9 **tex, IDir
                                                   tex, share ? &hnd : NULL);
     if (FAILED(hr)) { Log("render target %dx%d (%s) failed: %08x", w, h, share ? "shared" : "local", hr); return 0; }
     IDirect3DTexture9_GetSurfaceLevel(*tex, 0, surf);
+    return 1;
+}
+
+// The scope's picture is seen several times smaller than it is drawn: with its smaller copies (made by the driver each time it is
+// drawn), or thin lines fall between the pixels and it shimmers.
+static int OpenLensTexture(int w, int h)
+{
+    HRESULT hr = IDirect3DDevice9Ex_CreateTexture(g_dev, w, h, 0, D3DUSAGE_RENDERTARGET | D3DUSAGE_AUTOGENMIPMAP, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &g_lensTex, NULL);
+    if (FAILED(hr)) { Log("scope texture %dx%d failed: %08x", w, h, hr); return 0; }
+    IDirect3DTexture9_GetSurfaceLevel(g_lensTex, 0, &g_lensSurf);
     return 1;
 }
 
@@ -762,6 +804,16 @@ static int CreateTargets(int vr)
     if (vr && !OpenTexture(hw, hh, vr == 1 ? XR_FullShareHandle() : NULL, &g_fullTex, &g_fullSurf)) { g_fullTex = NULL; g_fullSurf = NULL; }
     // optional too: without it no compass on the arm. The HUD's size: the 2D's pixels go by it
     if (vr && cfg.armCompass && !OpenTexture(hw, hh, NULL, &g_compTex, &g_compSurf)) { g_compTex = NULL; g_compSurf = NULL; }
+    // the scope's picture: that size too, the world's pixels go by the window's. Multisampled as the eyes are
+    if (vr && (cfg.scopeLens || cfg.binocHand) && !OpenLensTexture(hw, hh)) { g_lensTex = NULL; g_lensSurf = NULL; }
+    if (g_lensSurf && g_eyeMS[0]) {
+        D3DMULTISAMPLE_TYPE type = (D3DMULTISAMPLE_TYPE)cfg.msaa;
+        if (FAILED(IDirect3DDevice9Ex_CreateRenderTarget(g_dev, hw, hh, D3DFMT_A8R8G8B8, type, 0, FALSE, &g_lensMS, NULL))) g_lensMS = NULL;
+        else if (FAILED(IDirect3DDevice9Ex_CreateDepthStencilSurface(g_dev, hw, hh, D3DFMT_D24S8, type, 0, TRUE, &g_lensMSDepth, NULL))) {
+            IDirect3DSurface9_Release(g_lensMS);
+            g_lensMS = g_lensMSDepth = NULL;
+        }
+    }
     g_eyeW = w; g_eyeH = h; g_hudW = hw; g_hudH = hh;
     g_targetsVR = vr;
     Log("targets: eyes %dx%d, HUD %dx%d (%s)", w, h, hw, hh, vr == 1 ? "headset" : vr == 2 ? "fake headset" : "side by side");
@@ -830,6 +882,12 @@ static void BE_SetTarget(int t)
             IDirect3DDevice9Ex_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET, 0x00000000, 1.0f, 0);
         g_beCompFilled = 1;
         break;
+    case TGT_LENS:
+        if (!g_lensSurf) return;
+        if (g_lensMS) BE_Bind(g_lensMS, g_lensMSDepth, g_hudW, g_hudH);
+        else BE_Bind(g_lensSurf, g_rtSaved.depth, g_hudW, g_hudH);
+        IDirect3DDevice9Ex_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0xff000000, 1.0f, 0);
+        break;
     case TGT_HUDK:
         if (!g_hudSurf) return;
         BE_Bind(g_hudSurf, g_rtSaved.depth, g_hudW, g_hudH);
@@ -862,7 +920,7 @@ static int           g_stereoReady;     // this frame's world view has eyes to r
 static cod2_refdef_t g_scopeRef;        // the game's own zoomed view of this frame
 static int           g_scopeWanted;     // ... to be drawn this frame
 static int           g_scopeDrawn;      // the backend drew it this frame (for the HUD screen's placement)
-static int           g_bePass;          // 0, 1 (left eye), 2 (right eye)
+static int           g_bePass;          // 0, 1 (left eye), 2 (right eye), 3 (the game's zoom), 4 (the scope's picture: before the eyes)
 static BYTE         *g_replayStart;
 
 static void SetupViewParms(BYTE *vp, cod2_refdef_t *fd)
@@ -914,10 +972,10 @@ static int EyePoint(const float p[3], float o[4])
 }
 
 // The state for the mod's own triangles over an eye's picture (coloured vertices, depth tested and written); NULL = not that eye's.
+static IDirect3DStateBlock9 *MadeDrawBegin(DWORD *cull);
 static IDirect3DStateBlock9 *EyeDrawBegin(int eye, DWORD *cull)
 {
     IDirect3DSurface9 *rt = NULL, *ds = NULL;
-    IDirect3DStateBlock9 *sb = NULL;
     IDirect3DDevice9Ex *d = g_dev;
     int ok;
     IDirect3DDevice9Ex_GetRenderTarget(d, 0, &rt);
@@ -929,7 +987,15 @@ static IDirect3DStateBlock9 *EyeDrawBegin(int eye, DWORD *cull)
     }
     if (rt) IDirect3DSurface9_Release(rt);
     if (ds) IDirect3DSurface9_Release(ds);
-    if (!ok || FAILED(IDirect3DDevice9Ex_CreateStateBlock(d, D3DSBT_ALL, &sb))) return NULL;
+    return ok ? MadeDrawBegin(cull) : NULL;
+}
+
+// ... over whatever is bound.
+static IDirect3DStateBlock9 *MadeDrawBegin(DWORD *cull)
+{
+    IDirect3DStateBlock9 *sb = NULL;
+    IDirect3DDevice9Ex *d = g_dev;
+    if (FAILED(IDirect3DDevice9Ex_CreateStateBlock(d, D3DSBT_ALL, &sb))) return NULL;
     IDirect3DDevice9Ex_GetRenderState(d, D3DRS_CULLMODE, cull);
     IDirect3DDevice9Ex_SetVertexShader(d, NULL);
     IDirect3DDevice9Ex_SetPixelShader(d, NULL);
@@ -986,7 +1052,10 @@ static void DrawCue(int eye)
     EyeDrawEnd(sb, cull);
 }
 
+static int BinocularsUp(void);
+static void DrawBinocFront(int eye);
 #include "compass.h"
+#include "scope.h"
 
 static void SideBySideComposite(void)
 {
@@ -1013,12 +1082,21 @@ static void __cdecl hk_CmdViewport(BYTE **ctx)
         if (MEM(int, GFX(GFX_tess_pendingA)) || MEM(int, GFX(GFX_tess_pendingB))) ((PFN_Void)GFX(GFX_RB_EndTessSurface))();
         if (m == MARK_WORLD_BEGIN) {
             if (!g_stereoReady || !g_eyeSurf[0]) return;
-            g_bePass = 1;
             g_replayStart = *ctx;
+            if (g_lens.on) { g_bePass = 4; LensBegin(); return; }
+            g_bePass = 1;
             BE_SetTarget(TGT_EYE0);
             SetEyeView(0);
+        } else if (m == MARK_WORLD_END && g_bePass == 4) {
+            // the scope's picture is done: the eyes now, from the start
+            LensEnd();
+            g_bePass = 1;
+            BE_SetTarget(TGT_EYE0);
+            SetEyeView(0);
+            ctx[0] = g_replayStart;
+            ((int *)ctx)[1] = 0;
         } else if (m == MARK_WORLD_END) {
-            if (g_bePass == 1 || g_bePass == 2) { DrawCompass(g_bePass - 1); DrawCue(g_bePass - 1); }
+            if (g_bePass == 1 || g_bePass == 2) { DrawBinocFront(g_bePass - 1); DrawLens(g_bePass - 1); DrawCompass(g_bePass - 1); DrawCue(g_bePass - 1); }
             if (g_bePass == 1) {
                 if (g_eyeMS[0]) IDirect3DDevice9Ex_StretchRect(g_dev, g_eyeMS[0], NULL, g_eyeSurf[0], NULL, D3DTEXF_NONE);   // MSAA: resolved
                 g_bePass = 2;
@@ -1504,8 +1582,8 @@ int VR_FakeAim(float hand[3])
     DWORD t = GetTickCount() - g_aimSince;
     float side[2];
     SightLine(side);
-    hand[0] = g_eyes[0].pos[0] + 0.35f;
-    hand[1] = g_eyes[0].pos[1] - side[0];
+    hand[0] = g_eyes[0].pos[0] + cfg.fakeAim[0];
+    hand[1] = g_eyes[0].pos[1] - side[0] + cfg.fakeAim[1];
     hand[2] = g_eyes[0].pos[2] - side[1];
     return !g_aimName[0] || t < 2000 ? 0 : t < 2300 ? 1 : 2;
 }
@@ -1537,6 +1615,32 @@ static void AimProbe(BYTE *dobj, const vr_pose_t *gun, const float hand[3], cons
     g_aimDone++;
 }
 
+// What the arms go by whatever the hand holds: the settings, the free hand's grip and fingers, the time since the last frame.
+static void ArmsCommon(arms_in_t *a, int gunHand)
+{
+    static LARGE_INTEGER last;
+    LARGE_INTEGER now, freq;
+    a->follow = cfg.offFollow;
+    memcpy(a->freeAngles, cfg.freeAngles, sizeof(a->freeAngles));
+    Controls_HandInput(1 - gunHand, &a->offGrip, &a->offTrigger);
+    a->offFingers = cfg.fingerTracking ? Controls_Fingers(1 - gunHand) : NULL;
+    a->probe = g_fakeHands && g_fakeHands != 7 && g_fakeHands != 9 ? FakeShot() : 0;
+    a->worldScale = cfg.worldScale;
+    a->shoulderDown = cfg.shoulder[0];
+    a->shoulderSide = cfg.shoulder[1];
+    a->shoulderBack = cfg.shoulder[2];
+    a->armLength = cfg.armLength > 0 ? cfg.armLength : 0.36f * 60.0f / cfg.worldScale;   // the soldier's eye height (60 units)
+    memcpy(a->offHand, cfg.offHand, sizeof(a->offHand));
+    memcpy(a->offHandAngles, cfg.offHandAngles, sizeof(a->offHandAngles));
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    a->dt = last.QuadPart ? (float)((double)(now.QuadPart - last.QuadPart) / (double)freq.QuadPart) : 0.0f;
+    if (a->dt > 0.1f) a->dt = 0.1f;
+    last = now;
+}
+
+#include "binoc.h"
+
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
 {
     const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
@@ -1552,6 +1656,8 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     float domPos[3], domAxis[3][3];   // the gun hand's own controller, when it is not on the gun
     int domValid = 0;
     Controls_GunDrawn();
+    if (BinocWeapon(ent)) return;
+    Proxy_SetScale(0, 1, NULL);
     if (g_mode != MODE_VR || !GunPose(&gun)) { Proxy_SetMirrorGun(0); return; }
     if (fabsf(Dot(rd->viewaxis[0], rd->viewaxis[0]) - 1.0f) > 0.05f) return;   // not a view (should not happen)
     inLeft = !Controls_DominantHand();
@@ -1658,13 +1764,20 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         }
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 0, &r);
         if (w > 0 && w < 256 && Controls_GrenadeHand() < 0) Reload_PoseWeapon(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), &r);
+        if (w > 0 && w < 256 && Controls_GrenadeHand() < 0 && gunIn != GUN_AWAY) {
+            // the scope looks from where the shots start (VR_BulletFromGun), along the barrel as they go
+            float from[3], f;
+            ShotOrigin(&gun, from);
+            TrackingToWorld(from, base, body, g_lens.from);
+            f = WorldTrace(base, g_lens.from, 0, MASK_SHOT, NULL, NULL);
+            if (f < 1.0f) for (i = 0; i < 3; i++) g_lens.from[i] = base[i] + (g_lens.from[i] - base[i]) * (f > 0.05f ? f - 0.05f : 0.0f);
+            PlaceLens(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), ViewWeaponName(), org, (const float (*)[3])ax, (const float (*)[3])hax);
+        }
     }
     if (cfg.armBones && !ArmsHidden()) {
         // the soldier's arms from the player's shoulders to the hands (arms.c)
         arms_in_t a;
         vr_pose_t off;
-        static LARGE_INTEGER last;
-        LARGE_INTEGER now, freq;
         int w = ViewWeaponIndex(), gunHand = inLeft ? 0 : 1;   // the model's right arm: the hand that holds the gun or the grenade
         memset(&a, 0, sizeof(a));
         TrackingToWorld(g_head.pos, base, body, a.eye);
@@ -1712,24 +1825,8 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         }
         a.rightHanded = gunHand;
         a.gun = ViewWeaponName();
-        a.follow = cfg.offFollow;
+        ArmsCommon(&a, gunHand);
         a.support = a.follow && Controls_Support() && Controls_GrenadeHand() < 0;
-        memcpy(a.freeAngles, cfg.freeAngles, sizeof(a.freeAngles));
-        Controls_HandInput(1 - gunHand, &a.offGrip, &a.offTrigger);
-        a.offFingers = cfg.fingerTracking ? Controls_Fingers(1 - gunHand) : NULL;
-        a.probe = g_fakeHands && g_fakeHands != 7 ? FakeShot() : 0;
-        a.worldScale = cfg.worldScale;
-        a.shoulderDown = cfg.shoulder[0];
-        a.shoulderSide = cfg.shoulder[1];
-        a.shoulderBack = cfg.shoulder[2];
-        a.armLength = cfg.armLength > 0 ? cfg.armLength : 0.36f * 60.0f / cfg.worldScale;   // the soldier's eye height (60 units)
-        memcpy(a.offHand, cfg.offHand, sizeof(a.offHand));
-        memcpy(a.offHandAngles, cfg.offHandAngles, sizeof(a.offHandAngles));
-        QueryPerformanceCounter(&now);
-        QueryPerformanceFrequency(&freq);
-        a.dt = last.QuadPart ? (float)((double)(now.QuadPart - last.QuadPart) / (double)freq.QuadPart) : 0.0f;
-        if (a.dt > 0.1f) a.dt = 0.1f;
-        last = now;
         if (w > 0 && w < 256) Arms_Pose(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, &a);
         if (a.cue) PinCue(a.cue, a.pin);
         {
@@ -2565,7 +2662,7 @@ static __declspec(naked) void hk_FireWeapon(void)
     }
 }
 
-// The call 0x4b6ecc of CG_AddViewWeapon: entity in ESI, playerState the first argument.
+// The call 0x4b6ecc of CG_AddViewWeapon: entity in ESI, playerState the first argument, the third one: is the weapon drawn.
 static __declspec(naked) void hk_AddPlayerWeapon(void)
 {
     __asm {
@@ -2575,6 +2672,11 @@ static __declspec(naked) void hk_AddPlayerWeapon(void)
         push esi
         call FixViewWeapon
         add esp, 8
+        call VR_BinocHand
+        test eax, eax
+        js asked
+        mov dword ptr [esp + 44], 1     // drawn: the game leaves them out while its flat picture is up
+    asked:
         popad
         mov eax, ADDR_CG_AddPlayerWeapon
         jmp eax
@@ -2598,7 +2700,7 @@ static void RenderStereo(cod2_refdef_t *fd)
     int k, i;
 
     if (g_mode == MODE_VR) UpdateHeadPush(saved.vieworg, saved.viewaxis);
-    g_scopeWanted = g_mode == MODE_VR && cfg.scopeView && saved.fov_x > 1.0f && saved.fov_x < cfg.scopeMaxFov;
+    g_scopeWanted = g_mode == MODE_VR && VR_BinocHand() < 0 && cfg.scopeView && saved.fov_x > 1.0f && saved.fov_x < cfg.scopeMaxFov;
     if (g_scopeWanted) {
         static int logged;
         g_scopeRef = saved;
@@ -2623,6 +2725,7 @@ static void RenderStereo(cod2_refdef_t *fd)
             for (i = 0; i < 3; i++) r->vieworg[i] += r->viewaxis[1][i] * shift;
         }
     }
+    LensFrame(&saved);
     *fd = g_eyeRef[0];
     for (i = 0; i < 3; i++) fd->vieworg[i] = 0.5f * (g_eyeRef[0].vieworg[i] + g_eyeRef[1].vieworg[i]);
     if (g_mode == MODE_VR) {
@@ -2716,7 +2819,7 @@ static int BinocularsUp(void)
 {
     static int was;
     int up = g_mode == MODE_VR && InLevel() && (MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_BINOCULARS) != 0;
-    if (up != was) { was = up; Log("binoculars: %s", up ? "up (aimed with the head, their view at the eyes)" : "down"); }
+    if (up != was) { was = up; Log("binoculars: %s", !up ? "down" : VR_BinocHand() >= 0 ? "up, in the hand" : "up (aimed with the head, their view at the eyes)"); }
     return up;
 }
 
@@ -2736,6 +2839,19 @@ int VR_ScopedWeapon(void)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
+}
+
+// ... and is looked through instead ([Scope] Lens): nothing to press.
+int VR_ScopeLens(void)
+{
+    return cfg.scopeLens && g_lensTex && VR_ScopedWeapon() && LensOf(ViewWeaponName()) != NULL;
+}
+
+int VR_BinocHand(void)
+{
+    if (!cfg.binocHand || !g_lensTex || !cfg.weaponInHand || g_mode != MODE_VR || !InLevel() ||
+        !(MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_BINOCULARS)) return -1;
+    return Controls_Active() ? Controls_BinocHand() : -1;
 }
 
 static int BinocularsZoomed(void)
@@ -2772,6 +2888,9 @@ static void UpdateViewAngles(void)
         float hy = RAD(YawOf(g_head.axis[0]));
         dir[0] = cosf(hy) * 0.6428f; dir[1] = sinf(hy) * 0.6428f; dir[2] = 0.766f;
         hand = g_aimHand;
+    } else if (VR_BinocHand() >= 0 && BinocAim(dir)) {
+        // the binoculars in the hand: where they point, so that the spotted place is the middle of their picture
+        hand = g_aimHand;
     } else if (BinocularsUp() || (Controls_GunIn() == GUN_AWAY && (Controls_ThrowByHand() || !Controls_ThrowDir(throwDir)))) {
         // the binoculars, or no gun in the hands: where the head looks (the spotting scripts aim along the view)
         for (i = 0; i < 3; i++) dir[i] = g_head.axis[0][i];
@@ -2805,6 +2924,7 @@ static void UpdateViewAngles(void)
         // the game's crosshair is in the middle of the HUD screen, which follows the head: with the
         // gun aiming it would lie (you aim with the gun's own sights, or [Controllers] Crosshair)
         Controls_Command(hand ? "cg_drawCrosshair 0\n" : "cg_drawCrosshair 1\n");
+        Controls_Command("player_toggleBinoculars 0\n");   // up while the grip holds them; the game's default is a press for up, one for down
         g_aimYawPrev = yaw;
         g_aimYawInit = 1;
         g_aimHand = hand;
@@ -2931,6 +3051,10 @@ static void __cdecl hk_StretchPic(float x, float y, float w, float h, float s0, 
                                   const float *color, void *material)
 {
     int ui = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0;
+    if (VR_BinocHand() >= 0) {   // the flat view's picture and its four black sides, all of this material
+        const char *n = MaterialName(material);
+        if (n && !_stricmp(n, "binocular_overlay")) return;
+    }
     if (g_deathFrame) { orig_StretchPic(x, y, w, h, s0, t0, s1, t1, color, material); return; }   // to the HUD, not shown
     if (g_mode == MODE_VR && g_fullSurf && x <= 1 && y <= 1 &&
         ((x + w >= g_winW - 1 && y + h >= g_winH - 1) || (x + w >= 639 && y + h >= 479 && x + w <= 641))) {
@@ -4150,10 +4274,20 @@ static void SteadyGun(BYTE *d)
     if (was) Log("gun sway: none for %s (was %d)", MEM(const char *, d) ? MEM(const char *, d) : "?", was);
 }
 
+// The binoculars held in the hand: the flat game's own swing of its view through them moved the picture, and the world with it.
+static void SteadyBinoculars(BYTE *d)
+{
+    static const char *const names[] = { "adsIdleAmount", "hipIdleAmount", "adsViewBobMult" };
+    static int ofs[3], known;
+    int i;
+    if (!known) for (known = 1, i = 0; i < 3; i++) ofs[i] = WeaponField(names[i]);
+    for (i = 0; i < 3; i++) if (ofs[i] > 0 && MEM(float, d + ofs[i]) != 0) MEM(float, d + ofs[i]) = 0;
+}
+
 static void WeaponTweaks(void)
 {
     int i, n, k;
-    if ((cfg.gunSway && !cfg.grenadeHold && !cfg.hipAccuracy && !cfg.instantAds && cfg.drawTime <= 0) || !InLevel()) return;
+    if ((cfg.gunSway && !cfg.binocHand && !cfg.grenadeHold && !cfg.hipAccuracy && !cfg.instantAds && cfg.drawTime <= 0) || !InLevel()) return;
     __try {
         n = MEM(int, ADDR_bg_numWeapons);
         if (n > 128) n = 128;
@@ -4176,6 +4310,7 @@ static void WeaponTweaks(void)
                 if (!cfg.gunSway) SteadyGun(d);
             }
             if (!cfg.gunSway && type == WEAPTYPE_BULLET) SteadyGun(d);
+            if (cfg.binocHand && type == 3) SteadyBinoculars(d);
             if (cfg.hipAccuracy && type == WEAPTYPE_BULLET) {
                 float ads = MEM(float, d + WEAPDEF_OFS_adsSpread), *hip = (float *)(d + WEAPDEF_OFS_hipSpreadStandMin);
                 if (hip[3] != ads || hip[9] != 0) {   // not done yet (Max, MoveAdd)
@@ -4361,6 +4496,16 @@ static void SaveFakeShot(void)
     if (!g_shotStep || !g_worldThisFrame || !g_eyeSurf[0]) return;
     _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, g_shotStep - 1);
     SaveSurface(g_eyeSurf[0], g_eyeW, g_eyeH, path);
+    if (g_fakeHands == 9) {   // the binoculars: the other eye and the HUD too
+        _snprintf(path, sizeof(path), "%s.%d.right.bmp", g_userIni, g_shotStep - 1);
+        SaveSurface(g_eyeSurf[1], g_eyeW, g_eyeH, path);
+        _snprintf(path, sizeof(path), "%s.%d.hud.bmp", g_userIni, g_shotStep - 1);
+        if (g_hudSurf) SaveSurface(g_hudSurf, g_hudW, g_hudH, path);
+    }
+    if ((g_fakeHands == 7 || g_fakeHands == 9) && g_lens.on) {   // what the scope shows
+        _snprintf(path, sizeof(path), "%s.%d.lens.bmp", g_userIni, g_shotStep - 1);
+        SaveSurface(g_lensSurf, g_hudW, g_hudH, path);
+    }
     if (g_fakeHands == 8) {   // the compass: the HUD and its own picture too
         _snprintf(path, sizeof(path), "%s.%d.hud.bmp", g_userIni, g_shotStep - 1);
         if (g_hudSurf) SaveSurface(g_hudSurf, g_hudW, g_hudH, path);
@@ -4546,7 +4691,7 @@ static void BeforePresentWork(void)
     if (MenuActive()) {
         hud.width = cfg.hud.menuWidth;
         if (!cfg.menuFollowsHead && g_menuPlaced) { hud.posed = 1; hud.pose = g_menuPose; }
-    } else if (g_scopeDrawn || BinocularsZoomed()) {
+    } else if (g_scopeDrawn || (BinocularsZoomed() && VR_BinocHand() < 0)) {
         // the binoculars' view (the game's overlay over the HUD) at the eyes, head-locked, filling the sight
         hud.posed = 0;
         hud.width = cfg.scopeWidth;
@@ -4635,7 +4780,7 @@ static void AfterPresentWork(void)
         RecenterAtStart();
         UpdatePhysicalCrouch();
         UpdateViewAngles();
-    }
+    } else if (g_targetsVR == 2 && g_fakeHands == 9 && g_lastWorld && InLevel()) UpdateViewAngles();   // the binoculars: aimed as they point
 }
 
 void VR_BeforePresent(void) { RunOnBigStack(BeforePresentWork); }
@@ -4833,6 +4978,7 @@ void VR_DeviceCreated(IDirect3DDevice9Ex *dev, const D3DPRESENT_PARAMETERS *pp)
     memset(g_eyeTex, 0, sizeof(g_eyeTex)); memset(g_eyeSurf, 0, sizeof(g_eyeSurf)); memset(g_eyeDepth, 0, sizeof(g_eyeDepth));
     memset(g_eyeMS, 0, sizeof(g_eyeMS)); memset(g_eyeMSDepth, 0, sizeof(g_eyeMSDepth));
     g_hudTex = NULL; g_hudSurf = NULL; g_fullTex = NULL; g_fullSurf = NULL; g_hudCopy = NULL; g_compTex = NULL; g_compSurf = NULL;
+    g_lensTex = NULL; g_lensSurf = NULL; g_lensMS = NULL; g_lensMSDepth = NULL;
     ReleaseTargets();
     if (XR_Ready()) RunOnBigStack(XR_Shutdown);
     g_beTarget = TGT_WINDOW;

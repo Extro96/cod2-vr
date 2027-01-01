@@ -33,6 +33,11 @@
 #define ADDR_CL_FinishMove_call    0x00409e27
 #define USERCMD_forwardmove        0x18         // signed char (CL_KeyMove 0x409688)
 #define USERCMD_rightmove          0x19
+#define USERCMD_buttons            0x04         // int
+// The aim button: set by the client too while the weapon state is 0x13 / 0x14, the binoculars up (0x4095d2). In the move (0x50bd17) it
+// gives pm_flags 0x100, the aimed walk, x 0.4 (0x508215). The binoculars stay up without it (0x4dd044 goes by the state).
+#define BUTTON_ADS                 0x1000
+#define PMF_PRONE                  0x1
 // The view weapon. CG_AddViewWeapon (0x4b6d80, the only reader of cg_gun_x/y/z besides their
 // registration: cvar_t* at 0xf569d4 / 0xf48b58 / 0xf56994) builds an entity on its stack -
 // axis[3][3] at +0x14 (forward, left, up), origin at +0x3c - from the view, cg_gun_* and the
