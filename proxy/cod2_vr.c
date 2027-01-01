@@ -4737,6 +4737,10 @@ static int InstallHooks(void)
     // the pieces of the game's HUD (compass.h; the same)
     if (MEM(BYTE, ADDR_CG_OwnerDraw_call) == 0xE8 && ADDR_CG_OwnerDraw_call + 5 + MEM(DWORD, ADDR_CG_OwnerDraw_call + 1) != (DWORD)hk_OwnerDraw)
         PatchCall(ADDR_CG_OwnerDraw_call, ADDR_CG_OwnerDraw, hk_OwnerDraw);
+    // a vehicle's sight in the middle of the HUD (the same)
+    if (MEM(BYTE, ADDR_CG_DrawVehicleReticle_call) == 0xE8 &&
+        ADDR_CG_DrawVehicleReticle_call + 5 + MEM(DWORD, ADDR_CG_DrawVehicleReticle_call + 1) != (DWORD)hk_VehicleReticle)
+        PatchCall(ADDR_CG_DrawVehicleReticle_call, ADDR_CG_DrawVehicleReticle, hk_VehicleReticle);
     // weapons picked up (the same)
     if (MEM(BYTE, ADDR_Pickup_Weapon_call) == 0xE8 && ADDR_Pickup_Weapon_call + 5 + MEM(DWORD, ADDR_Pickup_Weapon_call + 1) != (DWORD)hk_PickupWeapon)
         PatchCall(ADDR_Pickup_Weapon_call, ADDR_Pickup_Weapon, hk_PickupWeapon);

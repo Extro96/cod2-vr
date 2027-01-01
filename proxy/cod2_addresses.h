@@ -327,17 +327,21 @@
 #define PS_OFS_vehicle             0x568
 #define EF_VEHICLE                 0x20000
 #define EF_VEHICLE_RIDER           0x80000
-// CG_DObjGetWorldTag: eax = the bone's name (script string id), ecx = the entity's DObj; cdecl (centity, float out[4][3]: origin,
-// forward, left, up); 0 = no such bone. The DObjs: 0x74c200 + index * 100, the index of entity n: short [0x77f480 + n * 2].
+// CG_DObjGetWorldTag: eax = the bone's name (script string id), ecx = the entity's DObj; cdecl (centity, float out[3]: where it
+// is in the world); 0 = no such bone. It works the skeleton out. The DObjs: 0x74c200 + index * 100, the index of entity n: short [0x77f480 + n * 2].
 #define ADDR_CG_DObjGetWorldTag    0x004abb20
 #define ADDR_cg_entities           0x00f7eb80
 #define CENT_SIZE                  0x184
+#define CENT_OFS_lerpAngles        0x154        // the place at +0x148
 #define ADDR_dobjs                 0x0074c200
 #define DOBJ_SIZE                  100
 #define ADDR_cg_dobjIndex          0x0077f480
 #define ADDR_tag_flash             0x01c7f14a   // u16 script string ids
 #define ADDR_tag_body              0x01c7f16c
 #define ADDR_tag_barrel            0x01c7f170
+// A vehicle's sight, in the middle of the HUD (no arguments).
+#define ADDR_CG_DrawVehicleReticle 0x004bd000
+#define ADDR_CG_DrawVehicleReticle_call 0x004bd7ac
 // The script's getKeyBinding() asks 0x4cdb30 (cdecl: command, char out[2][0x80]: the two keys' names, returns how many) and makes
 // localized string references of them. Called at 0x4ecdaa there, and by the key binding text at 0x4cdbfe.
 #define ADDR_Key_GetBindingNames   0x004cdb30

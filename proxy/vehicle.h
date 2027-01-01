@@ -21,17 +21,17 @@ int VR_Vehicle(void)
     return (flags & EF_VEHICLE) && !(flags & EF_VEHICLE_RIDER) && n > 0 && n < ENTITYNUM_WORLD ? n : 0;
 }
 
-// A bone of an entity as the cgame draws it: origin, then forward, left, up. 0 = no such bone.
-static int EntityTag(int ent, int tag, float m[4][3])
+// A bone of an entity as the cgame draws it: where it is, and the way its x axis points. 0 = no such bone.
+static int EntityTag(int ent, int tag, float at[3], float fwd[3])
 {
     DWORD fn = ADDR_CG_DObjGetWorldTag;
-    BYTE *cent = (BYTE *)ADDR_cg_entities + ent * CENT_SIZE, *dobj;
-    int idx = MEM(short, ADDR_cg_dobjIndex + ent * 2), ok = 0;
+    BYTE *cent = (BYTE *)ADDR_cg_entities + ent * CENT_SIZE, *dobj, *skel;
+    int idx = MEM(short, ADDR_cg_dobjIndex + ent * 2), ok = 0, m, b, n, base = 0;
     if (idx <= 0 || MEM(short, cent + CENT_OFS_number) != ent) return 0;
     dobj = (BYTE *)ADDR_dobjs + idx * DOBJ_SIZE;
     __try {
         __asm {
-            push m
+            push at
             push cent
             mov eax, tag
             mov ecx, dobj
@@ -39,12 +39,35 @@ static int EntityTag(int ent, int tag, float m[4][3])
             add esp, 8
             mov ok, eax
         }
+        if (!ok || !(skel = MEM(BYTE *, dobj + DOBJ_OFS_skel))) return 0;
+        // the same bone in the skeleton it has just worked out, for its direction
+        for (m = 0; m < MEM(BYTE, dobj + DOBJ_OFS_numModels); m++, base += n) {
+            const BYTE *parts = MEM(const BYTE *, MEM(DWORD, dobj + DOBJ_OFS_models + m * 4));
+            const WORD *names = MEM(const WORD *, MEM(DWORD, parts + 4));
+            n = MEM(short, parts);
+            for (b = 0; b < n && names[b] != tag; b++) ;
+            if (b < n) {
+                const float *q = (const float *)(skel + SKEL_OFS_mats + (base + b) * 0x20), s = q[7];   // x y z w, place, 2 / its square
+                const float *ang = (const float *)(cent + CENT_OFS_lerpAngles);
+                float v[3], p = RAD(ang[PITCH]), r = RAD(ang[2]), x, y, z;
+                v[0] = 1 - s * (q[1] * q[1] + q[2] * q[2]);
+                v[1] = s * (q[0] * q[1] + q[2] * q[3]);
+                v[2] = s * (q[0] * q[2] - q[1] * q[3]);
+                // turned as the entity is: roll, pitch, yaw
+                y = v[1] * cosf(r) - v[2] * sinf(r);
+                z = v[1] * sinf(r) + v[2] * cosf(r);
+                x = v[0] * cosf(p) + z * sinf(p);
+                v[2] = z * cosf(p) - v[0] * sinf(p);
+                v[0] = x; v[1] = y;
+                RotateZ(v, ang[YAW], fwd);
+                return 1;
+            }
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         static int told;
         if (!told) { told = 1; Log("vehicle: fault reading a bone of entity %d", ent); }
-        return 0;
     }
-    return ok;
+    return 0;
 }
 
 // Once per world frame, before the eyes are drawn: the barrel, and the compass on the free hand (no arm is drawn in a vehicle).
@@ -52,7 +75,7 @@ static void VehicleFrame(void)
 {
     static int was;
     int ent = VR_Vehicle(), i;
-    float m[4][3], end[3], f;
+    float end[3], f;
     g_veh.on = 0;
     if (ent != was) {
         was = ent;
@@ -60,15 +83,12 @@ static void VehicleFrame(void)
     }
     if (!ent) return;
     CompassOnHand(g_lastViewOrg, BodyYaw(g_lastViewFwd));
-    if (!EntityTag(ent, MEM(WORD, ADDR_tag_flash), m) && !EntityTag(ent, MEM(WORD, ADDR_tag_barrel), m)) return;
-    for (i = 0; i < 3; i++) {
-        g_veh.muzzle[i] = m[0][i];
-        g_veh.fwd[i] = m[1][i];
-        end[i] = m[0][i] + m[1][i] * VEHICLE_RANGE;
-    }
-    f = WorldTrace(m[0], end, ent, MASK_VEHICLE_AIM, NULL, NULL);
+    if (!EntityTag(ent, MEM(WORD, ADDR_tag_flash), g_veh.muzzle, g_veh.fwd) &&
+        !EntityTag(ent, MEM(WORD, ADDR_tag_barrel), g_veh.muzzle, g_veh.fwd)) return;
+    for (i = 0; i < 3; i++) end[i] = g_veh.muzzle[i] + g_veh.fwd[i] * VEHICLE_RANGE;
+    f = WorldTrace(g_veh.muzzle, end, ent, MASK_VEHICLE_AIM, NULL, NULL);
     if (!(f > 0 && f <= 1)) f = 1;
-    for (i = 0; i < 3; i++) g_veh.hit[i] = m[0][i] + (end[i] - m[0][i]) * f;
+    for (i = 0; i < 3; i++) g_veh.hit[i] = g_veh.muzzle[i] + (end[i] - g_veh.muzzle[i]) * f;
     g_veh.on = 1;
 }
 
@@ -99,6 +119,21 @@ static float AngleBetween(const float a[3], const float b[3])
     return DEG(acosf(c > 1 ? 1 : c < -1 ? -1 : c));
 }
 
+// The sight the flat game draws in the middle of its screen in a vehicle: in VR the barrel does not point there.
+static __declspec(naked) void hk_VehicleReticle(void)
+{
+    __asm {
+        cmp g_veh.on, 0
+        je orig
+        cmp cfg.vehicleMarks, 0
+        je orig
+        ret
+    orig:
+        mov eax, ADDR_CG_DrawVehicleReticle
+        jmp eax
+    }
+}
+
 // In place of the gun's crosshair (UpdateCrosshair): the barrel's mark, and a dot where the hand sends the turret until it is there.
 static void VehicleMarks(void)
 {
@@ -120,7 +155,7 @@ static void VehicleMarks(void)
         if (apart > 0.7f) VehicleMark(at, 2, cfg.crossSize * 0.6f);
     }
     if (cfg.fakeHmd && GetTickCount() >= next) {
-        float hull[4][3], at2[2][2], d[3];
+        float hullAt[3], hull[3], at2[2][2], d[3];
         int k;
         next = GetTickCount() + 250;
         for (k = 0; k < 2; k++) {   // where both are in the left eye's picture (0 .. 1 from its top left)
@@ -130,9 +165,9 @@ static void VehicleMarks(void)
             at2[k][0] = f > 1 ? (-Dot(d, e->viewaxis[1]) / f - g_eyes[0].tanLeft) / (g_eyes[0].tanRight - g_eyes[0].tanLeft) : -1;
             at2[k][1] = f > 1 ? (g_eyes[0].tanUp - Dot(d, e->viewaxis[2]) / f) / (g_eyes[0].tanUp - g_eyes[0].tanDown) : -1;
         }
-        if (!EntityTag(ent, MEM(WORD, ADDR_tag_body), hull)) memset(hull, 0, sizeof(hull));
+        if (!EntityTag(ent, MEM(WORD, ADDR_tag_body), hullAt, hull)) memset(hull, 0, sizeof(hull));
         Log("vehicle: eye %.0f %.0f %.0f, hull %.1f, barrel %.1f up %.1f, hand %.1f up %.1f, the marks %.1f deg apart, the shell's at %.0f m, body %.1f, picture %.3f %.3f and %.3f %.3f",
-            g_lastViewOrg[0], g_lastViewOrg[1], g_lastViewOrg[2], YawOf(hull[1]), YawOf(g_veh.fwd), -PitchOf(g_veh.fwd), YawOf(a), -PitchOf(a),
+            g_lastViewOrg[0], g_lastViewOrg[1], g_lastViewOrg[2], YawOf(hull), YawOf(g_veh.fwd), -PitchOf(g_veh.fwd), YawOf(g_lastViewFwd), -PitchOf(g_lastViewFwd),
             apart, sqrtf(Dot(b, b)) / cfg.worldScale, BodyYaw(g_lastViewFwd), at2[0][0], at2[0][1], at2[1][0], at2[1][1]);
     }
 }
