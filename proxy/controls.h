@@ -15,7 +15,9 @@ int  Controls_Install(void);   // stick movement into the usercmd
 void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h);
 int  Controls_InMenu(void);
 void Controls_TestCursor(int x, int y);   // diagnostics
-int  Controls_DominantHand(void);          // 1 = right, 0 = left
+int  Controls_DominantHand(void);          // the hand that fires now: 1 = right, 0 = left
+// The gun goes to that hand (1 = right, 0 = left), which fires from the next frame on; the player's setting stays. why: for the log.
+void Controls_SetGunHand(int right, const char *why);
 int  Controls_GunHand(vr_pose_t *out);     // the gun's pose this frame (both hands: towards the off hand), 0 = not tracked
 int  Controls_Support(void);               // it is closed against the gun hand (a pistol held in both hands): the aim stays the gun hand's
 int  Controls_MagHold(void);             // ... by its magazine
