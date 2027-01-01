@@ -15,7 +15,9 @@ int  Controls_Install(void);   // stick movement into the usercmd
 void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h);
 int  Controls_InMenu(void);
 void Controls_TestCursor(int x, int y);   // diagnostics
-int  Controls_DominantHand(void);          // 1 = right, 0 = left
+int  Controls_DominantHand(void);          // the hand that fires now: 1 = right, 0 = left
+// The gun goes to that hand (1 = right, 0 = left), which fires from the next frame on; the player's setting stays. why: for the log.
+void Controls_SetGunHand(int right, const char *why);
 int  Controls_GunHand(vr_pose_t *out);     // the gun's pose this frame (both hands: towards the off hand), 0 = not tracked
 int  Controls_Support(void);               // it is closed against the gun hand (a pistol held in both hands): the aim stays the gun hand's
 int  Controls_MagHold(void);             // ... by its magazine
@@ -24,10 +26,12 @@ const finger_bends_t *Controls_Fingers(int h);   // each finger of that hand, NU
 void Controls_FakeHands(int on);           // tests: scripted controllers instead of the headset's
 int  Controls_FakeStep(int *settled);      // ... the step they are at, -1 = none
 // Where the gun is ([Controllers] FreeGunHand): in the gun hand, in the free one alone (the gun hand has let go of it), or on the
-// back (both have): not drawn, no shot.
-enum { GUN_DOM, GUN_OFF, GUN_AWAY };
+// back (both have): not drawn, no shot; or in the air ([Controllers] ThrowGun), thrown and not caught yet: drawn, no shot.
+// >= GUN_AWAY: in no hand.
+enum { GUN_DOM, GUN_OFF, GUN_AWAY, GUN_AIR };
 int  Controls_GunIn(void);
 void Controls_SimHand(int right);       // tests: the hand that holds the gun, from one scene to the next
+int  Controls_GunFell(void);               // a thrown gun has just touched the ground, once
 void Controls_GunDrawn(void);              // the view weapon is being drawn this frame
 int  Controls_TwoHanded(void);             // the off hand holds the handguard
 float Controls_MoveAmount(void);           // how far the move stick is pushed, 0 .. 1
@@ -60,9 +64,16 @@ int  Controls_UseTarget(void);
 // A weapon is being picked up: the weapon slot (1, 2) of the shoulder on the side of the hand that takes it, 0 = no hand's
 // doing, or that shoulder holds no weapon of its own ([Holsters]). *hand: 0 left, 1 right.
 int  Controls_PickupSlot(int *hand);
+void Controls_PickedUp(int weapon, int slot);   // the game gave it, in that slot (0 = not known): the hand that took it holds it ([Controllers] GripHolds)
 int  Controls_ObjectivesHeld(void);
 int  Controls_HoldsGrenade(void);       // a grenade from the body is in a hand that has not opened yet
 int  Controls_GrenadeHand(void);       // the hand holding a grenade from the body (0 left, 1 right), -1 = none   // +scores is held (a button or the watch gesture)
 // The move stick (x, y: -1 .. 1, y up = forward) and the hand it is on (0 left, 1 right); 0 = no controllers or a menu.
 int  Controls_MoveStick(float *x, float *y, int *hand);
+// The binoculars, or a grenade with its pin in, let go ([Controllers] GripHolds): in the air, or landed and not drawn until the game has
+// put them away. Controls_ItemPose: the controller to draw them on, hand h's or the one that let go of them.
+enum { ITEM_AIR = 1, ITEM_GONE };
+int  Controls_ItemAir(void);
+int  Controls_ItemPose(int h, vr_pose_t *out);
+int  Controls_BinocHand(void);          // the hand that took the binoculars at a body zone; by a button: the gun hand
 int  Controls_HandPose(int h, vr_pose_t *out);   // a hand's pose this frame (tracking space), 0 = not tracked

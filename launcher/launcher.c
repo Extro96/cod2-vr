@@ -136,8 +136,8 @@ static option_t g_vrOpts[] = {
       { "CrosshairOpacity=0.3", "CrosshairOpacity=0.5", "CrosshairOpacity=0.8", "CrosshairOpacity=1" }, 2 },
     { L"Grenade line", L"A line that shows where a grenade will fly and land.",
       "Grenade", 3, { L"Off", L"While aiming", L"Always" }, { "Trajectory=0", "Trajectory=1", "Trajectory=2" }, 1 },
-    { L"Scope", L"Original: the game's own scope (the view zooms in with a round picture when you aim down the sights). Realistic (beta): the zoomed picture shows inside the rifle's own scope and you look through it by bringing the gun to your eye.",
-      "Scope", 2, { L"Original", L"Realistic (beta)" }, { "Lens=0", "Lens=1" }, 0, 0, 0, 0, NULL, SOON_LATER },
+    { L"Scope", L"Original: hold the free hand's trigger and the zoomed view fills your sight. Realistic (beta): the zoomed picture shows inside the rifle's own scope and you look through it by bringing the gun to your eye, with nothing to press.",
+      "Scope", 2, { L"Original", L"Realistic (beta)" }, { "Lens=0", "Lens=1" }, 1 },
     { L"Swing melee", L"Hit someone by swinging the gun at them, any part of it. Hard needs a faster swing.",
       "Controllers", 4, { L"Off", L"Light", L"Normal", L"Hard" },
       { "SwingMelee=0", "SwingMelee=1|MeleeSpeed=1.6", "SwingMelee=1|MeleeSpeed=2.2", "SwingMelee=1|MeleeSpeed=3" }, 2 },
@@ -170,7 +170,7 @@ static option_t g_gfxOpts[] = {
                  L"Eagle Eye (160%)", L"Sniper Vision (180%)", L"GPU Furnace (200%)" },
       { "RenderScale=0.5", "RenderScale=0.7", "RenderScale=0.85", "RenderScale=1", "RenderScale=1.2", "RenderScale=1.4",
         "RenderScale=1.6", "RenderScale=1.8", "RenderScale=2" }, 3, 0, 1 },
-    { L"Antialiasing", L"Smooths jagged edges and the shimmer of fences and wires. 4x suits most PCs; 8x is heavier. (Off by default in Call of Duty 2 VR until it is tested.)",
+    { L"Antialiasing", L"Smooths jagged edges and the shimmer of fences and wires. 4x suits most PCs; 8x is heavier. (Off by default until it is tested.)",
       "VR", 4, { L"Off", L"2x MSAA", L"4x MSAA", L"8x MSAA" }, { "MSAA=1", "MSAA=2", "MSAA=4", "MSAA=8" }, 0 },
     { L"Texture filtering", L"Keeps floors and walls sharp when seen at an angle. Almost free on any recent GPU.",
       "Launcher", 4, { L"Off", L"4x anisotropic", L"8x anisotropic", L"16x anisotropic" },
@@ -178,7 +178,7 @@ static option_t g_gfxOpts[] = {
     { L"Texture quality", L"Detail of the game's textures. Maximum suits any recent PC.",
       "Launcher", 3, { L"Maximum", L"High", L"Medium" }, { "Picmip=0", "Picmip=1", "Picmip=2" }, 0 },
     // not a setting of cod2_vr.ini: the font pack in the game folder (FontPack functions); the click is handled by Click
-    { L"Text font", L"Modern: the game's text in a cleaner font (Segoe UI, made on this PC) that is easier to read in the headset. Windows may ask for administrator rights.",
+    { L"Text font", L"Modern: a cleaner font (Segoe UI, made on this PC), easier to read in the headset. Windows may ask for administrator rights.",
       "Launcher", 2, { L"Original", L"Modern" }, { "", "" }, 0 },
     { L"Brightness", L"Makes the game brighter in the headset (applied when the game starts).",
       "Launcher", 4, { L"Normal", L"Brighter", L"Bright", L"Brightest" },
@@ -210,13 +210,13 @@ static const wchar_t *const g_difficultyHints[] = {
     L"God mode: you never die.",
 };
 static option_t g_modOpts[] = {
-    { L"Manual reload", L"(Beta) You change the magazine with your hands: the reload button drops it, take a new one at your waist and push it in. With your free hand on the magazine, the button takes it out to see what is left in it. The Webley breaks open: tip it to empty it, then push a speedloader in. The M1 Garand: draw its bolt a little to see the rounds left, all the way to throw the clip out, then push a new one in from above. Bolt action rifles: work the bolt after each shot; drawn all the way back it stays there, and a clip goes in from above, or single rounds one after the other: take them at your waist and bring your hand down over the opening for each. The Panzerschreck: a rocket into the rear of the tube, then its handle drawn back.",
+    { L"Manual reload", L"(Beta) Change the magazine by hand: the reload button drops it, take a new one at your waist and push it in. With your free hand on the magazine, the button takes it out to show what is left. Webley: tip it to empty it, then push a speedloader in. M1 Garand: draw the bolt a little to see the rounds, all the way to throw the clip out. Panzerschreck: a rocket into the rear of the tube, then draw its handle back.",
       "ManualReload", 2, { L"Off", L"On (beta)" }, { "Enabled=0", "Enabled=1" }, 1 },
-    { L"Manual reload: bolt-action rifles", L"The bolt worked by hand and the rounds pushed in, a choice of its own.",
-      "ManualReload", 2, { L"Off", L"On" }, { "BoltAction=0", "BoltAction=1" }, 0, 0, 0, 0, NULL, SOON_LATER },
+    { L"Manual reload: bolt-action rifles", L"(Beta) On or off whatever the line above says. Work the bolt after each shot. Drawn all the way back it stays there: a clip goes in from above, or single rounds, taken at your waist, your hand brought down over the opening for each. Off: the game's own reload.",
+      "ManualReload", 2, { L"Off", L"On (beta)" }, { "BoltAction=0", "BoltAction=1" }, 1 },
     { L"Blinking parts", L"With manual reload: the part to take next blinks in yellow (the magazine of an empty gun, the slide held back).",
       "ManualReload", 2, { L"Off", L"On" }, { "Blink=0", "Blink=1" }, 1 },
-    { L"Bolt closes by itself", L"With manual reload, on a bolt action rifle: how far down the lever has to be for the bolt to lock by itself, in your hand or let go. A share of each rifle's own lever travel. Off: all the way by hand.",
+    { L"Bolt closes by itself", L"With manual reload of the bolt action rifles: how far down the lever has to be for the bolt to lock by itself, in your hand or let go. A share of each rifle's own lever travel. Off: all the way by hand.",
       "ManualReload", 4, { L"Off", L"Last quarter", L"Halfway down", L"Almost at once" }, { "BoltLockZone=0", "BoltLockZone=25", "BoltLockZone=50", "BoltLockZone=75" }, 2 },
     { L"Custom difficulty", L"A difficulty the original game does not have.", "Mods", 5, { L"Normal", L"Real life", L"Perma death", L"Real life + perma death", L"God mode" },
       { "Difficulty=0", "Difficulty=1", "Difficulty=2", "Difficulty=3", "Difficulty=4" }, 0, 0, 0, 0, g_difficultyHints, SOON_LATER },
@@ -226,6 +226,8 @@ static option_t g_modOpts[] = {
       "Mods", 3, { L"Off", L"Full reserve", L"No reloading" }, { "InfiniteAmmo=0", "InfiniteAmmo=1", "InfiniteAmmo=2" }, 0, 0, 0, 0, NULL, SOON_LATER },
 };
 #define NUM_MOD (int)(sizeof(g_modOpts) / sizeof(g_modOpts[0]))
+#define MOD_RELOAD     0
+#define MOD_BOLT       1
 #define MOD_DIFFICULTY 4
 
 static char g_dir[MAX_PATH], g_gameIni[MAX_PATH], g_userIni[MAX_PATH];
@@ -269,6 +271,14 @@ static void LoadOption(option_t *o)
     o->cur = -1;
     for (i = 0; i < o->count; i++)
         if (ChoiceMatches(o->section, o->values[i], i == o->def)) { o->cur = i; break; }
+}
+
+// An ini from before the bolt action rifles had their own switch: the mod then does with them as with the other weapons.
+static int BoltIsSet(void)
+{
+    char v[128];
+    ReadSetting("ManualReload", "BoltAction", v, sizeof(v));
+    return v[0] != 0;
 }
 
 static void SaveOption(option_t *o)
@@ -356,8 +366,8 @@ static const choice_t g_stickActs[] = {
 static struct { const wchar_t *label; const char *section, *key, *def; const choice_t *ch; int n; int cur; int soon; } g_ctl[] = {
     { L"Left shoulder", "Holsters", "LeftShoulder", "primaryb", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
     { L"Right shoulder", "Holsters", "RightShoulder", "primary", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
-    { L"Chest", "Holsters", "Chest", "binocular", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
-    { L"Waist, right", "Holsters", "WaistRight", "none", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
+    { L"Chest", "Holsters", "Chest", "none", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
+    { L"Waist, right", "Holsters", "WaistRight", "binocular", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
     { L"Waist, left", "Holsters", "WaistLeft", "smokegrenade", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
     { L"Waist, front", "Holsters", "WaistFront", "none", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
     { L"Waist, back", "Holsters", "LowerBack", "grenade", g_holsterActs, NUM_HOLSTER_ACTS, 0 },
@@ -1048,6 +1058,7 @@ static void LoadAll(void)
     for (i = 0; i < NUM_GFX; i++) LoadOption(&g_gfxOpts[i]);
     g_gfxOpts[GFX_FONT].cur = FontPackExists();     // "Text font": Modern when the pack is there
     for (i = 0; i < NUM_MOD; i++) LoadOption(&g_modOpts[i]);
+    if (!BoltIsSet()) g_modOpts[MOD_BOLT].cur = g_modOpts[MOD_RELOAD].cur;
     LoadProfileList();
     ApplyProfile();
 }
@@ -1185,6 +1196,7 @@ enum { HIT_NONE, HIT_PLAY, HIT_NAV, HIT_PREV, HIT_NEXT, HIT_ROW, HIT_LINK, HIT_R
 typedef struct { RECT r; int type, arg; } hit_t;
 static hit_t   g_hits[256];   // a page of options has up to 3 areas each (row, left arrow, right arrow)
 static int     g_numHits, g_hover = -1, g_page = PAGE_HOME;
+static hit_t   g_over;       // the area under the mouse as Paint starts: it makes the list again while it draws
 static HBITMAP g_banner;
 static int     g_bannerW, g_bannerH;
 static HFONT   g_fTitle, g_fNav, g_fPlay, g_fText, g_fSmall, g_fBold;
@@ -1201,7 +1213,7 @@ static void AddHit(int x0, int y0, int x1, int y1, int type, int arg)
 
 static int Hovered(int type, int arg)
 {
-    return g_hover >= 0 && g_hover < g_numHits && g_hits[g_hover].type == type && g_hits[g_hover].arg == arg;
+    return g_hover >= 0 && g_over.type == type && g_over.arg == arg;
 }
 
 static void Fill(HDC dc, int x0, int y0, int x1, int y1, COLORREF c)
@@ -1857,7 +1869,7 @@ static void DrawDescriptionBox(HDC dc, option_t *opts, int hint)
     SelectObject(dc, oldPen);
     DeleteObject(brush);
     DeleteObject(pen);
-    Text(dc, g_fSmall, hint >= 0 ? COL_TEXT : COL_DIM, x0 + P(14), y0 + P(7), x1 - P(14), y1 - P(6), s, DT_WORDBREAK);
+    Text(dc, g_fSmall, hint >= 0 ? COL_TEXT : COL_DIM, x0 + P(14), y0 + P(5), x1 - P(14), y1 - P(4), s, DT_WORDBREAK);
 }
 
 // GRAPHICS: the main settings, then the post-processing ones under their own title.
@@ -1921,7 +1933,7 @@ static void DrawControls(HDC dc)
     }
     // the dominant hand is the most important choice: a row of its own across the page
     DrawDropDown(dc, CTL_HAND, P(92), P(118), P(60), P(230), P(40), P(470));
-    Text(dc, g_fText, COL_DIM, P(520), P(92), P(960), P(118), L"Weapon in hand: the gun stays in your dominant hand",
+    Text(dc, g_fText, COL_DIM, P(520), P(92), P(960), P(118), L"Has the gun at first; then the hand that takes one fires",
          DT_SINGLELINE | DT_VCENTER);
     // left column: the weapons on the body, then the sticks; right column: the buttons, then their shortcuts
     Text(dc, g_fBold, COL_GOLD, P(50), P(130), P(480), P(154), L"Grip on your body (either hand): weapon to your hand", DT_SINGLELINE);
@@ -2038,6 +2050,8 @@ static void Paint(HWND wnd, HDC wdc)
     bmp = CreateCompatibleBitmap(wdc, rc.right, rc.bottom);
     old = SelectObject(dc, bmp);
     SetBkMode(dc, TRANSPARENT);
+    if (g_hover >= g_numHits) g_hover = -1;
+    if (g_hover >= 0) g_over = g_hits[g_hover];
     g_numHits = 0;
 
     DrawBanner(dc);
@@ -2065,6 +2079,11 @@ static void Paint(HWND wnd, HDC wdc)
         } else if (g_page == PAGE_ABOUT) DrawAbout(dc);
     }
     DrawBar(dc);
+    if (g_hover >= 0) {   // the same area in the new list (another page: another place in it, or none)
+        int i;
+        for (i = 0; i < g_numHits && (g_hits[i].type != g_over.type || g_hits[i].arg != g_over.arg); i++) ;
+        g_hover = i < g_numHits ? i : -1;
+    }
 
     BitBlt(wdc, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);
@@ -2277,6 +2296,7 @@ static void Click(HWND wnd, int idx)
         if (o->cur < 0) o->cur = o->def;
         else if (h->type == HIT_PREV) o->cur = (o->cur + o->count - 1) % o->count;
         else o->cur = (o->cur + 1) % o->count;
+        if (o == &g_modOpts[MOD_RELOAD] && !BoltIsSet()) SaveOption(&g_modOpts[MOD_BOLT]);   // the line below stays as it shows
         SaveOption(o);
         break;
     case HIT_RESET:

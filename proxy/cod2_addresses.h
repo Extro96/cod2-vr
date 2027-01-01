@@ -33,6 +33,11 @@
 #define ADDR_CL_FinishMove_call    0x00409e27
 #define USERCMD_forwardmove        0x18         // signed char (CL_KeyMove 0x409688)
 #define USERCMD_rightmove          0x19
+#define USERCMD_buttons            0x04         // int
+// The aim button: set by the client too while the weapon state is 0x13 / 0x14, the binoculars up (0x4095d2). In the move (0x50bd17) it
+// gives pm_flags 0x100, the aimed walk, x 0.4 (0x508215). The binoculars stay up without it (0x4dd044 goes by the state).
+#define BUTTON_ADS                 0x1000
+#define PMF_PRONE                  0x1
 // The view weapon. CG_AddViewWeapon (0x4b6d80, the only reader of cg_gun_x/y/z besides their
 // registration: cvar_t* at 0xf569d4 / 0xf48b58 / 0xf56994) builds an entity on its stack -
 // axis[3][3] at +0x14 (forward, left, up), origin at +0x3c - from the view, cg_gun_* and the
@@ -166,6 +171,13 @@
 #define ADDR_Bullet_Fire           0x005312b0
 #define ADDR_Bullet_Fire_call      0x00531cf7
 #define MASK_SHOT                  0x0280e831
+// The shot of a launcher 0x531a40 (edi = weaponParms, ebx = the attacker's gentity, cdecl: the spread): fire_rocket 0x527810
+// from muzzleTrace at projectileSpeed (its mask 0x280e891), and the player is pushed back by 64 along it. Called for the
+// player's weapons at 0x531d30. The weaponParms (0x531b90) are the gun's angles and offset the client sent (gclient +0x8644,
+// +0x864c): from the hip the view's, while aimed (ps +0xb8 not 0) those of the flat game's view model.
+#define ADDR_Rocket_Fire           0x00531a40
+#define ADDR_Rocket_Fire_call      0x00531d30
+#define MASK_MISSILE               0x0280e891
 // The throw of a grenade 0x531990 (eax = weaponParms as above, the weapon's definition at +0x3c; cdecl: the thrower's
 // gentity, the weapon's index): velocity = forward * projectileSpeed, + projectileSpeedUp upwards, from muzzleTrace; then
 // the thrower's own velocity along it is added. The offhand throw calls it at 0x531d96 (0x531d12: a grenade as the weapon
