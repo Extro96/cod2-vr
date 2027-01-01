@@ -355,6 +355,7 @@ static struct {
     float push, t;               // seconds the move stick is pushed; seconds at the gun
     float useT;
 } g_tc;
+static int    g_stickLeft;          // the move stick has left the gun: it walks once back in the middle
 static int    g_gripHad;            // while both have it, the gun hand closed: 1 = its grip button, 2 = its fingers only (sensors)
 static int    g_domGripEaten;       // the gun hand's grip took the gun: nothing else until it opens
 static int    g_notDrawn;           // frames since the view weapon was drawn
@@ -1507,7 +1508,7 @@ void Controls_Turret(int on)
     VR_TurretHold(0);
     g_twoHand = g_support = g_magHold = 0;
     if (on) { g_tc.on = 1; g_tc.used = 1; }   // (a stick pushed on the way to it: let go first)
-    else g_inMenu = 1;
+    else g_inMenu = g_stickLeft = 1;
 }
 
 static void TurretControls(int dom, int off, float dt)
@@ -1581,9 +1582,9 @@ static void FakeTurret(vr_input_t *in, int dom)
     for (h = 0; h < 2; h++) {
         for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
         in->hand[h].pos[0] = 0.27f; in->hand[h].pos[1] = (h ? -0.05f : 0.05f) + side; in->hand[h].pos[2] = -0.26f + up;
-        in->grip[h] = (float)(st[n].grip && t > 0.3f);
+        in->grip[h] = (float)(st[n].grip && (t > 0.3f || (n && st[n - 1].grip)));
     }
-    in->trigger[dom] = (float)(st[n].trigger && t > 1.0f && t < 1.8f);
+    in->trigger[dom] = (float)(st[n].trigger && t > 1.0f && t < 2.3f);
     in->stick[1 - MoveHand()][0] = t > 0.5f && t < 0.8f ? st[n].turn : 0;
     in->stick[MoveHand()][1] = t > 0.3f && t < 1.0f ? st[n].move : 0;
 }
@@ -1714,6 +1715,8 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     ms = MoveHand();
     g_moveF = Dead(g_in.stick[ms][1]);
     g_moveR = Dead(g_in.stick[ms][0]);
+    if (g_stickLeft && fabsf(g_moveF) + fabsf(g_moveR) < 0.1f) g_stickLeft = 0;
+    if (g_stickLeft) g_moveF = g_moveR = 0;
     // turning, stance and the rest: the other stick
     FreeStick(1 - ms, dt);
 }

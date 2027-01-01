@@ -37,7 +37,7 @@ int VR_TurretEntity(void)
 }
 
 // Where one of its bones is this frame, in the world (CG_DObjGetWorldTagPos).
-static int TurretTag(int ent, DWORD tagAddr, float out[3])
+static int TurretTag(int ent, DWORD tagAddr, float at[3])
 {
     BYTE *cent = (BYTE *)ADDR_cg_entities + ent * CENTITY_SIZE, *dobj;
     int k = MEM(short, ADDR_clientDObjIndex + ent * 2), id = MEM(WORD, tagAddr), ok = 0;
@@ -46,7 +46,7 @@ static int TurretTag(int ent, DWORD tagAddr, float out[3])
     dobj = (BYTE *)ADDR_dobjs + k * DOBJ_SIZE;
     __try {
         __asm {
-            push out
+            push at
             push cent
             mov ecx, dobj
             mov eax, id

@@ -64,9 +64,14 @@ main()
 	if (getcvar("vr_nade") == "guns") thread gun_pick(center);
 	if (getcvar("vr_nade") == "aim") thread aim_tour();
 	if (getcvar("vr_nade") == "ring") thread ring_pick(center);
-	if (getcvar("vr_nade") == "turret") precacheTurret("mg42_bipod_stand");
-	if (getcvar("vr_nade") == "turret") precacheModel("xmodel/weapon_mg42");
-	if (getcvar("vr_nade") == "turret") thread turret(center);
+	spare = getent("turret_script", "targetname");	// carte.py
+	if (getcvar("vr_nade") == "turret")
+	{
+		precacheTurret("mg42_bipod_stand");
+		precacheModel("xmodel/weapon_mg42");
+		thread turret(center);
+	}
+	else if (isdefined(spare)) spare delete();
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
 }
