@@ -171,6 +171,13 @@
 #define ADDR_Bullet_Fire           0x005312b0
 #define ADDR_Bullet_Fire_call      0x00531cf7
 #define MASK_SHOT                  0x0280e831
+// The shot of a launcher 0x531a40 (edi = weaponParms, ebx = the attacker's gentity, cdecl: the spread): fire_rocket 0x527810
+// from muzzleTrace at projectileSpeed (its mask 0x280e891), and the player is pushed back by 64 along it. Called for the
+// player's weapons at 0x531d30. The weaponParms (0x531b90) are the gun's angles and offset the client sent (gclient +0x8644,
+// +0x864c): from the hip the view's, while aimed (ps +0xb8 not 0) those of the flat game's view model.
+#define ADDR_Rocket_Fire           0x00531a40
+#define ADDR_Rocket_Fire_call      0x00531d30
+#define MASK_MISSILE               0x0280e891
 // The throw of a grenade 0x531990 (eax = weaponParms as above, the weapon's definition at +0x3c; cdecl: the thrower's
 // gentity, the weapon's index): velocity = forward * projectileSpeed, + projectileSpeedUp upwards, from muzzleTrace; then
 // the thrower's own velocity along it is added. The offhand throw calls it at 0x531d96 (0x531d12: a grenade as the weapon
