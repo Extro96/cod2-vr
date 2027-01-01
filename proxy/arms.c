@@ -787,6 +787,7 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
                 rot_t animHand, freeHand;
                 float stock = 0;
                 QuatToRot(&mats[g_rig.wrist[s]], &animHand);
+                if (gunArm) for (i = 0; i < 3; i++) H[i] += in->gunHandShift[i];
                 if (gunArm && (stock = StockHand(mats, in->gun, H, &animHand)) > 0) { hr = animHand; hrp = &hr; }
                 if (valid) FreeHand(in, s, org, ax, cm, &animHand, T, &freeHand);
                 if (gunArm) ;
