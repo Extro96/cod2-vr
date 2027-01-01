@@ -153,7 +153,7 @@ static void DrawBinocFront(int eye)
             d = sqrtf(Dot(m, m)); for (k = 0; k < 3; k++) m[k] /= d;
             d = sqrtf(Dot(v, v)); if (d > 0.01f) for (k = 0; k < 3; k++) v[k] /= d;
             d = Dot(v, m);
-            sky = (v[2] - 2 * d * m[2] - 0.1f) / 0.7f;   // how far up the mirrored look goes
+            sky = (v[2] - 2 * d * m[2] + 0.5f) / 1.2f;   // how far up the mirrored look goes: some of it on the ground too, the glass is often seen from above
             sky = sky < 0 ? 0 : sky > 1 ? 1 : sky * sky * (3 - 2 * sky);
             edge = 1 + d; edge = edge < 0 ? 0 : edge > 1 ? 1 : edge * edge;   // brighter looked at aslant
             sky *= 0.35f + 0.65f * edge;
