@@ -102,6 +102,8 @@ static struct {
     float wofsBase[3];   // WeaponOffset* as set; wofs is this or the weapon's own line of [WeaponOffsets]
     int   instantAds;    // 1 = scoped weapons go to their zoom and back at once
     int   drawTime;      // msec at most to put a weapon away and raise the next one, 0 = the game's own
+    float recoil;        // [Controllers] Recoil: the mod's own recoil of the gun in the hand (recoil.h), 0 none .. 1 .. 3
+    int   gameRecoil;    // [Controllers] GameRecoil: 1 = the flat game's recoil (gun and camera) instead of it
     float twoHandKick;   // share of the recoil taken away while the gun is held with both hands, 0 .. 1
     float objMargin;     // the objectives on the hand: room between the panel's edge and them, share of the screen
     float hapDamage;     // controller vibration on being hit, 0 = off .. 1
@@ -441,6 +443,10 @@ static void LoadConfig(void)
     cfg.instantAds   = GetInt("Controllers", "InstantAds", 1);
     cfg.drawTime     = GetInt("Holsters", "DrawTime", 50);
     if (cfg.drawTime < 0) cfg.drawTime = 0;
+    cfg.recoil       = GetFloat("Controllers", "Recoil", 1.0f);
+    if (cfg.recoil < 0) cfg.recoil = 0;
+    if (cfg.recoil > 3) cfg.recoil = 3;
+    cfg.gameRecoil   = GetInt("Controllers", "GameRecoil", 0);
     cfg.twoHandKick  = GetFloat("Controllers", "TwoHandRecoilReduction", 0.8f);
     if (cfg.twoHandKick < 0) cfg.twoHandKick = 0;
     if (cfg.twoHandKick > 1) cfg.twoHandKick = 1;
@@ -1537,6 +1543,8 @@ static void AimProbe(BYTE *dobj, const vr_pose_t *gun, const float hand[3], cons
     g_aimDone++;
 }
 
+#include "recoil.h"
+
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
 {
     const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
@@ -1593,6 +1601,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             for (k = 0; k < 3; k++) SightApply((const float (*)[3])q, rk[k]);
         }
     }
+    if (Controls_GrenadeHand() < 0) RecoilApply(lo, rk);
     for (i = 0; i < 3; i++) org[i] = hand[i] + lo[0] * hax[0][i] + lo[1] * hax[1][i] + lo[2] * hax[2][i];
     for (k = 0; k < 3; k++)
         for (i = 0; i < 3; i++) ax[k][i] = rk[k][0] * hax[0][i] + rk[k][1] * hax[1][i] + rk[k][2] * hax[2][i];
@@ -2488,13 +2497,15 @@ static void FxCullFrame(void)
     if (cv && MEM(BYTE, cv + 8)) { Controls_Command("set fx_cull 0\n"); Log("effects: fx_cull 0 (drawn wherever the gun points)"); }
 }
 
-// CG_FireWeapon (every shot event the cgame plays): the player's own shot buzzes the gun hand.
+// CG_FireWeapon (every shot event the cgame plays): the player's own shot kicks the gun and buzzes the gun hand.
 static void __cdecl OnFireWeapon(const BYTE *cent)
 {
     const BYTE *snap = MEM(const BYTE *, ADDR_cg_snap);
     static int logged;
-    if (g_mode != MODE_VR || !cent || !snap || cfg.hapShots <= 0) return;
+    if (g_mode != MODE_VR || !cent || !snap) return;
     if (MEM(WORD, cent + CENT_OFS_number) != (WORD)MEM(int, snap + SNAP_OFS_clientNum)) return;
+    RecoilShot();
+    if (cfg.hapShots <= 0) return;
     XR_Haptic(Controls_DominantHand(), cfg.hapShots, 45);
     if (!logged) { logged = 1; Log("shot: the gun hand vibrates (HapticsShots %.2f)", cfg.hapShots); }
 }
@@ -2583,6 +2594,7 @@ static void RenderStereo(cod2_refdef_t *fd)
     if (g_scopeWanted) {
         static int logged;
         g_scopeRef = saved;
+        RecoilScope(g_scopeRef.viewaxis);
         if (cfg.scopeZoom != 1.0f) {
             // more magnification: the same picture over a narrower fov
             g_scopeRef.fov_x = 2.0f * DEG(atanf(tanf(RAD(saved.fov_x * 0.5f)) / cfg.scopeZoom));
@@ -4176,50 +4188,6 @@ static void WeaponTweaks(void)
     }
 }
 
-// Recoil with both hands on the gun (as the CoD 1 mod's TwoHandRecoilReduction): every weapon's kick - of the
-// view model (gun kick) and of the camera (view kick), aimed and from the hip - is scaled by 1 - the reduction
-// while the gun is held with both hands, and put back when it is not. The values the game loaded are kept per
-// weapon; a value that is not what was written (a new level loaded the definitions again) is taken as the new
-// original.
-#define KICK_VALUES 16
-static struct { const BYTE *def; float orig[KICK_VALUES], set[KICK_VALUES]; } g_kick[129];
-
-static void UpdateTwoHandKick(void)
-{
-    static const int groups[4] = { WEAPDEF_OFS_adsGunKick, WEAPDEF_OFS_adsViewKick, WEAPDEF_OFS_hipGunKick, WEAPDEF_OFS_hipViewKick };
-    static float applied = 1.0f;
-    static DWORD last;
-    float factor = Controls_TwoHanded() ? 1.0f - cfg.twoHandKick : 1.0f;
-    int i, n, g, k;
-    if (cfg.twoHandKick <= 0 && applied == 1.0f) return;
-    // on a change, and every second (weapons are loaded as the level uses them)
-    if (factor == applied && GetTickCount() - last < 1000) return;
-    if (!InLevel()) { applied = 1.0f; return; }
-    last = GetTickCount();
-    if (factor != applied) Log("recoil: %s", factor < 1.0f ? "reduced (both hands on the gun)" : "the game's own");
-    applied = factor;
-    __try {
-        n = MEM(int, ADDR_bg_numWeapons);
-        if (n > 128) n = 128;
-        for (i = 1; i <= n; i++) {
-            BYTE *d = MEM(BYTE *, ADDR_bg_weaponDefs + i * 4);
-            if (!d) continue;
-            for (g = 0; g < 4; g++)
-                for (k = 0; k < 4; k++) {
-                    float *v = (float *)(d + groups[g]) + k;
-                    int j = g * 4 + k;
-                    if (g_kick[i].def != d || *v != g_kick[i].set[j]) g_kick[i].orig[j] = *v;
-                    *v = g_kick[i].set[j] = g_kick[i].orig[j] * factor;
-                }
-            g_kick[i].def = d;
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        cfg.twoHandKick = 0;
-        applied = 1.0f;
-        Log("recoil: fault reading the weapon definitions, left as they are");
-    }
-}
-
 static void ControllersFrame(void)
 {
     LARGE_INTEGER now, freq;
@@ -4242,7 +4210,7 @@ static void ControllersFrame(void)
     Controls_Frame(dt, &scr, w, h);
     if (g_deathFrame) XR_ClearLines();   // the death screen is not shown: no menu beam either
     if (InLevel()) UpdateWeaponOffset();
-    UpdateTwoHandKick();
+    UpdateGameKick();
     TraceDiag();
     UpdateLadder();
     UpdateTeleport(dt);
@@ -4757,7 +4725,7 @@ static int InstallHooks(void)
             VirtualProtect(p, 5, old, &old);
             FlushInstructionCache(GetCurrentProcess(), p, 5);
         } else if (p[0] != 0xE9) {
-            Log("CG_FireWeapon: unexpected bytes, no vibration on shots");
+            Log("CG_FireWeapon: unexpected bytes, no recoil and no vibration on shots");
         }
     }
 

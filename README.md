@@ -259,10 +259,10 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 ### Weapons
 
 - [x] Weapons with iron sights shoot too high compared with the sights
-- [ ] Check whether the original recoil of the flat game is there on top of the recoil simulated for VR, and remove the original one
-  - Note: the mod does keep the game's recoil (weapon and camera), and reduces it by 80% when the weapon is held with both hands
-    (`UpdateTwoHandKick`, `proxy/cod2_vr.c`). No recoil specific to VR was found in the code: if the game's is removed, one will
-    probably have to be made. To be confirmed in the game.
+- [x] Check whether the original recoil of the flat game is there on top of the recoil simulated for VR, and remove the original one
+  - Note: only the flat game's recoil was there, none made for VR. It is taken away (gun and camera), and each shot now kicks
+    the gun in the hand, by how hard the weapon kicks in the game's files. `[Controllers] Recoil` in `cod2_vr.ini` sets its
+    strength, `GameRecoil=1` brings the flat game's back.
 - [x] Adjust the rocket launchers
   - Note: the Panzerschreck, the only one the campaign gives.
 - [ ] Natural sniper aiming, as in standard VR games
