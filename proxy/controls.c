@@ -18,7 +18,7 @@
 #define DEG(x)  ((x) * (180.0f / 3.14159265f))
 
 static struct {
-    int   rightHanded;   // the pointer and the trigger that fires are the right hand's
+    int   rightHanded;   // [Controllers] RightHanded: the hand that points in the menus and has the gun as a level starts
     float snapTurn;      // degrees per flick, 0 = smooth
     float turnSpeed;     // smooth turn, degrees per second
     float deadzone;
@@ -74,6 +74,7 @@ static const struct { const char *key, *def, *holdDef; } g_buttons[BT_COUNT] = {
 };
 
 static vr_input_t g_in;
+static int    g_gunRight = 1;        // the hand that fires now: RightHanded's until the gun changes hands (Controls_SetGunHand)
 static int    g_btnDown[BT_COUNT];
 static DWORD  g_btnAt[BT_COUNT];     // when a button with a hold action went down
 static int    g_btnHolding[BT_COUNT];   // ... and its hold action is running
@@ -95,6 +96,7 @@ void Controls_LoadConfig(int (*getInt)(const char *, const char *, int), float (
     int i;
     char key[64];
     ccfg.rightHanded = getInt("Controllers", "RightHanded", ccfg.rightHanded);
+    g_gunRight = ccfg.rightHanded = ccfg.rightHanded != 0;
     ccfg.snapTurn = getFloat("Controllers", "SnapTurn", ccfg.snapTurn);
     ccfg.turnSpeed = getFloat("Controllers", "SmoothTurnSpeed", ccfg.turnSpeed);
     ccfg.deadzone = getFloat("Controllers", "Deadzone", ccfg.deadzone);
@@ -153,7 +155,7 @@ void Controls_LoadConfig(int (*getInt)(const char *, const char *, int), float (
     }
 }
 
-int Controls_DominantHand(void) { return ccfg.rightHanded ? 1 : 0; }
+int Controls_DominantHand(void) { return g_gunRight; }
 
 // ---------------------------------------------------------------------------
 // Both hands on the gun (as in the CoD 1 mod): while the off hand's grip holds the handguard,
@@ -350,6 +352,9 @@ static vr_pose_t g_easeFrom;
 static float  g_openT;
 static int    g_gripHad;            // while both have it, the gun hand closed: 1 = its grip button, 2 = its fingers only (sensors)
 static int    g_domGripEaten;       // the gun hand's grip took the gun: nothing else until it opens
+static int    g_domGripWas, g_domTrigWas;   // the gun hand's grip and trigger the frame before
+static int    g_offGripEaten;       // the free hand's grip was closed as the gun left that hand: nothing until it opens
+static int    g_trigEaten[2];       // likewise a trigger held as the gun changed hands: no shot, no use
 static int    g_notDrawn;           // frames since the view weapon was drawn
 
 int  Controls_GunIn(void) { return g_gunIn; }
@@ -401,7 +406,7 @@ static void GunTo(int where, const char *why)
 
 void Controls_SimHand(int right)
 {
-    ccfg.rightHanded = right;
+    ccfg.rightHanded = g_gunRight = right;
     if (Reload_SimTime() < 0 && g_gunIn != GUN_DOM) GunTo(GUN_DOM, "the next scene");
 }
 
@@ -458,11 +463,10 @@ static int GunHandLeaves(int dom, int off, float dt)
 
 static void UpdateGunPose(int dom, int off, float dt)
 {
-    static int gripWas, trigWas;
-    int grip = g_in.handValid[dom] && g_in.grip[dom] > (gripWas ? 0.35f : 0.65f), trig = g_in.handValid[dom] && g_in.trigger[dom] > (trigWas ? 0.35f : 0.65f);
-    int gripPress = grip && !gripWas, trigPress = trig && !trigWas, i;
+    int grip = g_in.handValid[dom] && g_in.grip[dom] > (g_domGripWas ? 0.35f : 0.65f), trig = g_in.handValid[dom] && g_in.trigger[dom] > (g_domTrigWas ? 0.35f : 0.65f);
+    int gripPress = grip && !g_domGripWas, trigPress = trig && !g_domTrigWas, i;
     BYTE *ps = VR_PlayerClient();
-    gripWas = grip; trigWas = trig;
+    g_domGripWas = grip; g_domTrigWas = trig;
     if (!grip) g_domGripEaten = 0;
     if (g_gunIn != GUN_DOM) {
         // another weapon in use, or none drawn for a while (a turret, a vehicle, a ladder): back to the usual
@@ -721,7 +725,7 @@ static void UpdateHolds(void)
 
 static int Pressed(float v, int b) { return g_btnDown[b] ? v > 0.35f : v > 0.65f; }
 
-// Face buttons (as the CoD 1 mod's UpdateFaceButtons). The two buttons of the hand that does not hold
+// Face buttons (as the CoD 1 mod's UpdateFaceButtons). The two buttons of the hand that does not usually hold
 // the gun (X and Y right-handed, A and B left-handed) are wildcards when a shortcut is set for them:
 // tapped alone, a wildcard runs its own bind; held, the next face button pressed runs that pair's
 // shortcut (Shortcut<held><pressed>) instead of its own bind. A wildcard whose bind is a "+" command
@@ -1217,7 +1221,7 @@ static void UpdateWatchGesture(int off)
 // wrist), flat on it, upright for the eyes. 0 = not up, or that hand is busy / not tracked.
 int Controls_ObjectivesPose(const vr_pose_t *head, vr_pose_t *p)
 {
-    int off = ccfg.rightHanded ? 0 : 1, i;
+    int off = 1 - g_gunRight, i;
     const vr_pose_t *h = &g_in.hand[off];
     float back[3], fw[3], up[3], l[3], d;
     if (!g_scoresHeld || !g_in.active || !g_in.handValid[off] || g_twoHand) return 0;
@@ -1488,11 +1492,72 @@ static void FakeThrows(vr_input_t *in, int dom)
 
 static void NoteUseHand(int dom, int off);
 
+// ---------------------------------------------------------------------------
+// The gun changes hands in the game: the hand that fires is g_gunRight, and everything that goes by the gun hand follows it
+// (trigger and grip, the gun drawn mirrored, the free hand's work on a reload, the handguard, the watch gesture). The player's
+// choice, RightHanded, is not touched: it keeps the menu pointer, the move stick and the face buttons, which would be lost
+// under the thumbs if they changed with the gun, and it has the gun again as a level starts.
+// ---------------------------------------------------------------------------
+static int g_handNext = -1;         // asked for: the hand that has the gun from the next frame on
+static const char *g_handWhy;
+
+// From any place in a frame: the next one starts with the gun in that hand, whatever hand or place it was in.
+void Controls_SetGunHand(int right, const char *why)
+{
+    g_handNext = right != 0;
+    g_handWhy = why;
+}
+
+static void ApplyGunHand(void)
+{
+    static const int bts[4] = { BT_PTRIGGER, BT_PGRIP, BT_STRIGGER, BT_SGRIP };
+    static int inLevel;
+    int k, level = VR_PlayerClient() != NULL;
+    if (!level) {
+        g_handNext = -1;
+        if (inLevel) g_gunRight = ccfg.rightHanded;
+    }
+    inLevel = level;
+    if (g_handNext < 0) return;
+    if (g_handNext != g_gunRight) {
+        Log("gun: the %s hand fires now (%s)", g_handNext ? "right" : "left", g_handWhy);
+        // what the hands hold down was for the gun as it was: let go here, and no press for the other hand's buttons
+        for (k = 0; k < 4; k++) {
+            if (ccfg.hold[bts[k]][0] && g_btnDown[bts[k]] && !g_btnHolding[bts[k]]) g_btnDown[bts[k]] = 0;   // (a short press, not run)
+            else SetButton(bts[k], 0);
+        }
+        if (g_useEnt) { g_useEnt = 0; Cbuf("-activate\n"); }
+        g_gunRight = g_handNext;
+        g_trigEaten[0] = g_trigEaten[1] = 1;
+        g_domGripEaten = g_domGripWas = g_domTrigWas = 1;
+        g_offGripEaten = g_offGripWas = 1;
+        g_twoHand = g_support = g_magHold = 0;
+        g_heldN = g_gripHad = 0;
+        g_smoothInit = g_aimInit = 0;
+    }
+    GunTo(GUN_DOM, g_handWhy);
+    g_easeT = 0;
+    g_handNext = -1;
+}
+
+// What was held as the gun changed hands does nothing until it is let go.
+static void EatInputs(int off)
+{
+    int h;
+    for (h = 0; h < 2; h++) {
+        if (g_in.trigger[h] < 0.35f) g_trigEaten[h] = 0;
+        if (g_trigEaten[h]) g_in.trigger[h] = 0;
+    }
+    if (g_in.grip[off] < 0.35f) g_offGripEaten = 0;
+}
+
 void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
 {
-    int dom = ccfg.rightHanded ? 1 : 0, off = 1 - dom, ms, zd, zo, fr, zf;
+    int dom, off, ms, zd, zo, fr, zf;
     int menu = (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) != 0, pin;
 
+    ApplyGunHand();
+    dom = g_gunRight; off = 1 - dom;
     if (Reload_SimOn()) Reload_SimInput(&g_in, dom);
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands == 8) FakeInput(&g_in, dom);
@@ -1500,6 +1565,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
+    EatInputs(off);
     Reload_Frame(g_gunIn == GUN_OFF ? dom : off, g_in.active, g_gunIn == GUN_OFF ? &g_gun : &g_in.hand[dom], g_gunIn);
     g_moveF = g_moveR = 0;
     g_turnRate = 0;
@@ -1589,7 +1655,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
             SetButton(BT_STRIGGER, pin != off && !scoped && !g_useEnt && Pressed(g_in.trigger[off], BT_STRIGGER));
         }
     }
-    SetButton(BT_SGRIP, !g_twoHand && !g_support && !zo && g_gripUseHand != off && Pressed(g_in.grip[off], BT_SGRIP));   // on the handguard it holds the gun
+    SetButton(BT_SGRIP, !g_twoHand && !g_support && !g_offGripEaten && !zo && g_gripUseHand != off && Pressed(g_in.grip[off], BT_SGRIP));   // on the handguard it holds the gun
     {
         int face[4];
         face[FACE_A] = (g_in.buttons & VRB_A) != 0;
@@ -1650,10 +1716,10 @@ static const char *ButtonName(int b)
 {
     int right = MoveHand() == 0;   // the stick that does not move you is the right one
     switch (b) {
-    case BT_PTRIGGER:  return ccfg.rightHanded ? "RIGHT TRIGGER" : "LEFT TRIGGER";
-    case BT_PGRIP:     return ccfg.rightHanded ? "RIGHT GRIP" : "LEFT GRIP";
-    case BT_STRIGGER:  return ccfg.rightHanded ? "LEFT TRIGGER" : "RIGHT TRIGGER";
-    case BT_SGRIP:     return ccfg.rightHanded ? "LEFT GRIP" : "RIGHT GRIP";
+    case BT_PTRIGGER:  return g_gunRight ? "RIGHT TRIGGER" : "LEFT TRIGGER";
+    case BT_PGRIP:     return g_gunRight ? "RIGHT GRIP" : "LEFT GRIP";
+    case BT_STRIGGER:  return g_gunRight ? "LEFT TRIGGER" : "RIGHT TRIGGER";
+    case BT_SGRIP:     return g_gunRight ? "LEFT GRIP" : "RIGHT GRIP";
     case BT_A:         return "A";
     case BT_B:         return "B";
     case BT_X:         return "X";
