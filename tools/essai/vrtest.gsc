@@ -20,6 +20,7 @@ main()
 	nade("smokes", "smoke_grenade_russian", "Fumigene russe RDG-1", "weapon_brit_smoke_grenade");
 	nade("smokes", "smoke_grenade_german", "Fumigene allemand Nebelhandgranate", "weapon_nb39_smokegrenade");
 	precacheItem("binoculars");
+	precacheItem("potato");
 	precacheModel("xmodel/viewmodel_hands_russian");
 
 	setExpFog(0.00015, 0.9, 0.95, 1, 0);
@@ -60,6 +61,7 @@ main()
 	thread grenade_range(center);
 	if (getcvar("vr_nade") == "all") thread nade_tour(0);
 	if (getcvar("vr_nade") == "smoke") thread nade_tour(4);
+	if (getcvar("vr_nade") == "potato") thread potatoes();
 	if (getcvar("vr_nade") == "pick") thread nade_pick();
 	if (getcvar("vr_nade") == "guns") thread gun_pick(center);
 	if (getcvar("vr_nade") == "aim") thread aim_tour();
@@ -124,6 +126,27 @@ nade_tour(first)
 		println("vrtest: carries " + level.frag + " / " + level.smoke);
 		level waittill("thrown");
 		wait 0.4;
+	}
+}
+
+// vr_nade potato (with FakeHands=3): potatoes instead of the grenades, and some lying beside the player at the height of the
+// belt, as the crates of the training (maps/moscow.gsc).
+potatoes()
+{
+	for (i = 0; i < level.frags.size; i++)
+		level.player takeWeapon(level.frags[i].name);
+	level.player giveWeapon("potato");
+	level.player giveMaxAmmo("potato");
+	level.player switchToOffhand("potato");
+	level.frag = "potato";
+	level.potato = [];
+	at = level.player.origin + (0, 0, 32);
+	while (1)
+	{
+		for (i = 0; i < 2; i++)
+			if (!isdefined(level.potato[i]))
+				level.potato[i] = spawn("weapon_potato", along(at, level.yaw + 90 + 180 * i, 24), 1);
+		wait 0.5;
 	}
 }
 

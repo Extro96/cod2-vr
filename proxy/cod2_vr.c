@@ -1641,6 +1641,21 @@ static void ArmsCommon(arms_in_t *a, int gunHand)
     last = now;
 }
 
+// The binoculars or the grenade are in the air (ITEM_*): the hand that held them is free, at its own controller.
+static void LooseHand(arms_in_t *a, int hand, const float base[3], float body)
+{
+    vr_pose_t h;
+    int k;
+    a->loose = Controls_ItemAir();
+    a->gunFree = 1;
+    a->gunAway = a->loose == ITEM_GONE;
+    if (!(a->domValid = Controls_HandPose(hand, &h))) return;
+    TrackingToWorld(h.pos, base, body, a->domPos);
+    for (k = 0; k < 3; k++) RotateZ(h.axis[k], body, a->domAxis[k]);
+    Controls_HandInput(hand, &a->domGrip, &a->domTrigger);
+    a->domFingers = cfg.fingerTracking ? Controls_Fingers(hand) : NULL;
+}
+
 #include "binoc.h"
 
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
@@ -1653,11 +1668,12 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     static DWORD nextDiag;
     static int diags;
     float base[3];
-    int inLeft, gunIn = Controls_GunIn();
+    int inLeft, gunIn;
     reload_in_t r;
     float domPos[3], domAxis[3][3];   // the gun hand's own controller, when it is not on the gun
     int domValid = 0;
     Controls_GunDrawn();
+    gunIn = Controls_GunIn();
     if (BinocWeapon(ent)) return;
     Proxy_SetScale(0, 1, NULL);
     if (g_mode != MODE_VR || !GunPose(&gun)) { Proxy_SetMirrorGun(0); return; }
@@ -1749,7 +1765,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             TrackingToWorld(off.pos, base, body, domPos);
             for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, domAxis[k]);
             memcpy(real, domPos, sizeof(real));
-            if (gunIn == GUN_OFF && Controls_GrenadeHand() < 0 && w > 0 && w < 256)
+            if (gunIn != GUN_AWAY && Controls_GrenadeHand() < 0 && w > 0 && w < 256)
                 GripShift(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, hand, (const float (*)[3])hax, real, domPos);
             if (gunIn == GUN_OFF) {
                 r.byDom = r.offValid = 1;
@@ -1808,11 +1824,12 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             a.domFingers = cfg.fingerTracking ? Controls_Fingers(gunHand) : NULL;
         }
         memcpy(a.gunPos, hand, sizeof(a.gunPos));
+        if (Controls_GrenadeHand() >= 0 && Controls_ItemAir()) LooseHand(&a, gunHand, base, body);
         if (w > 0 && w <= MEM(int, ADDR_bg_numWeapons)) {
             const BYTE *def = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4);
             a.grenade = def && MEM(int, def + WEAPDEF_OFS_weaponType) == WEAPTYPE_GRENADE;
             a.pin = Controls_PinIn() ? PIN_IN : Controls_PinInHand() ? PIN_PULLED : PIN_GONE;
-            if (a.grenade && a.pin != PIN_GONE) {
+            if (a.grenade && a.pin != PIN_GONE && a.loose != ITEM_GONE) {
                 // the models without a pin of their own (their j_gun: x, y across, z along)
                 static const struct { const char *name; int cue; float at[3]; } cues[] = {
                     { "stielhandgranate", CUE_CORD, { 0.06f, 0.09f, -5.47f } },       // the cord in the handle's end
@@ -2092,7 +2109,7 @@ static void __cdecl VR_RocketFromGun(BYTE *wp, BYTE *attacker)
         if (logged < 12) { logged++; Log("rocket: the game's own line, from %.1f %.1f %.1f along %.3f %.3f %.3f", eye[0], eye[1], eye[2], own[0], own[1], own[2]); }
         return;
     }
-    if (!g_lastWorld || Controls_GunIn() == GUN_AWAY || !GunPose(&gun)) return;
+    if (!g_lastWorld || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun)) return;
     body = BodyYaw(g_lastViewFwd);
     RotateZ(gun.axis[0], body, fwd);
     RotateZ(gun.axis[2], body, up);
@@ -2136,7 +2153,7 @@ static void __cdecl VR_BulletFromGun(BYTE *wp, BYTE *attacker)
     vr_pose_t gun;
     float body, p[3], m[3], eye[3], fwd[3], left[3], up[3], f;
     int i;
-    if (g_mode != MODE_VR || !cfg.fireFromGun || attacker != (BYTE *)ADDR_g_entities || !wp || !g_lastWorld || Controls_GunIn() == GUN_AWAY || !GunPose(&gun)) return;
+    if (g_mode != MODE_VR || !cfg.fireFromGun || attacker != (BYTE *)ADDR_g_entities || !wp || !g_lastWorld || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun)) return;
     body = BodyYaw(g_lastViewFwd);
     ShotOrigin(&gun, p);
     TrackingToWorld(p, g_lastViewOrg, body, m);
@@ -2168,6 +2185,9 @@ static void __cdecl VR_BulletFromGun(BYTE *wp, BYTE *attacker)
     }
 }
 
+// The training's potatoes, thrown as frag grenades are: no pin, nothing that burns.
+static int IsPotato(const BYTE *d) { const char *n = MEM(const char *, d); return n && !_stricmp(n, "potato"); }
+
 static DWORD g_keptAt;   // a grenade was let go with its pin in
 
 // A grenade leaves the hand that throws it, at the hand's velocity ([Grenade] ThrowByHand): the game's own sum is given
@@ -2184,7 +2204,7 @@ static int __cdecl VR_GrenadeThrow(BYTE *wp, BYTE *thrower)
     d = MEM(const BYTE *, wp + 0x3c);
     ps = MEM(BYTE *, thrower + GENT_OFS_client);
     if (!d || !ps) return 0;
-    if (what == 2) {
+    if (what == 2 && !IsPotato(d)) {   // (a potato let go before the game had it ready: thrown all the same)
         int *clip = (int *)(ps + PS_OFS_ammoclip) + MEM(int, d + WEAPDEF_OFS_clipIndex);
         (*clip)++;
         g_keptAt = GetTickCount();
@@ -2492,6 +2512,47 @@ static void BoltSounds(void)
     }
 }
 
+// A gun dropped, that the game has but never plays: the first strike of each of its two, up times higher.
+static int DropSound(int f, float up, made_t *out)
+{
+    static const struct { const char *file; int from, n; } drop[2] = { { "sound/misc/gun_drop01.wav", 0, 10600 }, { "sound/misc/gun_drop02.wav", 0, 13200 } };
+    static short *wav[2];
+    static int count[2];
+    int n = (int)(drop[f].n / up) - 2, k;
+    float top = 1;
+    short *p;
+    if (!wav[f]) count[f] = WavFile(drop[f].file, &wav[f]);
+    if (count[f] < drop[f].from + drop[f].n || (p = (short *)malloc(n * sizeof(short))) == NULL) return 0;
+    for (k = 0; k < n; k++) {
+        float at = drop[f].from + k * up;
+        int a = (int)at;
+        p[k] = (short)(wav[f][a] + (wav[f][a + 1] - wav[f][a]) * (at - a));
+        if (fabsf((float)p[k]) > top) top = fabsf((float)p[k]);
+    }
+    Cut(p, n, 20, 2600, 15000, p);
+    out->like = "weap_fraggrenade_pin";   // (its volume and channel)
+    out->count = n;
+    out->pcm = p;
+    return 1;
+}
+
+// A gun thrown in the air that nobody caught. Made as it flies, not as it lands.
+static void GunFallSound(void)
+{
+    static made_t fall[2];
+    static int tried, which;
+    if (!InLevel()) return;
+    if (!tried && (Controls_GunIn() == GUN_AIR || Controls_ItemAir())) {
+        tried = 1;
+        __try {
+            tried = DropSound(0, 1.0f, &fall[0]) + DropSound(1, 1.0f, &fall[1]) + 1;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        Log("gun: the sound of its fall: %s", tried == 3 ? "made" : "none");
+    }
+    if (Controls_GunFell()) PlayMade(&fall[which++ & 1]);
+}
+
 // A pistol's or submachine gun's reload by hand: its own sound of it, cut into what each movement is heard to do (g_magGuns); each on
 // two channels in turn, so that the next never cuts the last. On the ground: a gun dropped, a pistol's case.
 static void MagSounds(void)
@@ -2528,29 +2589,7 @@ static void MagSounds(void)
             }
             free(bolt);
             Log("manual reload: the %s's sounds %s", gun, made[g][0][0].pcm ? "made" : d ? "are not the ones expected" : "are not in this level");
-            if (!ground[0][0].pcm) for (i = 0; i < 4; i++) {
-                // a gun dropped, that the game has but never plays: the first strike of each of its two; a pistol's magazine higher
-                static const struct { const char *file; int from, n; } drop[2] = { { "sound/misc/gun_drop01.wav", 0, 10600 }, { "sound/misc/gun_drop02.wav", 0, 13200 } };
-                static short *wav[2];
-                static int count[2];
-                const int f = i & 1;
-                const float up = i < 2 ? 1.35f : 1.1f;
-                float top = 1;
-                short *p;
-                if (i < 2) count[f] = WavFile(drop[f].file, &wav[f]);
-                n = (int)(drop[f].n / up) - 2;
-                if (count[f] < drop[f].from + drop[f].n || (p = (short *)malloc(n * sizeof(short))) == NULL) continue;
-                for (k = 0; k < (int)n; k++) {
-                    float at = drop[f].from + k * up;
-                    int a = (int)at;
-                    p[k] = (short)(wav[f][a] + (wav[f][a + 1] - wav[f][a]) * (at - a));
-                    if (fabsf((float)p[k]) > top) top = fabsf((float)p[k]);
-                }
-                Cut(p, n, 20, 2600, 15000, p);
-                ground[i / 2][f].like = "weap_fraggrenade_pin";   // (its volume and channel)
-                ground[i / 2][f].count = n;
-                ground[i / 2][f].pcm = p;
-            }
+            if (!ground[0][0].pcm) for (i = 0; i < 4; i++) DropSound(i & 1, i < 2 ? 1.35f : 1.1f, &ground[i / 2][i & 1]);   // a pistol's magazine higher
             if (!cases.pcm && (d = SoundData("shell_eject_pistol")) != 0) {
                 n = MEM(DWORD, d + 8) / 2;
                 if (n < 88200 && (cases.pcm = (short *)malloc(n * 2)) != NULL) {
@@ -2588,8 +2627,31 @@ static const BYTE *HeldGrenade(BYTE *ps, int *smoke)
     return d;
 }
 
-// The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's
-// starts as it leaves the hand: held, it never goes off there.
+int VR_GrenadeInHand(void)
+{
+    BYTE *ps = PlayerClient();
+    int smoke, held = 0;
+    __try {
+        held = ps && HeldGrenade(ps, &smoke) != NULL;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return held;
+}
+
+int VR_PotatoInHand(void)
+{
+    BYTE *ps = PlayerClient();
+    const BYTE *d;
+    int smoke, potato = 0;
+    __try {
+        potato = ps && (d = HeldGrenade(ps, &smoke)) != NULL && IsPotato(d);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return potato;
+}
+
+// The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's,
+// or a potato's (it has one, 25 s), starts as it leaves the hand: held, it never goes off there.
 static void HoldFuse(void)
 {
     BYTE *ps = PlayerClient();
@@ -2597,7 +2659,7 @@ static void HoldFuse(void)
     int smoke;
     if (!ps) return;
     __try {
-        if (!(d = HeldGrenade(ps, &smoke)) || (!Controls_PinIn() && !smoke)) return;
+        if (!(d = HeldGrenade(ps, &smoke)) || (!Controls_PinIn() && !smoke && !IsPotato(d))) return;
         if (MEM(int, ps + PS_OFS_grenadeTimeLeft) > 0) MEM(int, ps + PS_OFS_grenadeTimeLeft) = MEM(int, d + WEAPDEF_OFS_fuseTime);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -2614,7 +2676,7 @@ static void FuseBeats(void)
     int smoke = 0, hand = Controls_GrenadeHand(), left = 0, held = 0, beat = 0, i;
     if (ps && InLevel()) {
         __try {
-            held = HeldGrenade(ps, &smoke) != NULL && !Controls_PinIn();
+            held = HeldGrenade(ps, &smoke) != NULL && !Controls_PinIn() && !VR_PotatoInHand();
             left = MEM(int, ADDR_cg_ps + PS_OFS_grenadeTimeLeft);   // the crosshair's, every frame (the server's goes by 50 ms)
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             held = 0;
@@ -3613,7 +3675,7 @@ static void UpdateCrosshair(void)
     vr_pose_t gun;
     float c[3], right[3], o[3], dist = cfg.converge, seen[3];
     int i;
-    if (!cfg.crosshair || !g_lastWorld || MenuActive() || Controls_GunIn() == GUN_AWAY || !GunPose(&gun) || BinocularsUp() || g_scopeDrawn) return;
+    if (!cfg.crosshair || !g_lastWorld || MenuActive() || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun) || BinocularsUp() || g_scopeDrawn) return;
     for (i = 0; i < 3; i++) col[i] = cfg.crossColor[i] * cfg.crossAlpha;
     col[3] = cfg.crossAlpha;
     memcpy(o, gun.pos, 12);
@@ -3720,6 +3782,18 @@ static float WorldTrace(const float start[3], const float end[3], int passEnt, i
     return TraceBox(start, end, NULL, NULL, passEnt, mask, normal, hit, NULL);
 }
 
+float VR_TossPath(const float from[3], const float to[3], float normal[3])
+{
+    float body = BodyYaw(g_lastViewFwd), a[3], b[3], n[3] = { 0, 0, 0 }, f;
+    normal[0] = normal[1] = normal[2] = 0;
+    if (!g_lastWorld) return 1.0f;
+    TrackingToWorld(from, g_lastViewOrg, body, a);
+    TrackingToWorld(to, g_lastViewOrg, body, b);
+    f = VR_TraceItem(a, b, 0.03f * cfg.worldScale, n);
+    RotateZ(n, -body, normal);
+    return f;
+}
+
 // Diagnostics for the trace: a few times per level, how far the view's line is clear (look at a wall a known
 // distance away and compare). Nothing in the game depends on it yet.
 static void TraceDiag(void)
@@ -3790,6 +3864,37 @@ int VR_UsableNear(const float at[3])
     return found;
 }
 
+// A hand closes at a place of the body with something usable around it. Grenades lying there (the crates of potatoes in the
+// training: 60 cm around each one) do not come before the body, unless it is the grenades' place and there is none left.
+int VR_BodyFirst(const float at[3], int grenades, int smoke)
+{
+    int ent = VR_UsableNear(at), i, n, first = 0;
+    BYTE *ps = PlayerClient();
+    if (!ent || !ps) return 0;
+    __try {
+        const BYTE *e = (const BYTE *)ADDR_g_entities + ent * GENTITY_SIZE, *d;
+        const float *mn = (const float *)(e + GENT_OFS_mins), *mx = (const float *)(e + GENT_OFS_maxs);
+        int item = MEM(WORD, e + GENT_OFS_itemIndex);
+        n = MEM(int, ADDR_bg_numWeapons);
+        if (n > 127) n = 127;
+        // a weapon lying there has a box of 2 units; a trigger_use is larger
+        if (mx[0] - mn[0] > 4 || mx[1] - mn[1] > 4 || mx[2] - mn[2] > 4 || item < 1 || item > n) return 0;
+        d = MEM(const BYTE *, ADDR_bg_weaponDefs + item * 4);
+        if (!d || MEM(int, d + WEAPDEF_OFS_weaponType) != WEAPTYPE_GRENADE) return 0;
+        first = !grenades;
+        for (i = 1; i <= n && !first; i++) {
+            const char *name;
+            if (!(MEM(int, ps + PS_OFS_weapons + (i >> 5) * 4) >> (i & 31) & 1) || !(d = MEM(const BYTE *, ADDR_bg_weaponDefs + i * 4))) continue;
+            if (MEM(int, d + WEAPDEF_OFS_weaponType) != WEAPTYPE_GRENADE || !(name = MEM(const char *, d))) continue;
+            if (!_strnicmp(name, "smoke_grenade", 13) == !!smoke) first = MEM(int, ps + PS_OFS_ammoclip + MEM(int, d + WEAPDEF_OFS_clipIndex) * 4) > 0;
+        }
+        Log("use: a grenade lies there (entity %d): %s", ent, first ? "the body comes first" : "none on the body, it is taken");
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        first = 0;
+    }
+    return first;
+}
+
 // Swing melee: the blow is the gun itself, any part of it (stock to muzzle) going into someone or something fast enough;
 // not the flat game's melee key (+melee, its animation). The damage is dealt where the gun hit, by the game's G_Damage
 // with MOD_MELEE and the player as the attacker (pain, death, blood; the training's mannequin waits for exactly that).
@@ -3808,7 +3913,7 @@ static void SwingMelee(float dt)
     vr_pose_t gun;
     DWORD now = GetTickCount();
     int i, j, k, nearEnt = 0;
-    if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || Controls_GunIn() == GUN_AWAY || !GunPose(&gun) ||
+    if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun) ||
         Controls_GrenadeHand() == Controls_DominantHand() || Reload_Open()) { prevValid = 0; return; }   // (a grenade in that hand: a throw is no blow)
     body = BodyYaw(g_lastViewFwd);
     for (k = 0; k < SWING_POINTS; k++) {
@@ -4482,6 +4587,7 @@ static void ControllersFrame(void)
     GarandSounds();
     BoltSounds();
     MagSounds();
+    GunFallSound();
     HoldFuse();
     FuseBeats();
     UpdateGrenadeArc();
@@ -4844,7 +4950,7 @@ static void AfterPresentWork(void)
         RecenterAtStart();
         UpdatePhysicalCrouch();
         UpdateViewAngles();
-    } else if (g_targetsVR == 2 && g_lastWorld && InLevel() && (g_fakeHands == 9 || Reload_SimAims())) UpdateViewAngles();   // the binoculars, the Panzerschreck: aimed as they point
+    } else if (g_targetsVR == 2 && g_lastWorld && InLevel() && (g_fakeHands == 9 || g_fakeHands == 15 || Reload_SimAims())) UpdateViewAngles();   // the binoculars, the Panzerschreck: aimed as they point
 }
 
 void VR_BeforePresent(void) { RunOnBigStack(BeforePresentWork); }
@@ -4866,7 +4972,7 @@ static void PatchPointer(DWORD addr, void *value)
 // weapon stays. The game puts down the weapon in use (ps->weapon) and fills the first empty slot: so the weapon of that
 // shoulder is made the one in use for the time of the call, and with a slot empty (nothing is put down) the two are
 // exchanged after it if the new one came to the other shoulder.
-static int __cdecl hk_PickupWeapon(BYTE *item, BYTE *player, int *event, int touched)
+static int __cdecl PickupForHand(BYTE *item, BYTE *player, int *event, int touched)
 {
     int (__cdecl *pickup)(BYTE *, BYTE *, int *, int) = (void *)ADDR_Pickup_Weapon;
     BYTE *ps = MEM(BYTE *, player + GENT_OFS_client), *slots;
@@ -4896,6 +5002,21 @@ static int __cdecl hk_PickupWeapon(BYTE *item, BYTE *player, int *event, int tou
             Log("pickup: it was at %.0f %.0f %.0f, the gun hand at %.0f %.0f %.0f, towards %.0f", at[0], at[1], at[2], w[0], w[1], w[2],
                 AngleNormalize180(body + YawOf(gun.axis[0])));
         }
+    }
+    return ret;
+}
+
+static int HasWeapon(const BYTE *ps, int weapon) { return MEM(int, ps + PS_OFS_weapons + (weapon >> 5) * 4) >> (weapon & 31) & 1; }
+
+static int __cdecl hk_PickupWeapon(BYTE *item, BYTE *player, int *event, int touched)
+{
+    BYTE *ps = MEM(BYTE *, player + GENT_OFS_client);
+    int weapon = MEM(WORD, item + GENT_OFS_itemIndex), ret;
+    int isNew = !touched && ps && player == (BYTE *)ADDR_g_entities && weapon > 0 && weapon < 128 && !HasWeapon(ps, weapon);
+    ret = PickupForHand(item, player, event, touched);
+    if (isNew && HasWeapon(ps, weapon)) {
+        const BYTE *slots = ps + PS_OFS_weaponslots;
+        Controls_PickedUp(weapon, slots[1] == weapon ? 1 : slots[2] == weapon ? 2 : 0);
     }
     return ret;
 }

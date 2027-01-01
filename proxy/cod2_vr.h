@@ -24,6 +24,9 @@ void VR_AfterPresent(void);
 void VR_RunOnBigStack(void (*work)(void));   // work on the mod's 4 MB stack (the game's threads have 64 KB)
 void VR_ListModules(void);   // the loaded modules, for the crash log
 int  VR_BinocHand(void);      // the hand that holds the binoculars before the eyes (0 left, 1 right), -1 = none: not up, or the original view
+int  VR_PotatoInHand(void);    // ... and it is the training's potato, which has no pin
+int  VR_BodyFirst(const float at[3], int grenades, int smoke);   // nothing but grenades lies there, and the body comes before them
+int  VR_GrenadeInHand(void);  // the game has a grenade in the hand, ready to be thrown
 int  VR_ScopedWeapon(void);   // the weapon in the hand zooms with an overlay (a scoped rifle; not the binoculars)
 int  VR_ScopeLens(void);     // ... and it is looked through ([Scope] Lens): no button zooms
 void VR_OnCreateCmd(void);       // controls.c: a usercmd is being made (CL_FinishMove)
@@ -51,6 +54,7 @@ void Proxy_SetMirrorGun(int on);   // d3d9_proxy.c: the view weapon is drawn mir
 float VR_MoveYawOffset(void);    // degrees from the aim's yaw to the head's: the stick walks where you look
 int VR_FakeAim(float hand[3]);         // controls.c, tests: where the gun hand is with the left eye on the sights; 0 = one hand, 1 = both
 int VR_UsableNear(const float at[3]);
+float VR_TossPath(const float from[3], const float to[3], float normal[3]);   // controls.c: a gun in the air (tracking space): the clear fraction of its way, and what it hit
 int VR_StickWalks(void);           // controls.c: the move stick walks (not while it aims a Blink / Shift)
 int VR_RoomMove(float *forward, float *right);   // controls.c: roomscale's usercmd move this frame (-1 .. 1), 0 = none   // controls.c: the usable entity (a trigger_use) at a tracked point, 0 = none
 

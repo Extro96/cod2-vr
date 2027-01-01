@@ -76,8 +76,8 @@ os criou).
 
 ## Controles
 
-A arma fica na sua mão dominante (escolha no launcher, CONTROLS). Armas e granadas são pegas do corpo com o grip de
-qualquer mão:
+Suas mãos ficam vazias até você pegar algo. Armas e granadas são pegas do corpo com o grip de qualquer mão. A mão que pega
+uma arma passa a atirar e fica com ela enquanto o grip estiver fechado:
 
 | Ponha a mão aqui e aperte o grip | Você pega |
 |---|---|
@@ -93,7 +93,7 @@ Cada zona pode ser trocada no launcher (CONTROLS). Chegar numa zona dá uma vibr
 |---|---|
 | Gatilho da mão da arma | Atirar. O tiro sai do cano da arma, na direção do cano |
 | Grip de qualquer mão em algo para usar ou pegar | Usar (uma arma na mesa, um interruptor, explosivos para plantar) |
-| Grip da mão da arma em outro lugar | Usar / pegar para onde a arma aponta |
+| Grip da mão da arma em outro lugar, com as mãos vazias | Usar / pegar para onde você olha |
 | Grip da mão livre no guarda-mão da arma | Segurar a arma com as duas mãos (mais firme, menos recuo) |
 | Gatilho da mão livre, com a mão em algo para usar | Usar |
 | Bater com a arma num inimigo | Corpo a corpo: qualquer parte da arma, cano ou coronha |
