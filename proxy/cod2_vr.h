@@ -24,6 +24,8 @@ void VR_AfterPresent(void);
 void VR_RunOnBigStack(void (*work)(void));   // work on the mod's 4 MB stack (the game's threads have 64 KB)
 void VR_ListModules(void);   // the loaded modules, for the crash log
 int  VR_BinocHand(void);      // the hand that holds the binoculars before the eyes (0 left, 1 right), -1 = none: not up, or the original view
+int  VR_PotatoInHand(void);    // ... and it is the training's potato, which has no pin
+int  VR_BodyFirst(const float at[3], int grenades, int smoke);   // nothing but grenades lies there, and the body comes before them
 int  VR_GrenadeInHand(void);  // the game has a grenade in the hand, ready to be thrown
 int  VR_ScopedWeapon(void);   // the weapon in the hand zooms with an overlay (a scoped rifle; not the binoculars)
 int  VR_ScopeLens(void);     // ... and it is looked through ([Scope] Lens): no button zooms

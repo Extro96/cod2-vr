@@ -1236,6 +1236,7 @@ static int UpdatePin(void)
 {
     static int closedWas[2], inReach;
     int h = g_grenadeHand, k, holding = HoldsGrenade(h);
+    if (holding && g_pinIn && VR_PotatoInHand()) { g_pinIn = 0; Log("grenade: a potato in the %s hand, no pin", h ? "right" : "left"); }
     for (k = 0; k < 2; k++) {
         float lim = closedWas[k] ? 0.35f : 0.65f;
         int closed = g_in.grip[k] > lim || g_in.trigger[k] > lim, press = closed && !closedWas[k];
@@ -1536,7 +1537,8 @@ static int ZoneGrip(int h)
     act = ZoneAction(zone);
     if (!press || act == ZA_NONE) return 0;
     // something made to be used at the hand (a weapon on a table) comes first, as the CoD 1 mod's armed mode: GripUse
-    if (g_in.handValid[h] && VR_UsableNear(g_in.hand[h].pos)) return 0;
+    // (but not grenades that lie there, when the body has some: the training's crates of potatoes)
+    if (g_in.handValid[h] && VR_UsableNear(g_in.hand[h].pos) && !VR_BodyFirst(g_in.hand[h].pos, act == ZA_GRENADE || act == ZA_SMOKE, act == ZA_SMOKE)) return 0;
     if (g_gunIn == GUN_AIR) GunTo(GUN_AWAY, "a hand took something else");
     if (g_item.state == ITEM_AIR) ItemAway("a hand took a weapon");
     else if (g_item.state == ITEM_GONE && act != ZA_PRIMARY && act != ZA_PRIMARYB && act != ZA_SWITCH) g_item.act = g_item.state = 0;

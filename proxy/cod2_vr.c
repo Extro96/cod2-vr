@@ -2185,6 +2185,9 @@ static void __cdecl VR_BulletFromGun(BYTE *wp, BYTE *attacker)
     }
 }
 
+// The training's potatoes, thrown as frag grenades are: no pin, nothing that burns.
+static int IsPotato(const BYTE *d) { const char *n = MEM(const char *, d); return n && !_stricmp(n, "potato"); }
+
 static DWORD g_keptAt;   // a grenade was let go with its pin in
 
 // A grenade leaves the hand that throws it, at the hand's velocity ([Grenade] ThrowByHand): the game's own sum is given
@@ -2201,7 +2204,7 @@ static int __cdecl VR_GrenadeThrow(BYTE *wp, BYTE *thrower)
     d = MEM(const BYTE *, wp + 0x3c);
     ps = MEM(BYTE *, thrower + GENT_OFS_client);
     if (!d || !ps) return 0;
-    if (what == 2) {
+    if (what == 2 && !IsPotato(d)) {   // (a potato let go before the game had it ready: thrown all the same)
         int *clip = (int *)(ps + PS_OFS_ammoclip) + MEM(int, d + WEAPDEF_OFS_clipIndex);
         (*clip)++;
         g_keptAt = GetTickCount();
@@ -2635,8 +2638,20 @@ int VR_GrenadeInHand(void)
     return held;
 }
 
-// The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's
-// starts as it leaves the hand: held, it never goes off there.
+int VR_PotatoInHand(void)
+{
+    BYTE *ps = PlayerClient();
+    const BYTE *d;
+    int smoke, potato = 0;
+    __try {
+        potato = ps && (d = HeldGrenade(ps, &smoke)) != NULL && IsPotato(d);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return potato;
+}
+
+// The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's,
+// or a potato's (it has one, 25 s), starts as it leaves the hand: held, it never goes off there.
 static void HoldFuse(void)
 {
     BYTE *ps = PlayerClient();
@@ -2644,7 +2659,7 @@ static void HoldFuse(void)
     int smoke;
     if (!ps) return;
     __try {
-        if (!(d = HeldGrenade(ps, &smoke)) || (!Controls_PinIn() && !smoke)) return;
+        if (!(d = HeldGrenade(ps, &smoke)) || (!Controls_PinIn() && !smoke && !IsPotato(d))) return;
         if (MEM(int, ps + PS_OFS_grenadeTimeLeft) > 0) MEM(int, ps + PS_OFS_grenadeTimeLeft) = MEM(int, d + WEAPDEF_OFS_fuseTime);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -2661,7 +2676,7 @@ static void FuseBeats(void)
     int smoke = 0, hand = Controls_GrenadeHand(), left = 0, held = 0, beat = 0, i;
     if (ps && InLevel()) {
         __try {
-            held = HeldGrenade(ps, &smoke) != NULL && !Controls_PinIn();
+            held = HeldGrenade(ps, &smoke) != NULL && !Controls_PinIn() && !VR_PotatoInHand();
             left = MEM(int, ADDR_cg_ps + PS_OFS_grenadeTimeLeft);   // the crosshair's, every frame (the server's goes by 50 ms)
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             held = 0;
@@ -3847,6 +3862,37 @@ int VR_UsableNear(const float at[3])
         return 0;
     }
     return found;
+}
+
+// A hand closes at a place of the body with something usable around it. Grenades lying there (the crates of potatoes in the
+// training: 60 cm around each one) do not come before the body, unless it is the grenades' place and there is none left.
+int VR_BodyFirst(const float at[3], int grenades, int smoke)
+{
+    int ent = VR_UsableNear(at), i, n, first = 0;
+    BYTE *ps = PlayerClient();
+    if (!ent || !ps) return 0;
+    __try {
+        const BYTE *e = (const BYTE *)ADDR_g_entities + ent * GENTITY_SIZE, *d;
+        const float *mn = (const float *)(e + GENT_OFS_mins), *mx = (const float *)(e + GENT_OFS_maxs);
+        int item = MEM(WORD, e + GENT_OFS_itemIndex);
+        n = MEM(int, ADDR_bg_numWeapons);
+        if (n > 127) n = 127;
+        // a weapon lying there has a box of 2 units; a trigger_use is larger
+        if (mx[0] - mn[0] > 4 || mx[1] - mn[1] > 4 || mx[2] - mn[2] > 4 || item < 1 || item > n) return 0;
+        d = MEM(const BYTE *, ADDR_bg_weaponDefs + item * 4);
+        if (!d || MEM(int, d + WEAPDEF_OFS_weaponType) != WEAPTYPE_GRENADE) return 0;
+        first = !grenades;
+        for (i = 1; i <= n && !first; i++) {
+            const char *name;
+            if (!(MEM(int, ps + PS_OFS_weapons + (i >> 5) * 4) >> (i & 31) & 1) || !(d = MEM(const BYTE *, ADDR_bg_weaponDefs + i * 4))) continue;
+            if (MEM(int, d + WEAPDEF_OFS_weaponType) != WEAPTYPE_GRENADE || !(name = MEM(const char *, d))) continue;
+            if (!_strnicmp(name, "smoke_grenade", 13) == !!smoke) first = MEM(int, ps + PS_OFS_ammoclip + MEM(int, d + WEAPDEF_OFS_clipIndex) * 4) > 0;
+        }
+        Log("use: a grenade lies there (entity %d): %s", ent, first ? "the body comes first" : "none on the body, it is taken");
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        first = 0;
+    }
+    return first;
 }
 
 // Swing melee: the blow is the gun itself, any part of it (stock to muzzle) going into someone or something fast enough;
