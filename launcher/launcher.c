@@ -210,13 +210,13 @@ static const wchar_t *const g_difficultyHints[] = {
     L"God mode: you never die.",
 };
 static option_t g_modOpts[] = {
-    { L"Manual reload", L"(Beta) You change the magazine with your hands: the reload button drops it, take a new one at your waist and push it in. With your free hand on the magazine, the button takes it out to see what is left in it. The Webley breaks open: tip it to empty it, then push a speedloader in. The M1 Garand: draw its bolt a little to see the rounds left, all the way to throw the clip out, then push a new one in from above. Bolt action rifles: work the bolt after each shot; drawn all the way back it stays there, and a clip goes in from above, or single rounds one after the other: take them at your waist and bring your hand down over the opening for each. The Panzerschreck: a rocket into the rear of the tube, then its handle drawn back.",
+    { L"Manual reload", L"(Beta) You change the magazine with your hands: the reload button drops it, take a new one at your waist and push it in. With your free hand on the magazine, the button takes it out to see what is left in it. The Webley breaks open: tip it to empty it, then push a speedloader in. The M1 Garand: draw its bolt a little to see the rounds left, all the way to throw the clip out, then push a new one in from above. The bolt action rifles have their own setting, just below. The Panzerschreck: a rocket into the rear of the tube, then its handle drawn back.",
       "ManualReload", 2, { L"Off", L"On (beta)" }, { "Enabled=0", "Enabled=1" }, 1 },
-    { L"Manual reload: bolt-action rifles", L"The bolt worked by hand and the rounds pushed in, a choice of its own.",
-      "ManualReload", 2, { L"Off", L"On" }, { "BoltAction=0", "BoltAction=1" }, 0, 0, 0, 0, NULL, SOON_LATER },
+    { L"Manual reload: bolt-action rifles", L"(Beta) A choice of its own, whatever the line above says. Work the bolt after each shot; drawn all the way back it stays there, and a clip goes in from above, or single rounds one after the other: take them at your waist and bring your hand down over the opening for each. Off: the game's own reload.",
+      "ManualReload", 2, { L"Off", L"On (beta)" }, { "BoltAction=0", "BoltAction=1" }, 1 },
     { L"Blinking parts", L"With manual reload: the part to take next blinks in yellow (the magazine of an empty gun, the slide held back).",
       "ManualReload", 2, { L"Off", L"On" }, { "Blink=0", "Blink=1" }, 1 },
-    { L"Bolt closes by itself", L"With manual reload, on a bolt action rifle: how far down the lever has to be for the bolt to lock by itself, in your hand or let go. A share of each rifle's own lever travel. Off: all the way by hand.",
+    { L"Bolt closes by itself", L"With manual reload of the bolt action rifles: how far down the lever has to be for the bolt to lock by itself, in your hand or let go. A share of each rifle's own lever travel. Off: all the way by hand.",
       "ManualReload", 4, { L"Off", L"Last quarter", L"Halfway down", L"Almost at once" }, { "BoltLockZone=0", "BoltLockZone=25", "BoltLockZone=50", "BoltLockZone=75" }, 2 },
     { L"Custom difficulty", L"A difficulty the original game does not have.", "Mods", 5, { L"Normal", L"Real life", L"Perma death", L"Real life + perma death", L"God mode" },
       { "Difficulty=0", "Difficulty=1", "Difficulty=2", "Difficulty=3", "Difficulty=4" }, 0, 0, 0, 0, g_difficultyHints, SOON_LATER },
@@ -226,6 +226,8 @@ static option_t g_modOpts[] = {
       "Mods", 3, { L"Off", L"Full reserve", L"No reloading" }, { "InfiniteAmmo=0", "InfiniteAmmo=1", "InfiniteAmmo=2" }, 0, 0, 0, 0, NULL, SOON_LATER },
 };
 #define NUM_MOD (int)(sizeof(g_modOpts) / sizeof(g_modOpts[0]))
+#define MOD_RELOAD     0
+#define MOD_BOLT       1
 #define MOD_DIFFICULTY 4
 
 static char g_dir[MAX_PATH], g_gameIni[MAX_PATH], g_userIni[MAX_PATH];
@@ -269,6 +271,14 @@ static void LoadOption(option_t *o)
     o->cur = -1;
     for (i = 0; i < o->count; i++)
         if (ChoiceMatches(o->section, o->values[i], i == o->def)) { o->cur = i; break; }
+}
+
+// An ini from before the bolt action rifles had their own switch: the mod then does with them as with the other weapons.
+static int BoltIsSet(void)
+{
+    char v[128];
+    ReadSetting("ManualReload", "BoltAction", v, sizeof(v));
+    return v[0] != 0;
 }
 
 static void SaveOption(option_t *o)
@@ -1048,6 +1058,7 @@ static void LoadAll(void)
     for (i = 0; i < NUM_GFX; i++) LoadOption(&g_gfxOpts[i]);
     g_gfxOpts[GFX_FONT].cur = FontPackExists();     // "Text font": Modern when the pack is there
     for (i = 0; i < NUM_MOD; i++) LoadOption(&g_modOpts[i]);
+    if (!BoltIsSet()) g_modOpts[MOD_BOLT].cur = g_modOpts[MOD_RELOAD].cur;
     LoadProfileList();
     ApplyProfile();
 }
@@ -2277,6 +2288,7 @@ static void Click(HWND wnd, int idx)
         if (o->cur < 0) o->cur = o->def;
         else if (h->type == HIT_PREV) o->cur = (o->cur + o->count - 1) % o->count;
         else o->cur = (o->cur + 1) % o->count;
+        if (o == &g_modOpts[MOD_RELOAD] && !BoltIsSet()) SaveOption(&g_modOpts[MOD_BOLT]);   // the line below stays as it shows
         SaveOption(o);
         break;
     case HIT_RESET:
