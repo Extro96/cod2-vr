@@ -4904,7 +4904,7 @@ static void AfterPresentWork(void)
         RecenterAtStart();
         UpdatePhysicalCrouch();
         UpdateViewAngles();
-    } else if (g_targetsVR == 2 && g_lastWorld && InLevel() && (g_fakeHands == 9 || Reload_SimAims())) UpdateViewAngles();   // the binoculars, the Panzerschreck: aimed as they point
+    } else if (g_targetsVR == 2 && g_lastWorld && InLevel() && (g_fakeHands == 9 || g_fakeHands == 15 || Reload_SimAims())) UpdateViewAngles();   // the binoculars, the Panzerschreck: aimed as they point
 }
 
 void VR_BeforePresent(void) { RunOnBigStack(BeforePresentWork); }
