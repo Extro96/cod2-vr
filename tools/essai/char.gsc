@@ -26,11 +26,12 @@ main()
 	if (isdefined(level.playervehicle.mgturret) && isdefined(level.playervehicle.mgturret[1]))
 		level.playervehicle.mgturret[1] delete();
 
+	level.start = level.player.origin + (0, 0, 60);
 	level.hits = 0;
 	level.kills = 0;
 	thread target("proche", -51765, 5736, 90);
-	thread target("moyenne", -50265, 6600, 90);
-	thread target("lointaine", -47265, 4900, 90);
+	thread target("moyenne", -50265, 6900, 90);
+	thread target("lointaine", -47450, 6900, 90);
 	thread target("mobile", -49515, 4000, 90, "char0");
 
 	level.gates = [];
@@ -60,6 +61,12 @@ ground(x, y)
 	return bulletTrace((x, y, 800), (x, y, -1500), false, undefined)["position"];
 }
 
+inSight(v)
+{
+	hit = bulletTrace(level.start, v.origin + (0, 0, 50), true, level.playervehicle)["entity"];
+	return isdefined(hit) && hit == v;
+}
+
 metres(at)
 {
 	return int(distance(level.player.origin, at) / 39.37 + .5);
@@ -68,6 +75,10 @@ metres(at)
 // A Panzer II side on, back at its place 8 seconds after it is destroyed.
 target(name, x, y, yaw, path)
 {
+	tries = 0;
+	placed = false;
+	px = x;
+	py = y;
 	for (;;)
 	{
 		s = spawnstruct();
@@ -77,17 +88,37 @@ target(name, x, y, yaw, path)
 		s.targetname = "cible_" + name;
 		s.vehicletype = "panzer2";
 		s.simpletype = "tank";
-		s.origin = ground(x, y) + (0, 0, 32);
+		s.origin = ground(px, py) + (0, 0, 32);
 		s.angles = (0, yaw, 0);
 		s.script_team = "axis";
 		s.script_turret = 0;	// it does not shoot
 		s.script_nomg = 1;
 		s.script_badplace = 0;
 		s.script_avoidvehicles = 0;
-		s.script_startinghealth = 1000;
+		s.script_startinghealth = 900;	// one shell on its side (1000)
 		if (isdefined(path))
 			s.target = path;
 		v = maps\_vehicle::vehicle_spawn(s);
+		if (!isdefined(path))
+		{
+			// at some places of this desert the shells go through a tank made there, and houses hide others from where the player starts:
+			// another place near it then
+			wait .1;
+			if (tries < 30 && (ground(v.origin[0], v.origin[1])[2] < v.origin[2] + 40 || (!placed && !inSight(v))))
+			{
+				println("char: " + name + " pas a " + v.origin);
+				v notify("delete");
+				wait .05;
+				v delete();
+				tries++;
+				px = x + (tries % 5) * 150;
+				py = y + int(tries / 5) * 200;
+				continue;
+			}
+		}
+		println("char: " + name + " a " + v.origin + ", essais " + tries);
+		tries = 0;
+		placed = true;
 		v thread hits(name);
 		v thread over("death");
 		if (isdefined(path))
@@ -96,7 +127,7 @@ target(name, x, y, yaw, path)
 			thread maps\_vehicle::gopath(v);
 		}
 		v waittill("over", why);
-		println("char: " + name + " " + why);
+		println("char: " + gettime() + " " + name + " " + why);
 		if (why == "death")
 		{
 			level.kills++;
@@ -106,6 +137,7 @@ target(name, x, y, yaw, path)
 		if (isdefined(v))
 		{
 			forget(v);
+			v notify("fire extinguish");	// its flames would stay there, on the next one
 			v notify("delete");
 			wait .05;
 			v delete();
@@ -140,7 +172,7 @@ hits(name)
 	{
 		self waittill("damage", amount, attacker, direction, point);
 		level.hits++;
-		println("char: touche " + name + " degats " + amount + " point " + point + " cible " + self.origin + " reste " + self.health);
+		println("char: " + gettime() + " touche " + name + " degats " + amount + " point " + point + " cible " + self.origin + " reste " + self.health);
 		iprintln("Touche a " + metres(self.origin) + " m");
 	}
 }

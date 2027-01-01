@@ -322,7 +322,12 @@
 // not drive; the fixed turrets are 0x300) and ps+0x568 is its entity (0x7ff none). The server (0x510d30) takes the usercmd's
 // forwardmove as the throttle along the hull, rightmove as its steering and +gostand as "turn the hull to the view"; the turret
 // (0x5102e0) goes at its own speed to the view's yaw and to what the view points at (0x5108e0: 10240 units, mask 0x280e891); its
-// gun fires (button 1) from tag_flash along the barrel. No view weapon is drawn (0x4b6d80) but the binoculars.
+// gun fires (button 1 -> "turret_fire" -> the script's fireturret, 0x514260) from tag_flash towards that point (vehicle +0x1bc, found
+// again each server frame), at most 10 degrees off the barrel in yaw and in pitch each; with +0x19c set (the line from the hull to
+// the muzzle is blocked) along the barrel, from +0x198 units behind the muzzle. No view weapon is drawn (0x4b6d80) but the binoculars.
+#define GENT_OFS_vehicle           0x108        // its vehicle (0 = none)
+#define VEH_OFS_blockedBack        0x198        // float
+#define VEH_OFS_blocked            0x19c        // int
 #define PS_OFS_eFlags              0x7c
 #define PS_OFS_vehicle             0x568
 #define EF_VEHICLE                 0x20000

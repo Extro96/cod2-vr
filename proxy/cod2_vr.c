@@ -1197,6 +1197,8 @@ static void ApplyEyePose(cod2_refdef_t *fd, const vr_pose_t *eye, const float or
 // the camera stops HEAD_WALL_GAP units before it.
 #define HEAD_WALL_GAP 4.0f
 static float WorldTrace(const float start[3], const float end[3], int passEnt, int mask, float normal[3], int *hit);
+static float TraceAll(const float start[3], const float end[3], const float mins[3], const float maxs[3], int passEnt, int mask,
+                      int models, float normal[3], int *hit, int *surf);
 
 static void UpdateHeadPush(const float org[3], const float axis[3][3])
 {
@@ -2810,8 +2812,20 @@ static void UpdateViewAngles(void)
         g_aimHand = hand;
     }
     if (!cfg.headAim) return;
-    va[YAW] += AngleNormalize180(yaw - g_aimYawPrev);
-    g_aimYawPrev = yaw;
+    if (!VR_Vehicle()) {
+        va[YAW] += AngleNormalize180(yaw - g_aimYawPrev);
+        g_aimYawPrev = yaw;
+    } else {
+        // the game keeps its angles as 1/65536ths of a turn: whole ones go in, and what is left over waits for the next frames (at a high
+        // frame rate a slow motion is less than one of them per frame: it was lost, and in a tank the body turned away from the aim bit by bit)
+        const float unit = 360.0f / 65536.0f;
+        float n = floorf(AngleNormalize180(yaw - g_aimYawPrev) / unit + 0.5f), at;
+        if (n != 0) {
+            at = floorf(fabsf(va[YAW]) / unit + 0.25f) * (va[YAW] < 0 ? -1.0f : 1.0f) + n;
+            va[YAW] = (at + (at < 0 ? -0.25f : 0.25f)) * unit;
+            g_aimYawPrev = AngleNormalize180(g_aimYawPrev + n * unit);
+        }
+    }
     if (g_pitchOffsetInit) va[PITCH] = pitch - g_pitchOffset;
 }
 
@@ -3482,9 +3496,10 @@ static void WorldToTracking(const float w[3], float body, float out[3])
 // hit (the entity, ENTITYNUM_WORLD for the map) when asked for. For the grenade line, head collision, teleport
 // and ladders.
 // ---------------------------------------------------------------------------
-// A box (mins / maxs around the point, NULL = a point); surf = the surface flags of what it hit.
-static float TraceBox(const float start[3], const float end[3], const float mins[3], const float maxs[3], int passEnt, int mask,
-                      float normal[3], int *hit, int *surf)
+// A box (mins / maxs around the point, NULL = a point); surf = the surface flags of what it hit; models = also the map's
+// models and the real shape of the entities (tanks), as the game's own bullets and its tank's aim ask for.
+static float TraceAll(const float start[3], const float end[3], const float mins[3], const float maxs[3], int passEnt, int mask,
+                      int models, float normal[3], int *hit, int *surf)
 {
     static const float zero[3] = { 0, 0, 0 };
     BYTE tr[64];
@@ -3494,9 +3509,9 @@ static float TraceBox(const float start[3], const float end[3], const float mins
     memset(tr, 0, sizeof(tr));
     __try {
         __asm {
+            push models
             push 0
-            push 0
-            push 0
+            push models
             push mask
             push passEnt
             push mx             // maxs
@@ -3516,6 +3531,12 @@ static float TraceBox(const float start[3], const float end[3], const float mins
     if (hit) *hit = MEM(WORD, tr + 0x1c);
     if (surf) *surf = MEM(int, tr + 0x10);
     return MEM(float, tr);
+}
+
+static float TraceBox(const float start[3], const float end[3], const float mins[3], const float maxs[3], int passEnt, int mask,
+                      float normal[3], int *hit, int *surf)
+{
+    return TraceAll(start, end, mins, maxs, passEnt, mask, 0, normal, hit, surf);
 }
 
 float VR_TraceItem(const float start[3], const float end[3], float half, float normal[3])

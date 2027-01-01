@@ -1531,14 +1531,15 @@ static void FakeTank(vr_input_t *in, int dom)
     if (way[k].a) in->buttons |= VRB_A;
     in->trigger[dom] = way[k].fire && fmodf(t, 2.0f) < 0.3f ? 1.0f : 0.0f;
     if (g_fakeHands == 11) {
-        // the targets seen from the start: to the left of the tank's own way (degrees), then the first shot's height and the step down
-        static const struct { float yaw, up, step; } at[] = { { 2, -1, 0.5f }, { 18, 0.25f, 0.35f }, { -6, 0.25f, 0.2f } };
+        // the targets seen from the start: to the left in the world (degrees; the body turns a little at each shot), then the first shot's
+        // height and the step down
+        static const struct { float yaw, up, step; } at[] = { { 0, -3.6f, 0.2f }, { 20.7f, -0.9f, 0.12f }, { 11.0f, -1.2f, 0.07f } };
         static int shot = -1;
         int n;
         t = (float)(Seconds() - start) - 20.0f;   // the targets come and the words on the screen pass
         n = t < 0 ? 0 : (int)(t / 4.0f);
         k = n / 8 % 3;
-        yaw = at[k].yaw * 0.0174533f; up = (at[k].up - at[k].step * (n % 8)) * 0.0174533f;
+        yaw = (at[k].yaw - VR_BodyYaw()) * 0.0174533f; up = (at[k].up - at[k].step * (n % 8)) * 0.0174533f;
         g->axis[0][0] = cosf(yaw) * cosf(up); g->axis[0][1] = sinf(yaw) * cosf(up); g->axis[0][2] = sinf(up);
         g->axis[1][0] = -sinf(yaw); g->axis[1][1] = cosf(yaw); g->axis[1][2] = 0;
         Cross3(g->axis[0], g->axis[1], g->axis[2]);
