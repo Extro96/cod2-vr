@@ -69,5 +69,10 @@ int  Controls_HoldsGrenade(void);       // a grenade from the body is in a hand 
 int  Controls_GrenadeHand(void);       // the hand holding a grenade from the body (0 left, 1 right), -1 = none   // +scores is held (a button or the watch gesture)
 // The move stick (x, y: -1 .. 1, y up = forward) and the hand it is on (0 left, 1 right); 0 = no controllers or a menu.
 int  Controls_MoveStick(float *x, float *y, int *hand);
+// The binoculars, or a grenade with its pin in, let go ([Controllers] GripHolds): in the air, or landed and not drawn until the game has
+// put them away. Controls_ItemPose: the controller to draw them on, hand h's or the one that let go of them.
+enum { ITEM_AIR = 1, ITEM_GONE };
+int  Controls_ItemAir(void);
+int  Controls_ItemPose(int h, vr_pose_t *out);
 int  Controls_BinocHand(void);          // the hand that took the binoculars at a body zone; by a button: the gun hand
 int  Controls_HandPose(int h, vr_pose_t *out);   // a hand's pose this frame (tracking space), 0 = not tracked

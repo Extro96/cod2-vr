@@ -512,6 +512,7 @@ static int    g_gunFell;
 static float  g_caughtT;            // seconds left in which a trigger closed along with the grip that caught it is no shot
 static void   ThrowVelocity(int h, float out[3]);
 static int    AtWeaponZone(int h);
+static int    ZoneAction(int zone);
 static int    g_zoneGrip[2];
 
 int Controls_GunFell(void) { int f = g_gunFell; g_gunFell = 0; return f; }
@@ -555,10 +556,28 @@ static float GunReach(const float p[3])
     return sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 }
 
+// A thing in the air, one frame of its way. 1 = it touched the ground.
+static int FlyStep(float pos[3], float vel[3], float dt)
+{
+    float to[3], n[3], f;
+    int i;
+    vel[2] -= 9.81f * ccfg.throwGravity * dt;
+    for (i = 0; i < 3; i++) to[i] = pos[i] + vel[i] * dt;
+    f = VR_TossPath(pos, to, n);
+    if (f >= 1.0f) memcpy(pos, to, sizeof(to));
+    else if (n[2] > FLOOR_STEEP) return 1;
+    else {   // a wall, a ceiling: it comes off it a little; started inside one: it only falls
+        float into = n[0] * vel[0] + n[1] * vel[1] + n[2] * vel[2];
+        if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 0.5f) { vel[0] = vel[1] = 0; pos[2] = to[2]; }
+        else if (into < 0) for (i = 0; i < 3; i++) vel[i] -= 1.2f * into * n[i];
+    }
+    return 0;
+}
+
 // The gun in the air, one frame. 1 = the gun hand has it again.
 static int FlyGun(float dt)
 {
-    float to[3], n[3], f, best = CATCH_REACH;
+    float best = CATCH_REACH;
     int h, i, by = -1;
     if (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) return 0;   // the game waits
     if (dt > 0.05f) dt = 0.05f;
@@ -584,18 +603,10 @@ static int FlyGun(float dt)
         g_smoothInit = g_aimInit = 0;
         return 1;
     }
-    g_tossVel[2] -= 9.81f * ccfg.throwGravity * dt;
-    for (i = 0; i < 3; i++) to[i] = g_gun.pos[i] + g_tossVel[i] * dt;
-    f = VR_TossPath(g_gun.pos, to, n);
-    if (f >= 1.0f) memcpy(g_gun.pos, to, sizeof(to));
-    else if (n[2] > FLOOR_STEEP) {
+    if (FlyStep(g_gun.pos, g_tossVel, dt)) {
         g_gunFell = 1;
         GunTo(GUN_AWAY, "it touched the ground");
         return 0;
-    } else {   // a wall, a ceiling: it comes off it a little; started inside one: it only falls
-        float into = n[0] * g_tossVel[0] + n[1] * g_tossVel[1] + n[2] * g_tossVel[2];
-        if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 0.5f) { g_tossVel[0] = g_tossVel[1] = 0; g_gun.pos[2] = to[2]; }
-        else if (into < 0) for (i = 0; i < 3; i++) g_tossVel[i] -= 1.2f * into * n[i];
     }
     if (g_tossT > TOSS_SECS) GunTo(GUN_AWAY, "no ground under it");
     return 0;
@@ -1262,6 +1273,114 @@ static DWORD g_zoneBuzzAt[2], g_zoneTapTwo[2], g_zoneClickTwo[2];   // HolsterHu
 
 void Controls_SetHead(const vr_pose_t *head) { g_head = head; }
 
+// ---------------------------------------------------------------------------
+// The binoculars, or a grenade with its pin in, in the air (GripHolds), as a gun is: the open hand lets go of them with its speed, a
+// grip closed on them catches them, and on the ground they go back to their place on the body. For the game they are still in the
+// hand: its button stays down until they land. What flies is the controller that held them, so they are drawn as in a hand.
+// A grenade without its pin is not among them: the game throws it, for good.
+// ---------------------------------------------------------------------------
+#define ITEM_REACH   0.20f      // metres from the controller that held it
+#define ITEM_GONE_MS 500        // landed: not drawn while the game puts it away
+static struct {
+    int act;                    // ZA_BINOC, ZA_GRENADE, ZA_SMOKE, 0 = none
+    int state;                  // ITEM_*
+    int hand;                   // the last that had it: how it is drawn
+    vr_pose_t pose;
+    float vel[3], t;
+    int near_[2];
+    DWORD goneAt;
+    float shift[3];             // caught: from the hand to where it was, until it is gone
+    int eat; float eatT;        // 1 + the hand that caught it: a trigger closed along with the grip is no press
+} g_item;
+
+int Controls_ItemAir(void) { return g_item.state; }
+static int BinocHeldBy(void) { return g_zoneGrip[0] == ZA_BINOC ? 0 : g_zoneGrip[1] == ZA_BINOC ? 1 : g_item.act == ZA_BINOC ? g_item.hand : -1; }
+
+// The controller that holds it, or held it: what it is drawn on. 0 = not tracked.
+int Controls_ItemPose(int h, vr_pose_t *out)
+{
+    int i;
+    if (g_item.state) { *out = g_item.pose; return 1; }
+    if (!Controls_HandPose(h, out)) return 0;
+    for (i = 0; i < 3; i++) out->pos[i] += g_item.shift[i];
+    return 1;
+}
+
+// It is put away: on the ground, or a hand takes something else.
+static void ItemAway(const char *why)
+{
+    Log("item: %s, put away (%s)", g_zoneActNames[g_item.act], why);
+    if (g_item.act == ZA_BINOC) { if (!g_binocCrawl) Cbuf("-binoculars\n"); g_binocCrawl = 0; }
+    else {
+        g_throwState = 2;       // its pin in: kept
+        g_throwAt = GetTickCount();
+        g_throwUntil = g_throwAt + ITEM_GONE_MS;
+        memset(g_throwVel, 0, sizeof(g_throwVel));
+        memcpy(g_throwPos, g_item.pose.pos, sizeof(g_throwPos));
+        Cbuf(g_item.act == ZA_GRENADE ? "-frag\n" : "-smoke\n");
+    }
+    g_item.state = ITEM_GONE;
+    g_item.goneAt = GetTickCount();
+}
+
+// Hand h has just opened: does what it holds fly? 0 = it is let go as without GripHolds.
+static int ItemToss(int h, int act, int zone)
+{
+    if (!Holds() || !ccfg.throwGun || !g_in.handValid[h] || ZoneAction(zone) == act) return 0;   // (at its own place: put there)
+    if (act == ZA_BINOC ? VR_BinocHand() != h || g_binocCrawl : (act != ZA_GRENADE && act != ZA_SMOKE) || !g_pinIn || !Controls_ThrowByHand() || !VR_GrenadeInHand()) return 0;
+    memset(&g_item, 0, sizeof(g_item));
+    g_item.act = act;
+    g_item.hand = h;
+    g_item.pose = g_in.hand[h];
+    g_item.near_[h] = 1;
+    ThrowVelocity(h, g_item.vel);
+    g_item.state = ITEM_AIR;
+    Log("item: %s, let go by the %s hand at %.1f %.1f %.1f m/s", g_zoneActNames[act], h ? "right" : "left", g_item.vel[0], g_item.vel[1], g_item.vel[2]);
+    return 1;
+}
+
+static void UpdateItem(float dt)
+{
+    float d[3], best = ITEM_REACH;
+    int h, i, by = -1;
+    for (i = 0; i < 3; i++) g_item.shift[i] *= expf(-dt / CATCH_SECS);
+    if (g_item.eat) {
+        g_trigEaten[g_item.eat - 1] = 1;
+        if ((g_item.eatT -= dt) <= 0) g_item.eat = 0;
+    }
+    if (g_item.state == ITEM_GONE && GetTickCount() - g_item.goneAt >= ITEM_GONE_MS) g_item.act = g_item.state = 0;
+    if (g_item.state != ITEM_AIR) return;
+    if (!VR_PlayerClient()) { ItemAway("no level"); return; }
+    if (dt > 0.05f) dt = 0.05f;
+    g_item.t += dt;
+    for (h = 0; h < 2; h++) {
+        float q = 9.0f;
+        if (g_in.handValid[h]) {
+            for (i = 0; i < 3; i++) d[i] = g_in.hand[h].pos[i] - g_item.pose.pos[i];
+            q = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        }
+        if (q > ITEM_REACH + 0.05f) g_item.near_[h] = 0;
+        else if (q < ITEM_REACH && !g_item.near_[h]) { g_item.near_[h] = 1; XR_Haptic(h, 0.25f, 20); }
+        if (q < best && g_closedT[h] > 0 && g_closedT[h] < CATCH_EARLY) { best = q; by = h; }
+    }
+    if (by >= 0) {
+        Log("item: %s, caught by the %s hand, %.0f cm from it, %.2f s in the air", g_zoneActNames[g_item.act], by ? "right" : "left", best * 100, g_item.t);
+        for (i = 0; i < 3; i++) g_item.shift[i] = g_item.pose.pos[i] - g_in.hand[by].pos[i];
+        g_zoneGrip[by] = g_item.act;
+        g_gripWas[by] = 1;
+        if (g_item.act != ZA_BINOC) g_grenadeHand = by;
+        g_item.eat = 1 + by;
+        g_item.eatT = CATCH_TRIGGER;
+        g_trigEaten[by] = 1;
+        g_in.trigger[by] = 0;
+        g_item.act = g_item.state = 0;
+        XR_Haptic(by, 0.7f, 50);
+        return;
+    }
+    if (FlyStep(g_item.pose.pos, g_item.vel, dt)) { g_gunFell = 1; ItemAway("it touched the ground"); }
+    else if (g_item.t > TOSS_SECS) ItemAway("no ground under it");
+}
+
 enum { ZONE_NONE, ZONE_SHOULDER_R, ZONE_SHOULDER_L, ZONE_BACK, ZONE_CHEST, ZONE_WAIST_L, ZONE_WAIST_R, ZONE_WAIST_F };
 
 static int HandZone(int h)
@@ -1389,7 +1508,8 @@ static int ZoneGrip(int h)
     if (g_zoneTapTwo[h] && now >= g_zoneTapTwo[h]) { XR_Haptic(h, 0.35f * ccfg.hapHolsters, 45); g_zoneTapTwo[h] = 0; }
     if (g_zoneClickTwo[h] && now >= g_zoneClickTwo[h]) { XR_Haptic(h, 0.85f * ccfg.hapHolsters, 30); g_zoneClickTwo[h] = 0; }
     if (g_zoneGrip[h]) {
-        if (!down) {
+        if (!down && ItemToss(h, g_zoneGrip[h], zone)) g_zoneGrip[h] = 0;
+        else if (!down) {
             // let go: the grenade taken from the back is thrown now (the game throws at the press of
             // +frag, so it is pressed only here; it flies where the gun aims)
             if (g_zoneGrip[h] == ZA_GRENADE || g_zoneGrip[h] == ZA_SMOKE) {
@@ -1418,6 +1538,8 @@ static int ZoneGrip(int h)
     // something made to be used at the hand (a weapon on a table) comes first, as the CoD 1 mod's armed mode: GripUse
     if (g_in.handValid[h] && VR_UsableNear(g_in.hand[h].pos)) return 0;
     if (g_gunIn == GUN_AIR) GunTo(GUN_AWAY, "a hand took something else");
+    if (g_item.state == ITEM_AIR) ItemAway("a hand took a weapon");
+    else if (g_item.state == ITEM_GONE && act != ZA_PRIMARY && act != ZA_PRIMARYB && act != ZA_SWITCH) g_item.act = g_item.state = 0;
     g_zoneGrip[h] = act;
     Log("holster: the %s hand's grip at zone %d, %s; from the head %.2f %.2f %.2f", h ? "right" : "left", zone, g_zoneActNames[act],
         g_in.hand[h].pos[0] - g_head->pos[0], g_in.hand[h].pos[1] - g_head->pos[1], g_in.hand[h].pos[2] - g_head->pos[2]);
@@ -1445,6 +1567,11 @@ static int UpdateZone(int h)
     // the hands are for the gun in the air: a grip closed beside it takes nothing else (GripHolds: a hand well away from it does, so
     // that the other weapon can be taken as soon as this one is let go)
     if (g_gunIn == GUN_AIR && !g_zoneGrip[h] && !(Holds() && g_in.handValid[h] && GunReach(g_in.hand[h].pos) > 0.35f)) {
+        g_gripWas[h] = g_in.grip[h] > 0.35f;
+        return 1;
+    }
+    // ... likewise for the binoculars or a grenade: only a weapon can be taken meanwhile
+    if (g_item.state == ITEM_AIR && !g_zoneGrip[h] && !AtWeaponZone(h)) {
         g_gripWas[h] = g_in.grip[h] > 0.35f;
         return 1;
     }
@@ -1518,10 +1645,9 @@ int Controls_GrenadePose(vr_pose_t *out)
 {
     int h = g_grenadeHand;
     if (h < 0) return 0;
+    if (g_item.state && g_item.act != ZA_BINOC) { *out = g_item.pose; return 1; }
     if (!g_zoneGrip[h] && (!g_throwUntil || GetTickCount() >= g_throwUntil)) { g_grenadeHand = -1; return 0; }
-    if (!g_in.active || !g_in.handValid[h]) return 0;
-    *out = g_in.hand[h];
-    return 1;
+    return g_in.active && Controls_ItemPose(h, out);
 }
 
 int Controls_ThrowDir(float dir[3])
@@ -1913,6 +2039,85 @@ static void FakeToss(vr_input_t *in)
     g_fakeIn = (g_fakeStep & 3) == 0 ? (t > 0.7f && t < 1.0f ? FAKE_SECS : 0) : (g_fakeStep & 3) == 1 ? (g_tossT > 0.25f ? FAKE_SECS : 0) : (g_fakeStep & 3) == 2 ? (t > 2.2f ? FAKE_SECS : 0) : t > 4.5f ? FAKE_SECS : 0;
 }
 
+// FakeHands=15 (the binoculars, at the right hip), 16 (a grenade with its pin in, at the lower back): taken, thrown to the other hand and caught, thrown
+// back, left to fall; then a grenade is taken again and thrown with its pin out. Again and again, the hands changed.
+#define FAKE_ITEM 14.0f
+static void FakeItem(vr_input_t *in, int dom)
+{
+    static double start;
+    static int cycle = -1, was;
+    static float caught[2][3];
+    int binoc = g_fakeHands == 15, i, h, a, b, k;
+    float t;
+    if (!start) start = Seconds();
+    t = (float)(Seconds() - start) - 4.0f;
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    k = t < 0 ? 0 : (int)(t / FAKE_ITEM);
+    a = k & 1 ? 1 - ccfg.rightHanded : ccfg.rightHanded; b = 1 - a;
+    for (h = 0; h < 2; h++) {
+        for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
+        in->hand[h].pos[0] = 0.42f; in->hand[h].pos[1] = h ? -0.14f : 0.14f; in->hand[h].pos[2] = -0.25f;
+        if (binoc) {   // the fingers up, as they are held
+            memset(in->hand[h].axis, 0, sizeof(in->hand[h].axis));
+            in->hand[h].axis[0][2] = 1; in->hand[h].axis[1][1] = 1; in->hand[h].axis[2][0] = -1;
+        }
+    }
+    (void)dom;
+    if (t < 0) return;
+    if (k != cycle) { cycle = k; was = 0; Log("item test: round %d, the %s hand", k, a ? "right" : "left"); }
+    t -= k * FAKE_ITEM;
+    if (t < 1.6f || (!binoc && t > 9.0f && t < 10.4f)) {   // to its place on the body
+        float u = t > 9.0f ? t - 9.0f : t;
+        if (u > 0.3f && u < 1.2f && g_head) {
+            in->hand[a].pos[0] = g_head->pos[0] + (binoc ? 0.05f : -0.20f);
+            in->hand[a].pos[1] = g_head->pos[1] + (binoc ? -0.22f : a ? -0.05f : 0.05f);
+            in->hand[a].pos[2] = g_head->pos[2] + (binoc ? -0.75f : -0.70f);
+        }
+        in->grip[a] = u > 0.8f ? 1.0f : 0.0f;
+    } else if (t < 9.0f) {
+        // three throws, 2.4 s each: a to b, b to a, a lets go for good
+        int n = (int)((t - 1.6f) / 2.4f), from = n == 1 ? b : a, to = 1 - from;
+        float s = t - 1.6f - n * 2.4f;
+        if (n > 2) n = 2;
+        if (s < 1.25f) in->grip[from] = s < 1.22f ? 1.0f : 0.0f;
+        if (n && s < 0.6f) for (i = 0; i < 3; i++) in->hand[from].pos[i] = caught[from][i] + (in->hand[from].pos[i] - caught[from][i]) * FakeGlide(s, 0.2f, 0.6f);
+        if (n < 2 && s > 1.0f && s < 1.25f) {
+            in->hand[from].pos[2] += 5.0f * (s - 1.0f) * (s - 1.0f);
+            in->hand[from].pos[1] += (to ? -0.9f : 0.9f) * (s - 1.0f) * (s - 1.0f);
+        }
+        if (n < 2 && s >= 1.25f && (g_item.state == ITEM_AIR || g_zoneGrip[to])) {
+            if (g_item.state == ITEM_AIR && g_item.t > 0.3f && g_item.vel[2] < 0) {
+                memcpy(caught[to], g_item.pose.pos, sizeof(caught[to]));
+                caught[to][0] += 0.06f; caught[to][2] -= 0.05f;
+            }
+            if (g_zoneGrip[to] || (g_item.t > 0.3f && g_item.vel[2] < 0)) {
+                memcpy(in->hand[to].pos, caught[to], sizeof(caught[to]));
+                in->grip[to] = in->trigger[to] = g_zoneGrip[to] || g_item.vel[2] < -0.5f ? 1.0f : 0.0f;
+            }
+        }
+        i = n * 2 + (g_item.state == ITEM_AIR ? 1 : s < 1.25f ? 0 : 2);   // pictures: held, in the air (3 throws), at the end
+        g_fakeStep = k * 8 + (i > 6 ? 6 : i);
+        g_fakeIn = g_item.state == ITEM_AIR ? (g_item.t > 0.15f ? FAKE_SECS : 0) : s > 0.9f ? FAKE_SECS : 0;
+    } else if (!binoc) {   // the pin pulled by the other hand, then thrown
+        float s = t - 10.4f;
+        in->grip[a] = s < 2.2f ? 1.0f : 0.0f;
+        in->hand[b].pos[1] = in->hand[a].pos[1] + (b ? -1 : 1) * (0.10f + 0.20f * FakeGlide(s, 0.8f, 1.1f));
+        in->trigger[b] = s > 0.5f && s < 1.4f ? 1.0f : 0.0f;
+        if (s > 2.0f && s < 2.3f) { in->hand[a].pos[0] += 15.0f * (s - 2.0f) * (s - 2.0f); in->hand[a].pos[2] += 12.0f * (s - 2.0f) * (s - 2.0f); }
+        g_fakeStep = -1;
+    } else g_fakeStep = -1;
+    i = (g_zoneGrip[0] != 0) + 2 * (g_zoneGrip[1] != 0) + 4 * g_item.state;
+    if (i != was) {
+        BYTE *ps = VR_PlayerClient();
+        int rounds = 0;
+        was = i;
+        for (h = 0; ps && h < 128; h++) rounds += MEM(int, ps + PS_OFS_ammoclip + h * 4);
+        Log("item test: %.1f s: %s, %s; %d rounds and grenades in all, binoculars %s", t, g_zoneGrip[0] ? "in the left hand" : g_zoneGrip[1] ? "in the right hand" : "in no hand",
+            g_item.state == ITEM_AIR ? "in the air" : g_item.state ? "put away" : "not in the air", rounds, VR_BinocHand() >= 0 ? "up" : "down");
+    }
+}
+
 // FakeHands=14: GripHolds. The state expected (GUN_*) is in the log beside the one found, as each step ends.
 static void FakeHold(vr_input_t *in)
 {
@@ -2051,6 +2256,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     else if (g_fakeHands == 9) FakeBinoc(&g_in, dom);
     else if (g_fakeHands == 13) FakeToss(&g_in);
     else if (g_fakeHands == 14) FakeHold(&g_in);
+    else if (g_fakeHands == 15 || g_fakeHands == 16) FakeItem(&g_in, dom);
     else if (g_fakeHands == 10) FakeTakes(&g_in);
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
@@ -2089,12 +2295,13 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
         } else cinBtn = 0;
     }
     UpdateHandMotion(dt);
+    UpdateItem(dt);
     pin = UpdatePin();   // a hand on a grenade's pin does nothing else
     if (pin >= 0) g_gripWas[pin] = 1;
     {
         // the binoculars in a hand: its trigger spots for the artillery (the game's use), and neither trigger does anything else
         int h = VR_BinocHand();
-        SpotButton(h >= 0 && g_in.trigger[h] > (g_spotOn ? 0.35f : 0.65f));
+        SpotButton(h >= 0 && !g_item.state && g_in.trigger[h] > (g_spotOn ? 0.35f : 0.65f));
         binoc = h >= 0 || g_binocCrawl;
     }
     SetButton(BT_PTRIGGER, !binoc && pin != dom && Pressed(g_in.trigger[dom], BT_PTRIGGER));
@@ -2336,7 +2543,8 @@ int Controls_MoveStick(float *x, float *y, int *hand)
 
 int Controls_BinocHand(void)
 {
-    return g_zoneGrip[0] == ZA_BINOC ? 0 : g_zoneGrip[1] == ZA_BINOC ? 1 : g_gunRight;
+    int h = BinocHeldBy();
+    return h < 0 ? g_gunRight : h;
 }
 
 int Controls_HandPose(int h, vr_pose_t *out)
@@ -2363,7 +2571,7 @@ static void __cdecl AddVrMove(BYTE *cmd)
     if (!VR_StickWalks()) return;   // Blink / Shift: the stick aims a jump, it does not walk
     if (g_moveF == 0 && g_moveR == 0) {
         // lying down with the binoculars held: a move of the head is no crawl, which would put them down (BinocCrawl)
-        if ((MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_PRONE) && (g_zoneGrip[0] == ZA_BINOC || g_zoneGrip[1] == ZA_BINOC)) return;
+        if ((MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_PRONE) && BinocHeldBy() >= 0) return;
         // roomscale: the soldier walks to where the real head went (VR_RoomMove, already relative to the game's view)
         if (VR_RoomMove(&f, &r)) {
             cmd[USERCMD_forwardmove] = ClampMove((signed char)cmd[USERCMD_forwardmove] + (int)(f * 127.0f));
@@ -2387,7 +2595,7 @@ static void BinocCrawl(const BYTE *cmd)
     static DWORD movedAt;
     DWORD now = GetTickCount();
     int crawl;
-    if (g_zoneGrip[0] != ZA_BINOC && g_zoneGrip[1] != ZA_BINOC) { g_binocCrawl = 0; return; }   // the grip let go: put away there
+    if (BinocHeldBy() < 0 || g_item.state == ITEM_GONE) { g_binocCrawl = 0; return; }   // the grip let go: put away there
     if (!(MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_PRONE)) crawl = 0;
     else if (cmd[USERCMD_forwardmove] || cmd[USERCMD_rightmove]) { movedAt = now; crawl = 1; }
     else crawl = g_binocCrawl && now - movedAt < BINOC_CRAWL_MS;

@@ -777,9 +777,17 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
             memcpy(g_lastPole[s], pole, sizeof(pole));
             memcpy(H, mats[g_rig.wrist[s]].t, 12);   // the animation's hand (on the gun)
             if (gunArm && in->grenade) {
-                g_side[1].freeW = g_side[1].placeW = g_side[1].fingerW = 0;
+                g_side[1].freeW = g_side[1].placeW = 0;
+                if (!in->loose) g_side[1].fingerW = 0;
                 if (GrenadeHand(mats, in, org, ax, cm, H, &hr)) PoseArm(mats, s, S, H, &hr, pole, realArm, 1, 1);
                 else PoseArm(mats, s, S, H, NULL, pole, realArm, in->follow, 0);
+                if (in->loose && in->domValid) {   // the grenade is where it is; its hand goes without it
+                    rot_t animHand;
+                    QuatToRot(&mats[g_rig.wrist[1]], &animHand);
+                    FreeHand(in, 1, org, ax, cm, &animHand, H, &hr);
+                    PoseArm(mats, s, S, H, &hr, pole, realArm, 1, 0);
+                    PoseFingers(mats, 1, 1, HAND_FREE, 0, in->domGrip, in->domTrigger, in->domFingers, in->dt);
+                }
             } else {
                 // the free hand (le), or the gun hand (ri): on the gun but when it has let go
                 int valid = gunArm ? in->domValid : in->offValid, away = valid && (gunArm ? in->gunFree : !in->twoHanded || in->gunAway), placed;
@@ -838,6 +846,8 @@ void Arms_Pose(BYTE *dobj, const float org[3], const float ax[3][3], const arms_
         if (in->gunAway && !in->grenade)
             for (i = 0; i < g_rig.count; i++) if (g_rig.group[1][i] == G_GUN) mats[i].t[2] -= 20000.0f;
         if (in->grenade) { PosePin(mats, in, dobj); PlaceCue(mats, in, org, ax); }
+        if (in->grenade && in->loose && in->gunAway)
+            for (i = 0; i < g_rig.count; i++) if (g_rig.group[1][i] == G_GUN) mats[i].t[2] -= 20000.0f;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         static int logged;
         if (!logged) { logged = 1; Log("arms: fault on the view weapon's skeleton, arms left as the animation has them"); }

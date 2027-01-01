@@ -97,6 +97,7 @@ Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a li
 | Free hand's grip on the gun's handguard | Hold the gun with both hands (steadier, less recoil) |
 | Free hand's trigger, with the hand on something to use | Use it |
 | Open the grip that holds the gun | Let go of it: it falls, or flies if the hand was moving. The hand that closes its grip on it in the air catches it and fires from then on; on the ground, the gun goes to your back. At a shoulder, it is put there |
+| Open the grip that holds the binoculars or a grenade with its pin in | The same: it falls or flies, either hand can catch it, and on the ground it goes back to its place on your body. Without its pin, the grenade is thrown for good |
 | Open one grip of a gun held with both hands | The gun stays in the other hand |
 | Swing the gun into an enemy | Melee: any part of the gun, muzzle or stock |
 | Back of the free hand turned to your eyes | Objectives, like looking at a watch |
@@ -288,8 +289,9 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
   - Note: on by default (`[Controllers] ThrowGun` in `cod2_vr.ini`). Open the grip while the hand goes up, close a grip on the
     weapon to catch it. `ThrowGunGravity` sets how fast it falls. Tried in the headset.
 - [x] The hands are empty by default: a weapon is in a hand only while that hand is closed
-  - Note: `[Controllers] GripHolds=0` in `cod2_vr.ini` goes back to a weapon that stays in the open hand. Not tried in the
-    headset yet.
+  - Note: `[Controllers] GripHolds=0` in `cod2_vr.ini` goes back to a weapon that stays in the open hand. Tried in the
+    headset.
+  - The binoculars and a grenade with its pin in follow the same rule. Not tried in the headset yet.
 - [x] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
       pulled: one when the pin comes out, then closer and closer together
 - [x] Remove the binoculars' grab point on the chest

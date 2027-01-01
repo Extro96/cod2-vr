@@ -1641,6 +1641,21 @@ static void ArmsCommon(arms_in_t *a, int gunHand)
     last = now;
 }
 
+// The binoculars or the grenade are in the air (ITEM_*): the hand that held them is free, at its own controller.
+static void LooseHand(arms_in_t *a, int hand, const float base[3], float body)
+{
+    vr_pose_t h;
+    int k;
+    a->loose = Controls_ItemAir();
+    a->gunFree = 1;
+    a->gunAway = a->loose == ITEM_GONE;
+    if (!(a->domValid = Controls_HandPose(hand, &h))) return;
+    TrackingToWorld(h.pos, base, body, a->domPos);
+    for (k = 0; k < 3; k++) RotateZ(h.axis[k], body, a->domAxis[k]);
+    Controls_HandInput(hand, &a->domGrip, &a->domTrigger);
+    a->domFingers = cfg.fingerTracking ? Controls_Fingers(hand) : NULL;
+}
+
 #include "binoc.h"
 
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
@@ -1809,11 +1824,12 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             a.domFingers = cfg.fingerTracking ? Controls_Fingers(gunHand) : NULL;
         }
         memcpy(a.gunPos, hand, sizeof(a.gunPos));
+        if (Controls_GrenadeHand() >= 0 && Controls_ItemAir()) LooseHand(&a, gunHand, base, body);
         if (w > 0 && w <= MEM(int, ADDR_bg_numWeapons)) {
             const BYTE *def = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4);
             a.grenade = def && MEM(int, def + WEAPDEF_OFS_weaponType) == WEAPTYPE_GRENADE;
             a.pin = Controls_PinIn() ? PIN_IN : Controls_PinInHand() ? PIN_PULLED : PIN_GONE;
-            if (a.grenade && a.pin != PIN_GONE) {
+            if (a.grenade && a.pin != PIN_GONE && a.loose != ITEM_GONE) {
                 // the models without a pin of their own (their j_gun: x, y across, z along)
                 static const struct { const char *name; int cue; float at[3]; } cues[] = {
                     { "stielhandgranate", CUE_CORD, { 0.06f, 0.09f, -5.47f } },       // the cord in the handle's end
@@ -2523,7 +2539,7 @@ static void GunFallSound(void)
     static made_t fall[2];
     static int tried, which;
     if (!InLevel()) return;
-    if (!tried && Controls_GunIn() == GUN_AIR) {
+    if (!tried && (Controls_GunIn() == GUN_AIR || Controls_ItemAir())) {
         tried = 1;
         __try {
             tried = DropSound(0, 1.0f, &fall[0]) + DropSound(1, 1.0f, &fall[1]) + 1;
@@ -2606,6 +2622,17 @@ static const BYTE *HeldGrenade(BYTE *ps, int *smoke)
     name = MEM(const char *, d);
     *smoke = name && !_strnicmp(name, "smoke_grenade", 13);
     return d;
+}
+
+int VR_GrenadeInHand(void)
+{
+    BYTE *ps = PlayerClient();
+    int smoke, held = 0;
+    __try {
+        held = ps && HeldGrenade(ps, &smoke) != NULL;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return held;
 }
 
 // The fuse starts as the pin is pulled: kept whole until then (the game starts it as the grenade is taken). A smoke grenade's

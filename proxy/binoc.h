@@ -76,7 +76,7 @@ static int BinocPose(void)
     float f[3], l[3], u[3], v[3], at[3], want[3], mid[3], side, dt, a, d, w;
     int i, hand = VR_BinocHand(), fresh;
     if (hand < 0) { g_binoc.ok = 0; return 0; }
-    if (!Controls_HandPose(hand, &h)) return g_binoc.ok;   // not tracked for a moment: they stay
+    if (!Controls_ItemPose(hand, &h)) return g_binoc.ok;   // not tracked for a moment: they stay
     QueryPerformanceCounter(&now);
     QueryPerformanceFrequency(&freq);
     dt = (float)((double)(now.QuadPart - last.QuadPart) / (double)freq.QuadPart);
@@ -121,6 +121,7 @@ static int BinocPose(void)
     w = w < 0 ? 0 : w > 1 ? 1 : w * w * (3 - 2 * w);
     d = (Dot(f, g_head.axis[0]) - 0.64f) / 0.17f;   // looked along: nothing from 50 degrees, all of it within 36
     w *= d < 0 ? 0 : d > 1 ? 1 : d;
+    if (Controls_ItemAir()) w = 0;   // let go: they fall, also from the eyes
     g_binoc.near_ += (w - g_binoc.near_) * (fresh ? 1.0f : 1.0f - expf(-dt / 0.06f));
     for (i = 0; i < 3; i++) g_binoc.pose.pos[i] = at[i] + v[i] * g_binoc.near_;
     memcpy(g_binoc.pose.axis[0], f, sizeof(f));
@@ -134,7 +135,7 @@ static int BinocPose(void)
 // Which way they point (tracking space): the player's aim while they are up.
 static int BinocAim(float dir[3])
 {
-    if (!BinocPose()) return 0;
+    if (Controls_ItemAir() || !BinocPose()) return 0;   // (in the air they aim at nothing)
     memcpy(dir, g_binoc.pose.axis[0], 12);
     return 1;
 }
@@ -212,7 +213,7 @@ static int BinocWeapon(BYTE *ent)
     g_lens.r = BINOC_R * g_binoc.scale;
     g_lens.cross = 0;
     g_lens.binoc = 1;
-    g_lens.placed = g_frameNo;
+    if (Controls_ItemAir() != ITEM_GONE) g_lens.placed = g_frameNo;
     for (i = 0; i < 3; i++) {
         float m = p[i] + g_binoc.scale * (BINOC_FRONT_X * b[0][i] + BINOC_FRONT_Z * b[2][i]);
         g_binocFront.c[0][i] = m + BINOC_FRONT_Y * g_binoc.scale * b[1][i];
@@ -220,7 +221,7 @@ static int BinocWeapon(BYTE *ent)
     }
     memcpy(g_binocFront.ax, b, sizeof(b));
     g_binocFront.r = BINOC_FRONT_R * g_binoc.scale;
-    g_binocFront.placed = g_frameNo;
+    if (Controls_ItemAir() != ITEM_GONE) g_binocFront.placed = g_frameNo;
     // the model so that its j_gun is there. In the left hand it is mirrored, as a gun is: its only hand is the right one
     mirror = g_binoc.hand == 0;
     for (k = 0; k < 3; k++) for (i = 0; i < 3; i++) for (ax[k][i] = 0, j = 0; j < 3; j++) ax[k][i] += r[j][k] * (j == 1 && mirror ? -b[j][i] : b[j][i]);
@@ -248,9 +249,11 @@ static int BinocWeapon(BYTE *ent)
         // its hand comes in as far as the tube it holds
         for (i = 0; i < 3; i++) a.gunHandShift[i] = (1 - g_binoc.scale) * (-g_binocHold[1] * r[1][i] - g_binocHold[2] * r[2][i]);
         ArmsCommon(&a, g_binoc.hand);
+        if (Controls_ItemAir()) LooseHand(&a, g_binoc.hand, base, body);
         Arms_Pose(dobj, org, (const float (*)[3])ax, &a);
         RotateZ(g_head.axis[2], body, up);
         if (Arms_Forearm(g_binoc.hand == Controls_DominantHand() ? 0 : 1, wrist, elbow, palm)) PlaceCompass(wrist, elbow, palm, a.eye, up);
     }
+    else if (Controls_ItemAir() == ITEM_GONE) org[2] -= 20000.0f;
     return 1;
 }
