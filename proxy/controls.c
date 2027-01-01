@@ -1276,6 +1276,18 @@ static void UpdateHandMotion(float dt)
 }
 
 
+// The aim stays on what a hand uses only while it is there, and until the gun fires. The grip that took a weapon stays closed
+// on it: another thing that came to the same number (a weapon put back there) drew the aim to itself, and with it the rocket of
+// the Panzerschreck, which went off at the player's feet.
+static int g_useAimOff;
+static void UseAimFrame(void)
+{
+    int ent = g_useEnt ? g_useEnt : g_gripUseEnt;
+    if (!ent || g_useAimOff || (VR_Usable(ent) && !g_btnDown[BT_PTRIGGER])) return;
+    g_useAimOff = 1;
+    Log("use: the aim leaves entity %d (%s)", ent, g_btnDown[BT_PTRIGGER] ? "the gun fires" : "it is gone");
+}
+
 // Either hand's grip at something made to be used (a trigger_use: a weapon on the training's table, a switch, explosives
 // to plant), as the CoD 1 mod's armed mode: +activate is held with the aim on it (UpdateViewAngles) until that grip lets
 // go. Not a grip taken at a body zone, nor the off hand on the handguard. Anywhere else the gun hand's grip is its own
@@ -1298,6 +1310,7 @@ static void GripUse(int dom, int zd, int off, int zo)
         ent = VR_UsableNear(g_in.hand[hh].pos);
         if (!ent) continue;
         g_gripUseEnt = ent;
+        g_useAimOff = 0;
         g_gripUseHand = hh;
         Cbuf("+activate\n");
         XR_Haptic(hh, 0.4f, 30);
@@ -1571,6 +1584,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
             int ent = VR_UsableNear(g_in.hand[off].pos);
             if (ent) {
                 g_useEnt = ent;
+                g_useAimOff = 0;
                 Cbuf("+activate\n");
                 XR_Haptic(off, 0.4f, 30);
                 Log("use: the free hand's trigger uses entity %d", ent);
@@ -1604,6 +1618,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     SetButton(BT_MENU, (g_in.buttons & VRB_MENU) != 0);
     UpdateHolds();
     NoteUseHand(dom, off);
+    UseAimFrame();
 
     // walking: the move stick, relative to where the head points (AddVrMove)
     ms = MoveHand();
@@ -1780,7 +1795,7 @@ int Controls_HandPose(int h, vr_pose_t *out)
     *out = g_in.hand[h];
     return 1;
 }
-int Controls_UseTarget(void) { return g_in.active ? (g_useEnt ? g_useEnt : g_gripUseEnt) : 0; }
+int Controls_UseTarget(void) { return g_in.active && !g_useAimOff ? (g_useEnt ? g_useEnt : g_gripUseEnt) : 0; }
 int Controls_ObjectivesHeld(void) { return g_scoresHeld; }
 int Controls_GrenadeHand(void) { return g_grenadeHand; }
 

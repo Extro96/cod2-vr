@@ -3630,6 +3630,16 @@ static int EntityCenter(int ent, float c[3])
     return 1;
 }
 
+int VR_Usable(int ent)
+{
+    float c[3];
+    __try {
+        return EntityCenter(ent, c);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
 int VR_UsableNear(const float at[3])
 {
     float hand[3], best = 1e9f;
