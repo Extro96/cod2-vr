@@ -7,8 +7,9 @@
 //    game's eye is over the butt, which cut through the head with the barrel down), on a circle round the gun's pivot (tag_aim)
 //    that only the turn stick walks along, the player with it;
 //  - the body's yaw is held (BodyYaw), so neither the gun nor the end of its arc turns the world;
-//  - a grip closed on the back of the gun holds it, and the barrel goes from that hand (both: from between them) through the
-//    pivot: the hands to the left, the barrel to the right, as with a real one. It keeps the angle it had when it was taken;
+//  - a grip closed on the gun holds it, by its pistol grip, under its feed or anywhere behind the pivot, and the barrel turns
+//    about the pivot with that hand: to the left, the barrel to the right, as with a real one. With both, each has its say by
+//    how far it is from the pivot. The gun keeps the angle it had when it was taken;
 //  - let go, the gun stays where it points.
 // The gun in the game is drawn and fired along ps.viewangles, so cl.viewangles is written for it, less delta_angles, kept inside the
 // arc (viewAngleClampBase / Range) that the game would otherwise clamp to by changing delta_angles.
@@ -172,7 +173,107 @@ int VR_TurretReach(const float hand[3], float reach)
     return sqrtf(side) < reach * cfg.worldScale;
 }
 
-void VR_TurretHold(int hands) { g_tur.hold = hands; }   // a bit a hand
+// Where the hands are drawn on it, from its pivot (units, for the hand named; the other one mirrored): the controller's place and
+// its forward and up axes. The pistol grip, and under the feed: neither model has a drum or a belt box, this is where the MG42's
+// would hang. A hand closed elsewhere on the gun keeps the place it had.
+enum { TUR_FREE, TUR_GRIP, TUR_FEED };
+#define TURRET_SNAP 0.25f   // metres
+static const struct { float at[3], fwd[3], up[3]; } g_turSpots[2][3] = {   // left hand: +y is the outer side
+    { { { 0 } }, { { -31.3f, 1.4f, -2.2f }, { 1, 0, 0 }, { 0, 0, 1 } }, { { -25.0f, 0.8f, -1.3f }, { 0.8f, -0.6f, 0 }, { 0.6f, 0.8f, 0 } } },   // the MG42
+    { { { 0 } }, { { -31.5f, 1.4f,  0.1f }, { 1, 0, 0 }, { 0, 0, 1 } }, { { -23.0f, 0.5f, -2.0f }, { 0.8f, -0.6f, 0 }, { 0.6f, 0.8f, 0 } } },   // the .30 cal: farther under its box, out of reach
+};
+static int TurretModel(void) { return g_tur.muzzle[0] < 8.5f; }   // the .30 cal's barrel is the shorter one (6.2, the MG42's 10.9)
+
+static void TurretSpot(int spot, int h, float at[3], float ax[3][3])
+{
+    int i;
+    float s = h ? -1.0f : 1.0f;
+    for (i = 0; i < 3; i++) {
+        float m = i == 1 ? s : 1.0f;
+        at[i] = g_turSpots[TurretModel()][spot].at[i] * m;
+        ax[0][i] = g_turSpots[TurretModel()][spot].fwd[i] * m;
+        ax[2][i] = g_turSpots[TurretModel()][spot].up[i] * m;
+    }
+    ax[1][0] = ax[2][1] * ax[0][2] - ax[2][2] * ax[0][1];
+    ax[1][1] = ax[2][2] * ax[0][0] - ax[2][0] * ax[0][2];
+    ax[1][2] = ax[2][0] * ax[0][1] - ax[2][1] * ax[0][0];
+}
+
+// A hand's controller in the gun's frame, as the gun is drawn now.
+static int TurretHandIn(int h, float at[3], float hax[3][3])
+{
+    vr_pose_t p;
+    float ax[3][3], w[3], d[3], v[3];
+    int i, k;
+    if (!Controls_HandPose(h, &p)) return 0;
+    TurretAxis((const float *)(ADDR_cg_ps + PS_OFS_viewangles), ax);
+    TrackingToWorld(p.pos, g_tur.seat, g_tur.body, w);
+    for (i = 0; i < 3; i++) d[i] = w[i] - g_tur.pivot[i];
+    for (i = 0; i < 3; i++) at[i] = Dot(d, ax[i]);
+    for (k = 0; k < 3; k++) {
+        RotateZ(p.axis[k], g_tur.body, v);
+        for (i = 0; i < 3; i++) hax[k][i] = Dot(v, ax[i]);
+    }
+    return 1;
+}
+
+void VR_TurretHold(int hands)   // a bit a hand
+{
+    int h, i, s;
+    for (h = 0; h < 2; h++) {
+        float at[3], ax[3][3], sp[3], sax[3][3], away[3];
+        if (!(hands & (1 << h)) || (g_tur.hold & (1 << h)) || !g_tur.on) continue;
+        g_tur.spot[h] = TUR_FREE;
+        g_tur.spotW[h] = 0;
+        if (!TurretHandIn(h, at, ax)) { g_tur.spot[h] = TUR_GRIP; continue; }
+        for (s = TUR_GRIP; s <= TUR_FEED; s++) {
+            TurretSpot(s, h, sp, sax);
+            for (i = 0; i < 3; i++) sp[i] -= at[i];
+            away[s] = sqrtf(Dot(sp, sp)) / cfg.worldScale;
+            if ((hands & (1 << (1 - h))) && g_tur.spot[1 - h] == s && (g_tur.hold & (1 << (1 - h)) || h)) away[s] = 9;   // the other hand has it
+        }
+        s = away[TUR_FEED] < away[TUR_GRIP] ? TUR_FEED : TUR_GRIP;
+        if (away[s] < TURRET_SNAP) g_tur.spot[h] = s;
+        memcpy(g_tur.handAt[h], at, sizeof(at));
+        memcpy(g_tur.handAx[h], ax, sizeof(ax));
+        Log("turret: the %s hand on %s (%.0f cm from the grip, %.0f cm from the feed)", h ? "right" : "left",
+            g_tur.spot[h] == TUR_FEED ? "the feed" : g_tur.spot[h] == TUR_GRIP ? "the grip" : "the gun, where it is", away[TUR_GRIP] * 100, away[TUR_FEED] * 100);
+    }
+    g_tur.hold = hands;
+}
+
+// Where a hand that holds the gun is drawn (world): on it, whatever the controller does.
+static void TurretHand(int h, float pos[3], float axis[3][3])
+{
+    float at[3], hax[3][3], ax[3][3], n, d, w;
+    int i, k;
+    if (!g_tur.on || !(g_tur.hold & (1 << h))) return;
+    memcpy(at, g_tur.handAt[h], sizeof(at));
+    memcpy(hax, g_tur.handAx[h], sizeof(hax));
+    if (g_tur.spot[h] != TUR_FREE) {
+        float sp[3], sax[3][3];
+        TurretSpot(g_tur.spot[h], h, sp, sax);
+        w = g_tur.spotW[h] += (1.0f - g_tur.spotW[h]) * 0.2f;   // eased there
+        for (i = 0; i < 3; i++) at[i] += (sp[i] - at[i]) * w;
+        for (k = 0; k < 3; k++) for (i = 0; i < 3; i++) hax[k][i] += (sax[k][i] - hax[k][i]) * w;
+        n = sqrtf(Dot(hax[0], hax[0]));
+        if (n < 0.1f) { memcpy(hax, sax, sizeof(hax)); n = 1; }
+        for (i = 0; i < 3; i++) hax[0][i] /= n;
+        d = Dot(hax[2], hax[0]);
+        for (i = 0; i < 3; i++) hax[2][i] -= hax[0][i] * d;
+        n = sqrtf(Dot(hax[2], hax[2]));
+        if (n < 0.1f) { memcpy(hax, sax, sizeof(hax)); n = 1; }
+        for (i = 0; i < 3; i++) hax[2][i] /= n;
+        hax[1][0] = hax[2][1] * hax[0][2] - hax[2][2] * hax[0][1];
+        hax[1][1] = hax[2][2] * hax[0][0] - hax[2][0] * hax[0][2];
+        hax[1][2] = hax[2][0] * hax[0][1] - hax[2][1] * hax[0][0];
+    }
+    TurretAxis((const float *)(ADDR_cg_ps + PS_OFS_viewangles), ax);
+    for (i = 0; i < 3; i++) {
+        pos[i] = g_tur.pivot[i] + at[0] * ax[0][i] + at[1] * ax[1][i] + at[2] * ax[2][i];
+        for (k = 0; k < 3; k++) axis[k][i] = hax[k][0] * ax[0][i] + hax[k][1] * ax[1][i] + hax[k][2] * ax[2][i];
+    }
+}
 
 static float ClampArc(float a, float base, float range)
 {
@@ -206,29 +307,34 @@ static int TurretAim(void)
         TurretSeat();
     }
     if (g_tur.hold) {
-        float p[3] = { 0, 0, 0 }, w[3], d[3];
+        // each hand asks for the barrel's angle that keeps the gun in it; the one farther from the pivot is the surer
+        float to[2][2], lever[2] = { 0, 0 }, sum = 0, turn[2] = { 0, 0 };
         for (h = 0; h < 2; h++) {
             vr_pose_t hand;
+            float w[3], d[3], len;
             if (!(g_tur.hold & (1 << h)) || !Controls_HandPose(h, &hand)) continue;
-            for (i = 0; i < 3; i++) p[i] += hand.pos[i];
+            TrackingToWorld(hand.pos, g_tur.seat, g_tur.body, w);
+            for (i = 0; i < 3; i++) d[i] = g_tur.pivot[i] - w[i];
+            len = sqrtf(Dot(d, d));
+            if (len < 6.0f) continue;
+            for (i = 0; i < 3; i++) d[i] /= len;
+            to[h][0] = PitchOf(d); to[h][1] = YawOf(d);
+            lever[h] = len * len;
+            sum += lever[h];
             n |= 1 << h;
         }
-        if (n) {
-            if (n == 3) for (i = 0; i < 3; i++) p[i] *= 0.5f;
-            TrackingToWorld(p, g_tur.seat, g_tur.body, w);
-            for (i = 0; i < 3; i++) d[i] = g_tur.pivot[i] - w[i];
-            if (Dot(d, d) > 6.0f * 6.0f) {
-                float len = sqrtf(Dot(d, d)), to[2];
-                for (i = 0; i < 3; i++) d[i] /= len;
-                to[0] = PitchOf(d); to[1] = YawOf(d);
+        k = dt > 0 ? 1.0f - expf(-dt / 0.04f) : 0.0f;
+        for (h = 0; h < 2; h++) {
+            if (!(n & (1 << h))) continue;
+            for (i = 0; i < 2; i++) {
                 if (n != g_tur.holdWas)   // taken, or a hand more or less: the gun stays as it is at that moment
-                    for (i = 0; i < 2; i++) g_tur.off[i] = AngleNormalize180(g_tur.aim[i] - to[i]);
-                k = dt > 0 ? 1.0f - expf(-dt / 0.04f) : 0.0f;
-                for (i = 0; i < 2; i++) {
-                    float want = ClampArc(to[i] + g_tur.off[i], base[i], range[i]);
-                    g_tur.aim[i] = AngleNormalize180(g_tur.aim[i] + AngleNormalize180(want - g_tur.aim[i]) * k);
-                }
-            } else n = 0;
+                    g_tur.off[h][i] = AngleNormalize180(g_tur.aim[i] - to[h][i]);
+                turn[i] += AngleNormalize180(to[h][i] + g_tur.off[h][i] - g_tur.aim[i]) * lever[h] / sum;
+            }
+        }
+        for (i = 0; n && i < 2; i++) {
+            float want = ClampArc(g_tur.aim[i] + turn[i], base[i], range[i]);
+            g_tur.aim[i] = AngleNormalize180(g_tur.aim[i] + AngleNormalize180(want - g_tur.aim[i]) * k);
         }
     }
     g_tur.holdWas = n;

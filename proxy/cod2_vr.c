@@ -1137,7 +1137,9 @@ static struct {
     float muzzle[3];
     float pivot[3], seat[3];
     float aim[2];           // the gun's pitch and yaw asked for (the game's angles)
-    float off[2];           // ... less the line from the hands through the pivot, as the gun was taken
+    float off[2][2];        // ... less the line from each hand through the pivot, as the gun was taken
+    int   spot[2];          // where each hand is drawn on it (TUR_*), eased there; its controller in the gun's frame as it took it
+    float spotW[2], handAt[2][3], handAx[2][3][3];
     int   hold, holdWas;    // the hands on it (bits)
     float vaYaw;            // cl.viewangles' yaw as written last
     int   vaInit;
@@ -1727,6 +1729,8 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             Controls_HandInput(gunHand, &a.domGrip, &a.domTrigger);
             a.domFingers = cfg.fingerTracking ? Controls_Fingers(gunHand) : NULL;
         }
+        TurretHand(1 - gunHand, a.offPos, a.offAxis);
+        if (domValid) TurretHand(gunHand, a.domPos, a.domAxis);
         memcpy(a.gunPos, hand, sizeof(a.gunPos));
         if (w > 0 && w <= MEM(int, ADDR_bg_numWeapons)) {
             const BYTE *def = MEM(const BYTE *, ADDR_bg_weaponDefs + w * 4);

@@ -1581,7 +1581,8 @@ static void FakeTurret(vr_input_t *in, int dom)
     up += (st[n].up - up) * 0.15f;
     for (h = 0; h < 2; h++) {
         for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
-        in->hand[h].pos[0] = 0.50f; in->hand[h].pos[1] = (h ? -0.05f : 0.05f) + side; in->hand[h].pos[2] = -0.50f + up;
+        in->hand[h].pos[0] = h == dom ? 0.52f : 0.68f; in->hand[h].pos[1] = (h ? -0.04f : 0.04f) + side;   // the grip, the feed
+        in->hand[h].pos[2] = (h == dom ? -0.50f : -0.46f) + up;
         in->grip[h] = (float)(st[n].grip && (t > 0.3f || (n && st[n - 1].grip)));
     }
     in->trigger[dom] = (float)(st[n].trigger && t > 1.0f && t < 2.3f);
