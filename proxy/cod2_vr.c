@@ -1637,7 +1637,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             TrackingToWorld(off.pos, base, body, domPos);
             for (k = 0; k < 3; k++) RotateZ(off.axis[k], body, domAxis[k]);
             memcpy(real, domPos, sizeof(real));
-            if (gunIn == GUN_OFF && Controls_GrenadeHand() < 0 && w > 0 && w < 256)
+            if (gunIn != GUN_AWAY && Controls_GrenadeHand() < 0 && w > 0 && w < 256)
                 GripShift(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, (const float (*)[3])ax, hand, (const float (*)[3])hax, real, domPos);
             if (gunIn == GUN_OFF) {
                 r.byDom = r.offValid = 1;
@@ -1960,7 +1960,7 @@ static void __cdecl VR_BulletFromGun(BYTE *wp, BYTE *attacker)
     vr_pose_t gun;
     float body, p[3], m[3], eye[3], fwd[3], left[3], up[3], f;
     int i;
-    if (g_mode != MODE_VR || !cfg.fireFromGun || attacker != (BYTE *)ADDR_g_entities || !wp || !g_lastWorld || Controls_GunIn() == GUN_AWAY || !GunPose(&gun)) return;
+    if (g_mode != MODE_VR || !cfg.fireFromGun || attacker != (BYTE *)ADDR_g_entities || !wp || !g_lastWorld || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun)) return;
     body = BodyYaw(g_lastViewFwd);
     ShotOrigin(&gun, p);
     TrackingToWorld(p, g_lastViewOrg, body, m);
@@ -2316,6 +2316,47 @@ static void BoltSounds(void)
     }
 }
 
+// A gun dropped, that the game has but never plays: the first strike of each of its two, up times higher.
+static int DropSound(int f, float up, made_t *out)
+{
+    static const struct { const char *file; int from, n; } drop[2] = { { "sound/misc/gun_drop01.wav", 0, 10600 }, { "sound/misc/gun_drop02.wav", 0, 13200 } };
+    static short *wav[2];
+    static int count[2];
+    int n = (int)(drop[f].n / up) - 2, k;
+    float top = 1;
+    short *p;
+    if (!wav[f]) count[f] = WavFile(drop[f].file, &wav[f]);
+    if (count[f] < drop[f].from + drop[f].n || (p = (short *)malloc(n * sizeof(short))) == NULL) return 0;
+    for (k = 0; k < n; k++) {
+        float at = drop[f].from + k * up;
+        int a = (int)at;
+        p[k] = (short)(wav[f][a] + (wav[f][a + 1] - wav[f][a]) * (at - a));
+        if (fabsf((float)p[k]) > top) top = fabsf((float)p[k]);
+    }
+    Cut(p, n, 20, 2600, 15000, p);
+    out->like = "weap_fraggrenade_pin";   // (its volume and channel)
+    out->count = n;
+    out->pcm = p;
+    return 1;
+}
+
+// A gun thrown in the air that nobody caught. Made as it flies, not as it lands.
+static void GunFallSound(void)
+{
+    static made_t fall[2];
+    static int tried, which;
+    if (!InLevel()) return;
+    if (!tried && Controls_GunIn() == GUN_AIR) {
+        tried = 1;
+        __try {
+            tried = DropSound(0, 1.0f, &fall[0]) + DropSound(1, 1.0f, &fall[1]) + 1;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        Log("gun: the sound of its fall: %s", tried == 3 ? "made" : "none");
+    }
+    if (Controls_GunFell()) PlayMade(&fall[which++ & 1]);
+}
+
 // A pistol's or submachine gun's reload by hand: its own sound of it, cut into what each movement is heard to do (g_magGuns); each on
 // two channels in turn, so that the next never cuts the last. On the ground: a gun dropped, a pistol's case.
 static void MagSounds(void)
@@ -2352,29 +2393,7 @@ static void MagSounds(void)
             }
             free(bolt);
             Log("manual reload: the %s's sounds %s", gun, made[g][0][0].pcm ? "made" : d ? "are not the ones expected" : "are not in this level");
-            if (!ground[0][0].pcm) for (i = 0; i < 4; i++) {
-                // a gun dropped, that the game has but never plays: the first strike of each of its two; a pistol's magazine higher
-                static const struct { const char *file; int from, n; } drop[2] = { { "sound/misc/gun_drop01.wav", 0, 10600 }, { "sound/misc/gun_drop02.wav", 0, 13200 } };
-                static short *wav[2];
-                static int count[2];
-                const int f = i & 1;
-                const float up = i < 2 ? 1.35f : 1.1f;
-                float top = 1;
-                short *p;
-                if (i < 2) count[f] = WavFile(drop[f].file, &wav[f]);
-                n = (int)(drop[f].n / up) - 2;
-                if (count[f] < drop[f].from + drop[f].n || (p = (short *)malloc(n * sizeof(short))) == NULL) continue;
-                for (k = 0; k < (int)n; k++) {
-                    float at = drop[f].from + k * up;
-                    int a = (int)at;
-                    p[k] = (short)(wav[f][a] + (wav[f][a + 1] - wav[f][a]) * (at - a));
-                    if (fabsf((float)p[k]) > top) top = fabsf((float)p[k]);
-                }
-                Cut(p, n, 20, 2600, 15000, p);
-                ground[i / 2][f].like = "weap_fraggrenade_pin";   // (its volume and channel)
-                ground[i / 2][f].count = n;
-                ground[i / 2][f].pcm = p;
-            }
+            if (!ground[0][0].pcm) for (i = 0; i < 4; i++) DropSound(i & 1, i < 2 ? 1.35f : 1.1f, &ground[i / 2][i & 1]);   // a pistol's magazine higher
             if (!cases.pcm && (d = SoundData("shell_eject_pistol")) != 0) {
                 n = MEM(DWORD, d + 8) / 2;
                 if (n < 88200 && (cases.pcm = (short *)malloc(n * 2)) != NULL) {
@@ -3393,7 +3412,7 @@ static void UpdateCrosshair(void)
     vr_pose_t gun;
     float c[3], right[3], o[3], dist = cfg.converge, seen[3];
     int i;
-    if (!cfg.crosshair || !g_lastWorld || MenuActive() || Controls_GunIn() == GUN_AWAY || !GunPose(&gun) || BinocularsUp() || g_scopeDrawn) return;
+    if (!cfg.crosshair || !g_lastWorld || MenuActive() || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun) || BinocularsUp() || g_scopeDrawn) return;
     for (i = 0; i < 3; i++) col[i] = cfg.crossColor[i] * cfg.crossAlpha;
     col[3] = cfg.crossAlpha;
     memcpy(o, gun.pos, 12);
@@ -3500,6 +3519,18 @@ static float WorldTrace(const float start[3], const float end[3], int passEnt, i
     return TraceBox(start, end, NULL, NULL, passEnt, mask, normal, hit, NULL);
 }
 
+float VR_TossPath(const float from[3], const float to[3], float normal[3])
+{
+    float body = BodyYaw(g_lastViewFwd), a[3], b[3], n[3] = { 0, 0, 0 }, f;
+    normal[0] = normal[1] = normal[2] = 0;
+    if (!g_lastWorld) return 1.0f;
+    TrackingToWorld(from, g_lastViewOrg, body, a);
+    TrackingToWorld(to, g_lastViewOrg, body, b);
+    f = VR_TraceItem(a, b, 0.03f * cfg.worldScale, n);
+    RotateZ(n, -body, normal);
+    return f;
+}
+
 // Diagnostics for the trace: a few times per level, how far the view's line is clear (look at a wall a known
 // distance away and compare). Nothing in the game depends on it yet.
 static void TraceDiag(void)
@@ -3588,7 +3619,7 @@ static void SwingMelee(float dt)
     vr_pose_t gun;
     DWORD now = GetTickCount();
     int i, j, k, nearEnt = 0;
-    if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || Controls_GunIn() == GUN_AWAY || !GunPose(&gun) ||
+    if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun) ||
         Controls_GrenadeHand() == Controls_DominantHand() || Reload_Open()) { prevValid = 0; return; }   // (a grenade in that hand: a throw is no blow)
     body = BodyYaw(g_lastViewFwd);
     for (k = 0; k < SWING_POINTS; k++) {
@@ -4251,6 +4282,7 @@ static void ControllersFrame(void)
     GarandSounds();
     BoltSounds();
     MagSounds();
+    GunFallSound();
     HoldFuse();
     FuseBeats();
     UpdateGrenadeArc();

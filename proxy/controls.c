@@ -26,6 +26,8 @@ static struct {
     char  bind[BT_COUNT][64];
     char  hold[BT_COUNT][64];   // <button>Hold: held this long (HOLD_MS) runs this instead, the bind runs on a short press
     int   freeGunHand;   // [Controllers] FreeGunHand
+    int   throwGun;      // [Controllers] ThrowGun: thrown in the air, the gun goes to the hand that catches it
+    float throwGravity;  // ... how fast it falls, 1 = as a real one
     int   twoHanded;     // 1 = the off hand's grip in front of the gun hand holds the gun with both hands
     float twoHandReach;  // metres between the hands within which that grip takes the gun
     float twoHandGripHeight;   // metres the off hand holds below the barrel line
@@ -102,6 +104,9 @@ void Controls_LoadConfig(int (*getInt)(const char *, const char *, int), float (
     ccfg.deadzone = getFloat("Controllers", "Deadzone", ccfg.deadzone);
     ccfg.moveStick = getInt("Controllers", "MoveStick", ccfg.moveStick);
     ccfg.freeGunHand = getInt("Controllers", "FreeGunHand", 1);
+    ccfg.throwGun = getInt("Controllers", "ThrowGun", 1);
+    ccfg.throwGravity = getFloat("Controllers", "ThrowGunGravity", 0.7f);
+    if (ccfg.throwGravity < 0.2f) ccfg.throwGravity = 0.2f;
     ccfg.twoHanded = getInt("Controllers", "TwoHanded", 1);
     ccfg.twoHandReach = getFloat("Controllers", "TwoHandReach", 0.7f);
     ccfg.twoHandGripHeight = getFloat("Controllers", "TwoHandGripHeight", 0.04f);
@@ -255,6 +260,7 @@ static int HoldMag(const vr_pose_t *d, const vr_pose_t *o)
 }
 
 #define REGRIP_SECS 0.6f        // the gun taken a little beside its grip: how slowly that goes
+static float  g_regripSecs = REGRIP_SECS;
 static float  g_regrip[3];          // from the gun hand's controller to the grip it took, until it is gone
 static void HoldGun(int dom, int off, float dt)
 {
@@ -264,7 +270,7 @@ static void HoldGun(int dom, int off, float dt)
     float f[3], l[3], up[3];
     g_gunValid = g_in.handValid[dom];
     if (!g_gunValid) { g_twoHand = g_support = 0; g_offGripWas = gripDown; g_aimInit = 0; return; }
-    for (i = 0; i < 3; i++) { g_regrip[i] *= expf(-dt / REGRIP_SECS); held.pos[i] += g_regrip[i]; }
+    for (i = 0; i < 3; i++) { g_regrip[i] *= expf(-dt / g_regripSecs); held.pos[i] += g_regrip[i]; }
     g_gun = *d;
     // a grenade in the gun hand: there is no gun to hold (the other hand's grip is on the pin)
     if (g_grenadeHand == dom) { g_twoHand = g_support = 0; g_offGripWas = gripDown; }
@@ -358,7 +364,8 @@ static int    g_trigEaten[2];       // likewise a trigger held as the gun change
 static int    g_notDrawn;           // frames since the view weapon was drawn
 
 int  Controls_GunIn(void) { return g_gunIn; }
-void Controls_GunDrawn(void) { g_notDrawn = 0; }
+static DWORD  g_drawnAt;
+void Controls_GunDrawn(void) { g_notDrawn = 0; g_drawnAt = GetTickCount(); }
 
 // p in o's axes, from o
 static void PoseFrom(const vr_pose_t *o, const vr_pose_t *p, vr_pose_t *r)
@@ -390,9 +397,9 @@ static int GunWeapon(void)
 static void GunTo(int where, const char *why)
 {
     if (g_gunIn == where) return;
-    Log("gun: %s (%s)", where == GUN_DOM ? "in the gun hand" : where == GUN_OFF ? "in the other hand, the gun hand is free" : "on the back, both hands are free", why);
+    Log("gun: %s (%s)", where == GUN_DOM ? "in the gun hand" : where == GUN_OFF ? "in the other hand, the gun hand is free" : where == GUN_AIR ? "in the air" : "on the back, both hands are free", why);
     g_easeFrom = g_gun;
-    g_easeT = where == GUN_AWAY || g_gunIn == GUN_AWAY ? 0 : EASE_SECS;
+    g_easeT = where >= GUN_AWAY || g_gunIn == GUN_AWAY ? 0 : EASE_SECS;
     g_gunIn = where;
     g_gunWeapon = GunWeapon();
     g_heldN = 0;
@@ -401,7 +408,8 @@ static void GunTo(int where, const char *why)
     g_notDrawn = 0;
     if (where != GUN_DOM && g_btnDown[BT_PTRIGGER]) Cbuf("-attack\n");
     if (where != GUN_DOM) memset(g_regrip, 0, sizeof(g_regrip));
-    if (where == GUN_AWAY) { g_twoHand = g_support = g_magHold = 0; Reload_GunDropped(); }
+    if (where >= GUN_AWAY) g_twoHand = g_support = g_magHold = 0;
+    if (where == GUN_AWAY) Reload_GunDropped();
 }
 
 void Controls_SimHand(int right)
@@ -461,13 +469,118 @@ static int GunHandLeaves(int dom, int off, float dt)
     return 0;
 }
 
+// ---------------------------------------------------------------------------
+// The gun thrown in the air ([Controllers] ThrowGun). The hand that holds it alone opens its grip while it goes up: the gun leaves
+// with that hand's speed, keeps its direction so that it can be caught, and falls. A grip closed on it catches it, and that hand is
+// the gun hand from then on (Controls_SetGunHand). On the ground it goes to the player's back, as a gun let go of does. All of it
+// in tracking space: the gun goes along with a player who walks or turns.
+// ---------------------------------------------------------------------------
+#define TOSS_UP      1.2f       // m/s upwards: slower, the grip just opens (the gun stays in the gun hand, or is dropped by the other one)
+#define TOSS_HELD    0.35f      // seconds the grip has held it: the gun just taken from the shoulder is not thrown by the same movement
+#define TOSS_SECS    3.0f       // no ground found: on the back
+#define CATCH_REACH  0.18f      // metres from the gun, from 10 cm behind its grip to 35 cm before it
+#define CATCH_EARLY  0.25f      // seconds: a grip closed a little before the gun is there catches it too
+#define CATCH_SECS   0.12f      // how fast the grip comes to the hand
+#define CATCH_TRIGGER 0.25f     // seconds: g_caughtT
+#define FLOOR_STEEP  0.6f       // the up of what it touches: more is the ground, less is a wall
+static float  g_closedT[2];         // seconds each grip has been closed, 0 = open
+static float  g_tossVel[3], g_tossT;
+static int    g_tossNear[2];        // that hand can catch it (a tick)
+static int    g_gunFell;
+static float  g_caughtT;            // seconds left in which a trigger closed along with the grip that caught it is no shot
+static void   ThrowVelocity(int h, float out[3]);
+
+int Controls_GunFell(void) { int f = g_gunFell; g_gunFell = 0; return f; }
+
+// Hand h has just opened, its grip closed for held seconds until now: does the gun leave it?
+static int Toss(int h, float held)
+{
+    float v[3];
+    if (!ccfg.throwGun || !ccfg.freeGunHand || Reload_SimOn() || held < TOSS_HELD || g_grenadeHand >= 0 || g_gripUseHand == h || Reload_HandBusy()) return 0;
+    if ((MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) || GetTickCount() - g_drawnAt > 200) return 0;   // (a turret, a vehicle: no gun in the hands)
+    ThrowVelocity(h, v);
+    if (v[2] < TOSS_UP) return 0;
+    GunTo(GUN_AIR, h ? "thrown by the right hand" : "thrown by the left hand");
+    Log("gun: thrown at %.1f %.1f %.1f m/s", v[0], v[1], v[2]);
+    memcpy(g_tossVel, v, sizeof(v));
+    g_tossT = 0;
+    g_tossNear[h] = 1; g_tossNear[1 - h] = 0;
+    return 1;
+}
+
+// From a hand to the gun in the air.
+static float GunReach(const float p[3])
+{
+    float d[3], s;
+    int i;
+    for (i = 0; i < 3; i++) d[i] = p[i] - g_gun.pos[i];
+    s = d[0] * g_gun.axis[0][0] + d[1] * g_gun.axis[0][1] + d[2] * g_gun.axis[0][2];
+    s = s < -0.10f ? -0.10f : s > 0.35f ? 0.35f : s;
+    for (i = 0; i < 3; i++) d[i] -= g_gun.axis[0][i] * s;
+    return sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+}
+
+// The gun in the air, one frame. 1 = the gun hand has it again.
+static int FlyGun(float dt)
+{
+    float to[3], n[3], f, best = CATCH_REACH;
+    int h, i, by = -1;
+    if (MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) return 0;   // the game waits
+    if (dt > 0.05f) dt = 0.05f;
+    g_tossT += dt;
+    for (h = 0; h < 2; h++) {
+        float d = g_in.handValid[h] ? GunReach(g_in.hand[h].pos) : 9.0f;
+        if (d > CATCH_REACH + 0.05f) g_tossNear[h] = 0;
+        else if (d < CATCH_REACH && !g_tossNear[h]) { g_tossNear[h] = 1; XR_Haptic(h, 0.25f, 20); }
+        if (d < best && g_closedT[h] > 0 && g_closedT[h] < CATCH_EARLY) { best = d; by = h; }
+    }
+    if (by >= 0) {
+        const char *why = by ? "caught by the right hand" : "caught by the left hand";
+        Log("gun: %s, %.0f cm from it, %.2f s in the air", why, best * 100, g_tossT);
+        for (i = 0; i < 3; i++) g_regrip[i] = g_gun.pos[i] - g_in.hand[by].pos[i];
+        g_regripSecs = CATCH_SECS;
+        g_caughtT = CATCH_TRIGGER;
+        g_trigEaten[by] = 1;
+        XR_Haptic(by, 0.7f, 50);
+        if (by != g_gunRight) { Controls_SetGunHand(by, why); return 0; }   // in that hand as the next frame starts
+        GunTo(GUN_DOM, why);
+        g_domGripEaten = g_domGripWas = g_domTrigWas = 1;
+        g_offGripWas = 1;
+        g_smoothInit = g_aimInit = 0;
+        return 1;
+    }
+    g_tossVel[2] -= 9.81f * ccfg.throwGravity * dt;
+    for (i = 0; i < 3; i++) to[i] = g_gun.pos[i] + g_tossVel[i] * dt;
+    f = VR_TossPath(g_gun.pos, to, n);
+    if (f >= 1.0f) memcpy(g_gun.pos, to, sizeof(to));
+    else if (n[2] > FLOOR_STEEP) {
+        g_gunFell = 1;
+        GunTo(GUN_AWAY, "it touched the ground");
+        return 0;
+    } else {   // a wall, a ceiling: it comes off it a little; started inside one: it only falls
+        float into = n[0] * g_tossVel[0] + n[1] * g_tossVel[1] + n[2] * g_tossVel[2];
+        if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 0.5f) { g_tossVel[0] = g_tossVel[1] = 0; g_gun.pos[2] = to[2]; }
+        else if (into < 0) for (i = 0; i < 3; i++) g_tossVel[i] -= 1.2f * into * n[i];
+    }
+    if (g_tossT > TOSS_SECS) GunTo(GUN_AWAY, "no ground under it");
+    return 0;
+}
+
 static void UpdateGunPose(int dom, int off, float dt)
 {
     int grip = g_in.handValid[dom] && g_in.grip[dom] > (g_domGripWas ? 0.35f : 0.65f), trig = g_in.handValid[dom] && g_in.trigger[dom] > (g_domTrigWas ? 0.35f : 0.65f);
     int gripPress = grip && !g_domGripWas, trigPress = trig && !g_domTrigWas, i;
+    float opened[2];   // a grip that opens now: how long it was closed
     BYTE *ps = VR_PlayerClient();
     g_domGripWas = grip; g_domTrigWas = trig;
     if (!grip) g_domGripEaten = 0;
+    if (g_caughtT > 0) { g_caughtT -= dt; g_trigEaten[dom] = 1; }
+    for (i = 0; i < 2; i++) {
+        opened[i] = 0;
+        if (!g_in.handValid[i]) continue;
+        if (g_in.grip[i] > (g_closedT[i] > 0 ? 0.35f : 0.65f)) g_closedT[i] += dt > 0 ? dt : 1e-4f;
+        else { opened[i] = g_closedT[i]; g_closedT[i] = 0; }
+    }
     if (g_gunIn != GUN_DOM) {
         // another weapon in use, or none drawn for a while (a turret, a vehicle, a ladder): back to the usual
         if ((MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) || (ps && MEM(int, ps + PS_OFS_pmFlags) & PMF_BINOCULARS)) g_notDrawn = 0;
@@ -476,8 +589,13 @@ static void UpdateGunPose(int dom, int off, float dt)
             g_twoHand = g_support = 0;
         }
     }
+    if (g_gunIn == GUN_AIR) {
+        g_gunValid = 1;
+        if (!FlyGun(dt)) return;
+    }
     if (g_gunIn == GUN_DOM) {
         HoldGun(dom, off, dt);
+        if (g_gunValid && ps && !g_twoHand && !g_support && opened[dom] > 0 && Toss(dom, opened[dom])) return;
         if (!g_gunValid) { g_heldN = 0; g_easeT = 0; return; }
         if (!ccfg.freeGunHand || !(g_twoHand || g_support) || g_grenadeHand >= 0 || !g_in.handValid[off] || !ps || dt <= 0) g_heldN = 0;
         else if ((i = GunHandLeaves(dom, off, dt)) != 0) {
@@ -499,12 +617,14 @@ static void UpdateGunPose(int dom, int off, float dt)
         if (g_in.handValid[off]) PoseOn(&g_in.hand[off], &g_offRel, &g_gun);   // (not tracked for a moment: it stays where it was)
         far1 = g_in.handValid[dom] ? HandsApart(&g_in.hand[dom], &g_gun) : 9.0f;
         g_openT = held ? 0 : g_openT + dt;
+        if (!held && !busy && opened[off] > 0 && Toss(off, opened[off])) return;
         if (!busy && far1 < TAKE_REACH && ((gripPress && !Reload_BoltNear()) || trigPress || !held)) {
             if (grip) g_domGripEaten = 1;
             XR_Haptic(dom, 0.4f, 30);
             GunTo(GUN_DOM, gripPress ? "its grip closed" : trigPress ? "the trigger" : "the other hand let go");
             Log("gun: taken %.0f cm from its grip", far1 * 100);
             for (i = 0; i < 3; i++) g_regrip[i] = g_gun.pos[i] - g_in.hand[dom].pos[i];
+            g_regripSecs = REGRIP_SECS;
             g_smoothInit = 0;
             g_offGripWas = 1;
         } else if (g_openT > DROP_SECS) {
@@ -663,6 +783,7 @@ static void RunCommand(const char *bind, int down)
         if (GetTickCount() - told > 1000) { told = GetTickCount(); Log("gun: %s, the gun hand is not on it", bind); }
         return;
     }
+    if (down && g_gunIn == GUN_AIR && (!_stricmp(bind, "+frag") || !_stricmp(bind, "+smoke"))) return;   // the grenade would be drawn in the gun's place
     if ((!_stricmp(bind, "+reload") || !_stricmp(bind, "+usereload")) && (g_grenadeHand < 0 || !down) && Reload_Button(down)) return;   // by hand (reload.c)
     if (!_stricmp(bind, "+attack") && (g_grenadeHand < 0 || !down) && Reload_Trigger(down)) return;   // the slide let go, no shot
     if (!_stricmp(bind, "+scores")) g_scoresHeld = down;
@@ -797,7 +918,7 @@ static void UpdateAutoAds(const vr_pose_t *head)
 {
     float d[3], dist, c;
     int i, on = 0;
-    if (ccfg.autoAds && g_gunValid && head && g_gunIn != GUN_AWAY) {
+    if (ccfg.autoAds && g_gunValid && head && g_gunIn < GUN_AWAY) {
         for (i = 0; i < 3; i++) d[i] = g_gun.pos[i] - head->pos[i];
         dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         c = g_gun.axis[0][0] * head->axis[0][0] + g_gun.axis[0][1] * head->axis[0][1] + g_gun.axis[0][2] * head->axis[0][2];
@@ -1107,8 +1228,7 @@ static int HandZone(int h)
 
 static int ZoneAction(int zone) { return zone == ZONE_NONE ? ZA_NONE : ccfg.zoneAct[zone - 1]; }
 
-// Returns 1 when this hand's grip belongs to a zone this frame (its ordinary use is skipped).
-static int UpdateZone(int h)
+static int ZoneGrip(int h)
 {
     int down = g_in.grip[h] > (g_gripWas[h] ? 0.35f : 0.65f), zone = HandZone(h), act;
     int press = down && !g_gripWas[h];
@@ -1177,6 +1297,16 @@ static int UpdateZone(int h)
         if (ccfg.holsterHum) g_zoneClickTwo[h] = GetTickCount() + 90;   // taking: a double click
     }
     return 1;
+}
+
+// Returns 1 when this hand's grip belongs to a zone this frame (its ordinary use is skipped).
+static int UpdateZone(int h)
+{
+    if (g_gunIn == GUN_AIR && !g_zoneGrip[h]) {   // the hands are for the gun: a grip closed beside it takes nothing else
+        g_gripWas[h] = g_in.grip[h] > 0.35f;
+        return 1;
+    }
+    return ZoneGrip(h);
 }
 
 // Objectives by gesture: the back of the off hand turned to the eyes (within 55 cm, in front of the
@@ -1490,6 +1620,55 @@ static void FakeThrows(vr_input_t *in, int dom)
     }
 }
 
+// FakeHands=9: the gun thrown from the gun hand to the other one, thrown back by that one, caught again by the hand that threw it,
+// and left to fall; then taken at the shoulder. Again and again.
+#define FAKE_TOSS 5.0f
+static void FakeToss(vr_input_t *in)
+{
+    static double start;
+    static int cycle = -1, from;
+    static float caught[3];
+    int i, h, n, by, c;
+    float t, side;
+    if (!start) start = Seconds();
+    t = (float)(Seconds() - start);
+    n = (int)(t / FAKE_TOSS);
+    t -= n * FAKE_TOSS;
+    if (n != cycle) { cycle = n; from = Controls_DominantHand(); Log("throw test: case %d, the %s hand", n % 4, from ? "right" : "left"); }
+    c = n % 4;
+    by = c < 2 ? 1 - from : from;
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    for (h = 0; h < 2; h++) {
+        for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
+        in->hand[h].pos[0] = 0.45f; in->hand[h].pos[1] = h ? -0.15f : 0.15f; in->hand[h].pos[2] = -0.35f;
+    }
+    side = by == from ? 0 : from ? 0.45f : -0.45f;
+    if (t > 1.0f && t < 1.25f) {   // up, faster and faster, to 2.5 m/s, and open at the fastest
+        float s = t - 1.0f;
+        in->hand[from].pos[2] += 5.0f * s * s;
+        in->hand[from].pos[1] += side * 2 * s * s;
+    } else if (t >= 1.25f && t < 1.6f) in->hand[from].pos[2] += 0.31f * (1.6f - t) / 0.35f;
+    if (t > 0.3f && t < 1.22f) in->grip[from] = 1;
+    if (c < 3 && g_gunIn == GUN_AIR && g_tossT > 0.3f && g_tossVel[2] < 0) {   // at the gun as it comes down, a little beside its grip
+        memcpy(caught, g_gun.pos, sizeof(caught));
+        caught[0] += 0.08f; caught[2] -= 0.05f;
+        memcpy(in->hand[by].pos, caught, sizeof(caught));
+        in->grip[by] = g_tossVel[2] < -0.5f;
+        if (in->grip[by]) in->trigger[by] = 1;   // the whole hand closes: no shot
+    } else if (c < 3 && t > 1.6f && t < 3.0f && g_gunIn == GUN_DOM) {   // held there, let go, then back to its place
+        memcpy(in->hand[by].pos, caught, sizeof(caught));
+        in->grip[by] = in->trigger[by] = t < 2.6f;
+    }
+    if (c == 3 && t > 3.2f && t < 4.2f) {
+        in->hand[from].pos[0] = -0.15f; in->hand[from].pos[1] = from ? -0.25f : 0.25f; in->hand[from].pos[2] = -0.05f;
+        in->grip[from] = t > 3.5f;
+    }
+    // pictures: held, in the air, caught (or on the back), at the end
+    g_fakeStep = n * 4 + (g_gunIn == GUN_AIR ? 1 : t < 1.5f ? 0 : t < 3.0f ? 2 : 3);
+    g_fakeIn = (g_fakeStep & 3) == 0 ? (t > 0.7f && t < 1.0f ? FAKE_SECS : 0) : (g_fakeStep & 3) == 1 ? (g_tossT > 0.25f ? FAKE_SECS : 0) : (g_fakeStep & 3) == 2 ? (t > 2.2f ? FAKE_SECS : 0) : t > 4.5f ? FAKE_SECS : 0;
+}
+
 static void NoteUseHand(int dom, int off);
 
 // ---------------------------------------------------------------------------
@@ -1535,8 +1714,9 @@ static void ApplyGunHand(void)
         g_heldN = g_gripHad = 0;
         g_smoothInit = g_aimInit = 0;
     }
+    k = g_gunIn == GUN_AIR;
     GunTo(GUN_DOM, g_handWhy);
-    g_easeT = 0;
+    if (!k) g_easeT = 0;   // (caught: it turns to the hand)
     g_handNext = -1;
 }
 
@@ -1562,11 +1742,12 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands == 8) FakeInput(&g_in, dom);
     else if (g_fakeHands == 7) FakeAim(&g_in, dom);
+    else if (g_fakeHands == 9) FakeToss(&g_in);
     else if (g_fakeHands >= 2) FakeThrows(&g_in, dom);
     else if (g_fakeHands) FakeInput(&g_in, dom);
     else XR_GetInput(&g_in);
     EatInputs(off);
-    Reload_Frame(g_gunIn == GUN_OFF ? dom : off, g_in.active, g_gunIn == GUN_OFF ? &g_gun : &g_in.hand[dom], g_gunIn);
+    Reload_Frame(g_gunIn == GUN_OFF ? dom : off, g_in.active, g_gunIn == GUN_OFF || g_gunIn == GUN_AIR ? &g_gun : &g_in.hand[dom], g_gunIn);
     g_moveF = g_moveR = 0;
     g_turnRate = 0;
     if (!g_in.active) { ReleaseAll(); return; }
@@ -1609,7 +1790,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     // closed on the gun that both hands hold, or as it takes it again: not a press at a zone (the binoculars, at the chest)
     if (fr == off && !g_zoneGrip[dom] && (g_domGripEaten || g_twoHand || g_support) && g_in.grip[dom] > 0.35f) g_gripWas[dom] = 1;
     if (fr == off) zd = pin == dom ? 1 : UpdateZone(dom);
-    if (ReloadHand() && pin != fr && !g_zoneGrip[fr] && !(fr == dom && g_domGripEaten)) {
+    if (g_gunIn != GUN_AIR && ReloadHand() && pin != fr && !g_zoneGrip[fr] && !(fr == dom && g_domGripEaten)) {
         // a manual reload under way: this grip takes the magazine at the waist (the lower back counts too, so that no
         // grenade is taken by mistake), holds it, or takes the slide
         int z = HandZone(fr), down = g_in.grip[fr] > (g_gripWas[fr] ? 0.35f : 0.65f);
@@ -1618,7 +1799,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
         g_zoneIn[fr] = z;
         zf = 1;
     } else {
-        Reload_OffGrip(g_in.grip[fr] > 0.5f, 0);
+        Reload_OffGrip(g_gunIn != GUN_AIR && g_in.grip[fr] > 0.5f, 0);
         zf = pin == fr ? 1 : fr == off && (g_twoHand || g_support) ? 0 : UpdateZone(fr);
     }
     if (fr == off) zo = zf; else zd = zf;
@@ -1650,7 +1831,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
             // a scoped rifle: the free hand's trigger held zooms (aim down the sights, +speed), as the CoD 1 mod's
             static int zoomOn;
             int scoped = VR_ScopedWeapon(), want = 0;
-            if (scoped && !g_useEnt && pin != off && g_gunIn != GUN_AWAY) want = g_in.trigger[off] > (zoomOn ? 0.35f : 0.65f);
+            if (scoped && !g_useEnt && pin != off && g_gunIn < GUN_AWAY) want = g_in.trigger[off] > (zoomOn ? 0.35f : 0.65f);
             if (want != zoomOn) { zoomOn = want; Cbuf(want ? "+speed\n" : "-speed\n"); }
             SetButton(BT_STRIGGER, pin != off && !scoped && !g_useEnt && Pressed(g_in.trigger[off], BT_STRIGGER));
         }

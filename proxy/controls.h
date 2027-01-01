@@ -26,10 +26,12 @@ const finger_bends_t *Controls_Fingers(int h);   // each finger of that hand, NU
 void Controls_FakeHands(int on);           // tests: scripted controllers instead of the headset's
 int  Controls_FakeStep(int *settled);      // ... the step they are at, -1 = none
 // Where the gun is ([Controllers] FreeGunHand): in the gun hand, in the free one alone (the gun hand has let go of it), or on the
-// back (both have): not drawn, no shot.
-enum { GUN_DOM, GUN_OFF, GUN_AWAY };
+// back (both have): not drawn, no shot; or in the air ([Controllers] ThrowGun), thrown and not caught yet: drawn, no shot.
+// >= GUN_AWAY: in no hand.
+enum { GUN_DOM, GUN_OFF, GUN_AWAY, GUN_AIR };
 int  Controls_GunIn(void);
 void Controls_SimHand(int right);       // tests: the hand that holds the gun, from one scene to the next
+int  Controls_GunFell(void);               // a thrown gun has just touched the ground, once
 void Controls_GunDrawn(void);              // the view weapon is being drawn this frame
 int  Controls_TwoHanded(void);             // the off hand holds the handguard
 float Controls_MoveAmount(void);           // how far the move stick is pushed, 0 .. 1
