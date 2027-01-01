@@ -96,6 +96,7 @@ Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a li
 | Gun hand's grip elsewhere | Use / pick up where the gun points |
 | Free hand's grip on the gun's handguard | Hold the gun with both hands (steadier, less recoil) |
 | Free hand's trigger, with the hand on something to use | Use it |
+| Grip near a fixed machine gun | Take it. Close one hand or both on its back to aim it, that hand's trigger fires; let go and push the move stick to leave it |
 | Swing the gun into an enemy | Melee: any part of the gun, muzzle or stock |
 | Back of the free hand turned to your eyes | Objectives, like looking at a watch |
 | Left stick | Move (where you look) |
@@ -292,6 +293,9 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 ### Turrets and vehicles
 
 - [ ] Use of the fixed turrets
+  - Note: made, to be tried in the headset. A grip near the gun takes it. Close one hand or both on its back to hold it: the
+    barrel turns around its mount, your view stays still, and the trigger of a hand that holds it fires. Let go and push the
+    move stick to leave it. Setting: `cod2_vr.ini`, `[Turret] Enabled` (0 = as in the flat game), `SeatBack`, `SeatUp`.
 - [ ] Driving the tank (I think there is a mission)
 
 ### Options and comfort
