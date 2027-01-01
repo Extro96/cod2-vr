@@ -46,7 +46,6 @@ void Proxy_SetMirrorGun(int on);   // d3d9_proxy.c: the view weapon is drawn mir
 float VR_MoveYawOffset(void);    // degrees from the aim's yaw to the head's: the stick walks where you look
 int VR_FakeAim(float hand[3]);         // controls.c, tests: where the gun hand is with the left eye on the sights; 0 = one hand, 1 = both
 int VR_UsableNear(const float at[3]);
-int VR_Usable(int ent);              // controls.c: that entity is still there to be used
 int VR_StickWalks(void);           // controls.c: the move stick walks (not while it aims a Blink / Shift)
 int VR_RoomMove(float *forward, float *right);   // controls.c: roomscale's usercmd move this frame (-1 .. 1), 0 = none   // controls.c: the usable entity (a trigger_use) at a tracked point, 0 = none
 
