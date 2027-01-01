@@ -48,10 +48,11 @@ static void UpdateGameKick(void)
     }
 }
 
-// A shot of strength 1 with one hand, at its peak: the muzzle up and aside, degrees, and the gun back, metres.
-#define RECOIL_PITCH 5.0f
+// A shot of strength 1 with one hand, at its peak: the muzzle up and aside, degrees, and the gun back, metres. Not more of either:
+// the shot's own animation already throws the gun back, and the hand, by the eye as one aims, bent out of its sleeve.
+#define RECOIL_PITCH 4.5f
 #define RECOIL_YAW   1.2f
-#define RECOIL_BACK  0.025f
+#define RECOIL_BACK  0.012f
 enum { REC_PITCH, REC_YAW, REC_BACK, REC_AXES };
 // How fast each answers, 1/s: the peak comes 1 / that after the shot, and it is over after about 6 times as long.
 static const float g_recRate[REC_AXES] = { 16.0f, 16.0f, 24.0f };
@@ -93,7 +94,7 @@ static float RecoilStrength(int w, const BYTE *d)
         t = sqrtf(MEM(int, d + fireTime) / 135.0f);
         s *= t < 0.7f ? 0.7f : t > 1.4f ? 1.4f : t;
     }
-    return s < 0.4f ? 0.4f : s > 2.0f ? 2.0f : s;   // also if a value is missing
+    return s < 0.4f ? 0.4f : s > 1.4f ? 1.4f : s;   // also if a value is missing
 }
 
 static float RecoilRandom(void)   // -1 .. 1
@@ -152,7 +153,7 @@ static void RecoilLog(const float gunFwd[3])
         g_shotStep = 201 + lines;
     }
     // over when the springs are at rest (the game's own takes a few frames to start)
-    if (g_recSeen.on < 30 || fabsf(g_recAt[REC_PITCH]) > 0.02f || fabsf(g_recSpeed[REC_PITCH]) > 0.2f) return;
+    if (g_recSeen.on < 30 || GetTickCount() - g_recSeen.at < 100 || fabsf(g_recAt[REC_PITCH]) > 0.02f || fabsf(g_recSpeed[REC_PITCH]) > 0.2f) return;
     if (lines < 40) {
         lines++;
         Log("recoil: %s strength %.2f, %d hand(s): muzzle up %.1f, aside %.1f degrees, back %.1f cm; the game's own: gun %.2f, view %.2f degrees",
