@@ -64,14 +64,20 @@ main()
 	if (getcvar("vr_nade") == "guns") thread gun_pick(center);
 	if (getcvar("vr_nade") == "aim") thread aim_tour();
 	if (getcvar("vr_nade") == "ring") thread ring_pick(center);
-	spare = getent("turret_script", "targetname");	// carte.py
-	if (getcvar("vr_nade") == "turret")
+	mode = getcvar("vr_nade");
+	if (mode == "turret" || mode == "turret30")
 	{
-		precacheTurret("mg42_bipod_stand");
-		precacheModel("xmodel/weapon_mg42");
-		thread turret(center);
+		gun = "mg42_bipod_stand"; model = "xmodel/weapon_mg42";
+		if (mode == "turret30") { gun = "30cal_stand"; model = "xmodel/weapon_30cal"; }
+		precacheTurret(gun);
+		precacheModel(model);
+		thread turret(center, gun, model);
 	}
-	else if (isdefined(spare)) spare delete();
+	else for (i = 0; i < 2; i++)	// the ones under the ground (carte.py) are only there for spawnTurret
+	{
+		spare = getent("turret_script" + i, "targetname");
+		if (isdefined(spare)) spare delete();
+	}
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
 }
@@ -180,13 +186,13 @@ ring_pick(center)
 	println("vrtest: ring done");
 }
 
-// vr_nade turret (with FakeHands=12): an MG42 on its bipod in front of the player, down the street.
-turret(center)
+// vr_nade turret, or turret30 (with FakeHands=12): an MG42, or a .30 cal, on its bipod in front of the player, down the street.
+turret(center, weapon, model)
 {
 	wait 1;
 	at = ground(along(center, level.yaw, 70)) + (0, 0, 40);
-	gun = spawnTurret("misc_turret", at, "mg42_bipod_stand");
-	gun setModel("xmodel/weapon_mg42");
+	gun = spawnTurret("misc_turret", at, weapon);
+	gun setModel(model);
 	gun.angles = (0, level.yaw, 0);
 	gun setleftarc(45);
 	gun setrightarc(45);

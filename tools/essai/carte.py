@@ -85,7 +85,8 @@ assert cls(keep[0])=='worldspawn'
 keep.append('{\n"classname" "info_player_start"\n"origin" "%d %d %d"\n"angles" "0 %d 0"\n}'%(*START,YAW))
 keep.append('{\n"classname" "script_brushmodel"\n"model" "*%d"\n"origin" "%d %d %d"\n}'%(house,*ORG))
 # sous le sol : spawnTurret (vrtest.gsc) refuse une arme a script qui n'est pas deja dans la carte
-keep.append('{\n"classname" "misc_turret"\n"targetname" "turret_script"\n"weaponinfo" "mg42_bipod_stand"\n"model" "xmodel/weapon_mg42"\n"origin" "%d %d %d"\n}'%(START[0],START[1],START[2]-400))
+for n,(w,m) in enumerate((('mg42_bipod_stand','mg42'),('30cal_stand','30cal'))):
+    keep.append('{\n"classname" "misc_turret"\n"targetname" "turret_script%d"\n"weaponinfo" "%s"\n"model" "xmodel/weapon_%s"\n"origin" "%d %d %d"\n}'%(n,w,m,START[0],START[1]+100*n,START[2]-400))
 for i,p in enumerate(NADES):
     keep.append('{\n"classname" "trigger_use"\n"targetname" "nade%d"\n"model" "*%d"\n"origin" "%.1f %.1f %.1f"\n}'%(i,grab,*p))
 lump[ENT]=bytearray(('\n'.join(keep)+'\n').encode('latin1')+b'\0')
