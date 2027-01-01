@@ -3,7 +3,8 @@
 // The flat game glues its camera to the gun (tag_player, a bone that swings with the barrel) and turns the gun with the view. In the
 // headset that carried the eye round the gun at every move of the hand, and at the end of the gun's arc the game held its view while
 // the hand went on, which turned the world around the player. Here:
-//  - the eye stays at a seat behind the gun: tag_player as it was on taking the gun, on a circle round the gun's pivot (tag_aim)
+//  - the eye stays at a seat behind the gun: tag_player as it was on taking the gun, a little back and up (there, the flat
+//    game's eye is over the butt, which cut through the head with the barrel down), on a circle round the gun's pivot (tag_aim)
 //    that only the turn stick walks along, the player with it;
 //  - the body's yaw is held (BodyYaw), so neither the gun nor the end of its arc turns the world;
 //  - a grip closed on the back of the gun holds it, and the barrel goes from that hand (both: from between them) through the
@@ -62,9 +63,12 @@ static int TurretTag(int ent, DWORD tagAddr, float at[3])
 
 static void TurretSeat(void)
 {
-    float o[3];
+    float o[3], p[3];
     int i;
-    RotateZ(g_tur.local, g_tur.seatYaw, o);
+    memcpy(p, g_tur.local, sizeof(p));
+    p[0] -= cfg.turretSeat[0] * cfg.worldScale;
+    p[2] += cfg.turretSeat[1] * cfg.worldScale;
+    RotateZ(p, g_tur.seatYaw, o);
     for (i = 0; i < 3; i++) g_tur.seat[i] = g_tur.pivot[i] + o[i];
 }
 

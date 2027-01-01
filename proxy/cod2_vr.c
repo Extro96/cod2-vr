@@ -134,6 +134,7 @@ static struct {
     float fuseBeats;     // [Grenade] FuseVibration: the grenade's beats in the hand once its pin is out, 0 = none .. 1
     int   grenadeArc;    // [Grenade] Trajectory: 0 off, 1 / 2 the line while a grenade is in the hand
     int   turret;        // [Turret] Enabled: the fixed machine guns held by their grips, the eye still (turret.h); 0 = as the flat game
+    float turretSeat[2]; // ... the eye back and up from where the flat game has it, metres
     float gravity;       // ... the game's gravity, units per second squared
     float grenadeOpacity; // ... the line's opacity
 } cfg = { 1, 1, 1, 2.5f, 39.37f, 1, 1, 1.0f, 10.0f, { 0, 1, 1.4f, -0.05f, 1.0f, 1.8f }, 1, 0, 1, 0, 0, 1440, 1584, { 395, 300 } };
@@ -252,6 +253,12 @@ static void ReloadWeaponTuning(void)
     if (cfg.armCompassWidth > 0.3f) cfg.armCompassWidth = 0.3f;
     cfg.armCompassBack = GetFloat("HUD", "ArmCompassBack", 9.0f);
     cfg.armCompassOut  = GetFloat("HUD", "ArmCompassOut", 7.0f);
+    cfg.turretSeat[0] = GetFloat("Turret", "SeatBack", 0.25f);
+    cfg.turretSeat[1] = GetFloat("Turret", "SeatUp", 0.15f);
+    {
+        int i;
+        for (i = 0; i < 2; i++) cfg.turretSeat[i] = cfg.turretSeat[i] < -0.5f ? -0.5f : cfg.turretSeat[i] > 1.0f ? 1.0f : cfg.turretSeat[i];
+    }
     cfg.pinOnTop = GetFloat("Grenade", "PinOnTop", 0) != 0;
     cfg.throwGain = GetFloat("Grenade", "ThrowStrength", 3.0f);
     if (cfg.throwGain < 0.2f) cfg.throwGain = 0.2f;

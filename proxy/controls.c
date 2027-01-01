@@ -1562,7 +1562,7 @@ static void TurretControls(int dom, int off, float dt)
 static void FakeTurret(vr_input_t *in, int dom)
 {
     static const struct { float side, up; int grip, trigger; float turn, move; } st[] = {
-        { 0, 0, 0, 0, 0, 0 }, { 0, 0, 1, 0, 0, 0 }, { -0.25f, 0, 1, 1, 0, 0 }, { 0, 0.15f, 1, 1, 0, 0 }, { 0.95f, 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 0, 0 },
+        { 0, 0, 0, 0, 0, 0 }, { 0, 0, 1, 0, 0, 0 }, { -0.25f, 0, 1, 1, 0, 0 }, { 0, 0.25f, 1, 1, 0, 0 }, { 0.95f, 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 0, 0 },
         { 0.20f, -0.10f, 0, 1, 0, 0 }, { 0, 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 1, 0 }, { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 1 }, { 0, 0, 0, 0, 0, 0 } };
     static double start;
     static float side, up;
@@ -1581,7 +1581,7 @@ static void FakeTurret(vr_input_t *in, int dom)
     up += (st[n].up - up) * 0.15f;
     for (h = 0; h < 2; h++) {
         for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
-        in->hand[h].pos[0] = 0.27f; in->hand[h].pos[1] = (h ? -0.05f : 0.05f) + side; in->hand[h].pos[2] = -0.26f + up;
+        in->hand[h].pos[0] = 0.50f; in->hand[h].pos[1] = (h ? -0.05f : 0.05f) + side; in->hand[h].pos[2] = -0.50f + up;
         in->grip[h] = (float)(st[n].grip && (t > 0.3f || (n && st[n - 1].grip)));
     }
     in->trigger[dom] = (float)(st[n].trigger && t > 1.0f && t < 2.3f);
