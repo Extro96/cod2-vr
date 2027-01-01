@@ -1682,6 +1682,7 @@ static void LooseHand(arms_in_t *a, int hand, const float base[3], float body)
 }
 
 #include "binoc.h"
+static int g_armsAsked;     // the binoculars' flag is set for their arms only: nothing holds them (VehicleArmsAsk)
 static int g_vehicleArms;   // g_frameNo when the arms were last placed, here or in a vehicle (vehicle.h)
 static int VehicleHands(BYTE *ent);
 static int VehicleSights(void);
@@ -2854,6 +2855,56 @@ static __declspec(naked) void hk_AddPlayerWeapon(void)
     }
 }
 
+// The game's "no view weapon in a vehicle", at its two places (cod2_addresses.h): passed over while the soldier's arms are drawn.
+#define VEHICLE_VIEW_HOOK(name, site) \
+static __declspec(naked) void name(void) \
+{ \
+    __asm { test eax, 0x20000 } \
+    __asm { jz drawn } \
+    __asm { pushad } \
+    __asm { call VR_VehicleHands } \
+    __asm { test eax, eax } \
+    __asm { popad } \
+    __asm { jnz drawn } \
+    __asm { push site + 7 } \
+    __asm { ret } \
+    __asm { drawn: push site + 0x1f } \
+    __asm { ret } \
+}
+VEHICLE_VIEW_HOOK(hk_VehicleView, ADDR_CG_AddViewWeapon_vehicle)
+VEHICLE_VIEW_HOOK(hk_VehicleViewWeapon, ADDR_CG_AddPlayerWeapon_vehicle)
+
+// ... and the model with the arms is the binoculars', as if they were up, for the time of the call (cod2_addresses.h).
+static void __cdecl VehicleArmsAsk(int begin)
+{
+    int *flags = (int *)(ADDR_cg_ps + PS_OFS_pmFlags);
+    if (begin) {
+        g_armsAsked = VR_VehicleHands() && !(*flags & PMF_BINOCULARS);
+        if (g_armsAsked) *flags |= PMF_BINOCULARS;
+    } else if (g_armsAsked) { *flags &= ~PMF_BINOCULARS; g_armsAsked = 0; }
+}
+
+#define VEHICLE_ARMS_HOOK(name, to) \
+static __declspec(naked) void name(void) \
+{ \
+    __asm { pushad } \
+    __asm { push 1 } \
+    __asm { call VehicleArmsAsk } \
+    __asm { add esp, 4 } \
+    __asm { popad } \
+    __asm { push offset back } \
+    __asm { push to } \
+    __asm { ret } \
+    __asm { back: pushad } \
+    __asm { push 0 } \
+    __asm { call VehicleArmsAsk } \
+    __asm { add esp, 4 } \
+    __asm { popad } \
+    __asm { ret } \
+}
+VEHICLE_ARMS_HOOK(hk_ViewWeaponSkel, ADDR_CG_ViewWeaponSkel)
+VEHICLE_ARMS_HOOK(hk_ViewWeapon, ADDR_CG_ViewWeapon)
+
 static void SamplePitchOffset(const cod2_refdef_t *fd)
 {
     float raw = AngleNormalize180(PitchOf(fd->viewaxis[0]) - g_clPitchCmd);
@@ -3023,7 +3074,7 @@ int VR_ScopeLens(void)
 
 int VR_BinocHand(void)
 {
-    if (!cfg.binocHand || !g_lensTex || !cfg.weaponInHand || g_mode != MODE_VR || !InLevel() ||
+    if (g_armsAsked || !cfg.binocHand || !g_lensTex || !cfg.weaponInHand || g_mode != MODE_VR || !InLevel() ||
         !(MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_BINOCULARS)) return -1;
     return Controls_Active() ? Controls_BinocHand() : -1;
 }
@@ -3913,7 +3964,7 @@ int VR_UsableNear(const float at[3])
 {
     float hand[3], best = 1e9f;
     int i, found = 0;
-    if (!InLevel() || !g_lastWorld) return 0;
+    if (!InLevel() || !g_lastWorld || VR_Vehicle()) return 0;   // (the vehicle itself is one: the binoculars could not be taken at the hip)
     TrackingToWorld(at, g_lastViewOrg, BodyYaw(g_lastViewFwd), hand);
     __try {
         for (i = 1; i < 1022; i++) {
@@ -5140,6 +5191,28 @@ static int InstallHooks(void)
     if (MEM(BYTE, ADDR_CG_AddPlayerWeapon_call) == 0xE8 &&
         ADDR_CG_AddPlayerWeapon_call + 5 + MEM(DWORD, ADDR_CG_AddPlayerWeapon_call + 1) != (DWORD)hk_AddPlayerWeapon)
         PatchCall(ADDR_CG_AddPlayerWeapon_call, ADDR_CG_AddPlayerWeapon, hk_AddPlayerWeapon);
+    // the soldier's arms in a vehicle: a jump over the game's test, at both places or at none (checked; once per process)
+    {
+        static const BYTE pro[7] = { 0xA9, 0x00, 0x00, 0x02, 0x00, 0x74, 0x18 };
+        static const struct { DWORD at; void (*to)(void); } s[2] = {
+            { ADDR_CG_AddViewWeapon_vehicle, hk_VehicleView }, { ADDR_CG_AddPlayerWeapon_vehicle, hk_VehicleViewWeapon } };
+        DWORD old;
+        int k;
+        if (!memcmp((void *)s[0].at, pro, 7) && !memcmp((void *)s[1].at, pro, 7)) {
+            for (k = 0; k < 2; k++) {
+                BYTE *p = (BYTE *)s[k].at;
+                VirtualProtect(p, 7, PAGE_EXECUTE_READWRITE, &old);
+                p[0] = 0xE9;
+                MEM(DWORD, p + 1) = (DWORD)s[k].to - (s[k].at + 5);
+                p[5] = p[6] = 0x90;
+                VirtualProtect(p, 7, old, &old);
+                FlushInstructionCache(GetCurrentProcess(), p, 7);
+            }
+            PatchCall(ADDR_CG_ViewWeaponSkel_call1, ADDR_CG_ViewWeaponSkel, hk_ViewWeaponSkel);
+            PatchCall(ADDR_CG_ViewWeaponSkel_call2, ADDR_CG_ViewWeaponSkel, hk_ViewWeaponSkel);
+            PatchCall(ADDR_CG_ViewWeapon_call, ADDR_CG_ViewWeapon, hk_ViewWeapon);
+        } else if (MEM(BYTE, s[0].at) != 0xE9) Log("vehicle: unexpected bytes where the view weapon is left out, no arms there");
+    }
     // the view weapon's camera animation (reloads): through hk_ViewModelCamera (once per process)
     if (MEM(BYTE, ADDR_CG_ViewModelCamera_call) == 0xE8 &&
         ADDR_CG_ViewModelCamera_call + 5 + MEM(DWORD, ADDR_CG_ViewModelCamera_call + 1) != (DWORD)hk_ViewModelCamera)

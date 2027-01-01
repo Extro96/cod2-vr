@@ -46,6 +46,19 @@
 #define ADDR_CG_AddViewWeapon      0x004b6d80
 #define ADDR_CG_AddPlayerWeapon    0x004b69b0
 #define ADDR_CG_AddPlayerWeapon_call 0x004b6ecc   // the call in CG_AddViewWeapon (E8)
+// Neither draws anything in a vehicle (eFlags 0x20000) unless the weapon's state (ps+0xb4) is one of the binoculars', 0x11 .. 0x16. The
+// same test is in both: "test eax, 20000h / je drawn" (a9 00 00 02 00 74 18, drawn = the site + 0x1f), then the state is looked at. No jump
+// lands inside it. [Vehicles] Hands goes round it (hk_VehicleView*). The driver may have no weapon at all (ps->weapon 0), and without one
+// there is no model with arms: the binoculars' (pm_flags PMF_BINOCULARS -> 0x4dc660, the first weapon of type 3) is there on every map, so
+// that flag is set in cg.predictedPlayerState for the time of the two calls that build and draw the view weapon (VehicleArmsAsk):
+// its skeleton, every frame (0x4b6c80, EAX = ps, called at 0x4afcd2 and 0x4b0241), and CG_AddViewWeapon's whole (from 0x4b6d40, EBX = ps).
+#define ADDR_CG_ViewWeaponSkel          0x004b6c80
+#define ADDR_CG_ViewWeaponSkel_call1    0x004afcd2
+#define ADDR_CG_ViewWeaponSkel_call2    0x004b0241
+#define ADDR_CG_ViewWeapon              0x004b6d40
+#define ADDR_CG_ViewWeapon_call         0x004b026f
+#define ADDR_CG_AddViewWeapon_vehicle   0x004b6da0
+#define ADDR_CG_AddPlayerWeapon_vehicle 0x004b6a21
 #define VIEWENT_axis               0x14
 #define VIEWENT_origin             0x3c
 // CG_FireWeapon(cent, ?, kind): its error string "CG_FireWeapon: ent->weapon > BG_GetNumWeapons()" is at 0x580181

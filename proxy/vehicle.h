@@ -74,7 +74,7 @@ static int EntityTag(int ent, int tag, float at[3], float fwd[3])
     return 0;
 }
 
-// The soldier's two arms in the vehicle, where the game draws none (hk_AddViewWeapon lets the view weapon through): the weapon itself is
+// The soldier's two arms in the vehicle, where the game draws none (hk_VehicleView lets the view weapon through): the weapon itself is
 // away, as with empty hands on foot (GripHolds), and each hand is at its controller.
 int VR_VehicleHands(void) { return VR_Vehicle() && cfg.vehicleHands && cfg.armBones && !ArmsHidden() && Controls_Active(); }
 
@@ -91,7 +91,7 @@ static int VehicleHands(BYTE *ent)
     ShakeFilter(rd->vieworg);
     for (i = 0; i < 3; i++) base[i] = org[i] = rd->vieworg[i] + g_shakeOfs[i];
     for (k = 0; k < 3; k++) {
-        const float e[3] = { k == 0, k == 1, k == 2 };
+        const float e[3] = { (float)(k == 0), (float)(k == 1), (float)(k == 2) };
         RotateZ(e, body, ax[k]);
     }
     Proxy_SetMirrorGun(0);

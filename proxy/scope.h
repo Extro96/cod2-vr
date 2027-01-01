@@ -174,7 +174,7 @@ static void LensEnd(void)
             ReticleBar(o + n, cx - thin, cy - out, cx + thin, cy - in); n += 6;
             ReticleBar(o + n, cx - thin, cy + in, cx + thin, cy + out); n += 6;
             if (VehicleLanding(mark)) {   // in a tank: a square where its shell would land now, round the cross once the turret is there
-                float d[3], f, x, y, h = 0.03f * s, t = max(1.5f, 0.002f * s);
+                float d[3], f, x, y, h = 0.06f * s, t = max(1.0f, 0.0012f * s);
                 for (i = 0; i < 3; i++) d[i] = mark[i] - g_lens.view.vieworg[i];
                 f = Dot(d, g_lens.view.viewaxis[0]);
                 if (f > 1) {
