@@ -292,8 +292,8 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
   - Note: `[Controllers] GripHolds=0` in `cod2_vr.ini` goes back to a weapon that stays in the open hand. Tried in the
     headset.
   - The binoculars and a grenade with its pin in follow the same rule. Tried in the headset.
-  - The training's potatoes are taken at the grenades' place, also beside their crates, and have no pin. Not tried in the
-    headset yet.
+  - The training's potatoes are taken at the grenades' place, also beside their crates, and have no pin. Tried in the
+    headset.
 - [x] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
       pulled: one when the pin comes out, then closer and closer together
 - [x] Remove the binoculars' grab point on the chest
