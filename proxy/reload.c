@@ -1703,6 +1703,7 @@ void Reload_SimInput(vr_input_t *in, int dom)
         return;
     }
     if (rcfg.simulate == 13) {   // the Panzerschreck: fired, the muzzle down, a rocket in (+1: dropped before it is home, another one), the handle, fired
+        // +4: the last shot with both hands on it, the trigger held for 0.5 s; +8: aimed (+speed) from a second before that shot
         static const struct { float t, d; } way[] = { { 3.2f, 22.0f }, { 4.2f, 16.0f }, { 4.6f, 14.0f }, { 6.2f, -1.0f }, { 30.0f, -1.0f } };   // the hand outside the mouth, inches
         static const float at[] = { 0.0f, 1.0f, 2.8f, 4.5f, 6.4f, 7.3f, 8.4f, 9.3f, 10.8f, 12.0f };
         static int n, run;
@@ -1729,6 +1730,16 @@ void Reload_SimInput(vr_input_t *in, int dom)
         }
         if ((t > 2.5f && t < (drop ? 5.1f : 6.5f)) || (t > 8.7f && t < 9.8f)) in->grip[off] = 1;
         if (TAP(0.3f) || TAP(8.0f) || TAP(11.0f)) in->trigger[dom] = 1;   // the second one before the handle: nothing
+        if (rcfg.simFree & 4 && t > 10.0f && t < 11.8f) {
+            o->pos[0] = g->pos[0] + 0.35f; o->pos[1] = g->pos[1]; o->pos[2] = g->pos[2] - 0.04f;
+            if (t > 10.3f) in->grip[off] = 1;
+            if (t > 11.0f && t < 11.5f) in->trigger[dom] = 1;
+        }
+        if (rcfg.simFree & 8) {
+            static int aimed;
+            int want = t > 10.0f && t < 11.6f;
+            if (want != aimed) { aimed = want; Controls_Command(want ? "+speed\n" : "-speed\n"); }
+        }
         {
             static float was[6];
             float now[6], off6 = 0;

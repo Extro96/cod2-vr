@@ -1988,10 +1988,15 @@ static void __cdecl VR_RocketFromGun(BYTE *wp, BYTE *attacker)
     float body, p[3], m[3], at[3], eye[3], own[3], fwd[3], right[3], up[3], f, l;
     int i, k, known;
     static int logged;
-    if (g_mode != MODE_VR || !cfg.fireFromGun || attacker != (BYTE *)ADDR_g_entities || !wp || !g_lastWorld || Controls_GunIn() == GUN_AWAY || !GunPose(&gun)) return;
-    body = BodyYaw(g_lastViewFwd);
+    if (g_mode != MODE_VR || attacker != (BYTE *)ADDR_g_entities || !wp) return;
     memcpy(own, wp, 12);
     memcpy(eye, wp + 0x24, 12);
+    if (!cfg.fireFromGun) {
+        if (logged < 12) { logged++; Log("rocket: the game's own line, from %.1f %.1f %.1f along %.3f %.3f %.3f", eye[0], eye[1], eye[2], own[0], own[1], own[2]); }
+        return;
+    }
+    if (!g_lastWorld || Controls_GunIn() == GUN_AWAY || !GunPose(&gun)) return;
+    body = BodyYaw(g_lastViewFwd);
     RotateZ(gun.axis[0], body, fwd);
     RotateZ(gun.axis[2], body, up);
     // what the sights cover; nearer than 5 m, the rocket keeps along them rather than turn across
