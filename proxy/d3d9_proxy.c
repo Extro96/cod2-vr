@@ -477,11 +477,16 @@ static void Trigger(IDirect3DDevice9 *d)
 // A surface of the view weapon drawn smaller, about its bone (the binoculars, for the eyes' distance). Its bone's matrices as in Copies.
 static int   g_scaleVerts;
 static float g_scale = 1;
-void Proxy_SetScale(int verts, float scale) { g_scaleVerts = verts; g_scale = scale; }
+static const gunfront_t *g_fronts;
+void Proxy_SetScale(int verts, float scale, const gunfront_t *fronts) { g_scaleVerts = verts; g_scale = scale; g_fronts = fronts; }
+
+// A hollow part's front: the part once more, turned back to front and nearly flat on its own open edge. So its back closes it, whatever its outline.
+#define FRONT_FLAT 0.05f
 
 static HRESULT Scaled(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
 {
     float was[11][4], c[11][4];
+    const gunfront_t *f;
     HRESULT hr;
     int r, j;
     if (FAILED(IDirect3DDevice9_GetVertexShaderConstantF(d, 0, was[0], 11))) return o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
@@ -490,6 +495,16 @@ static HRESULT Scaled(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT
     IDirect3DDevice9_SetVertexShaderConstantF(d, 0, c[0], 11);
     o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);   // the inner walls of its tubes too
     hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    for (f = g_fronts; f && f->tris && type == D3DPT_TRIANGLELIST && f->first + f->tris <= (int)prims; f++) {
+        if (f == g_fronts || f->x != f[-1].x) {
+            for (r = 0; r < 11; r++) if (r != 7) {
+                c[r][0] = -FRONT_FLAT * g_scale * was[r][0];
+                c[r][3] = was[r][3] + (1 + FRONT_FLAT) * f->x * g_scale * was[r][0];
+            }
+            IDirect3DDevice9_SetVertexShaderConstantF(d, 0, c[0], 11);
+        }
+        o_DrawIndexedPrimitive(d, type, base, minV, numV, start + 3 * f->first, f->tris);
+    }
     o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
     IDirect3DDevice9_SetVertexShaderConstantF(d, 0, was[0], 11);
     return hr;

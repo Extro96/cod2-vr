@@ -19,6 +19,17 @@ static const float g_binocHold[3] = { 0.2f, -4.6f, -1.5f };   // the controller:
 #define BINOC_FRONT_Y  3.394f
 #define BINOC_FRONT_Z (-1.171f)
 #define BINOC_FRONT_R  1.605f   // the wall, one sheet with 18 sides: 1.609 to 1.634
+// The bodies behind the front tubes, the arms and the axis between them: closed at the back, open at the front (x there).
+static const gunfront_t g_binocFronts[] = {
+    { 36, 3, -0.530f }, { 53, 5, -0.530f }, { 59, 1, -0.530f }, { 84, 1, -0.530f }, { 86, 4, -0.530f }, { 433, 7, -0.530f }, { 569, 1, -0.530f }, { 571, 6, -0.530f }, { 578, 1, -0.530f }, { 607, 8, -0.530f }, { 616, 1, -0.530f },
+    { 39, 14, 1.150f }, { 58, 1, 1.150f }, { 60, 22, 1.150f }, { 83, 1, 1.150f },
+    { 82, 1, 1.763f }, { 85, 1, 1.763f }, { 311, 1, 1.763f }, { 313, 92, 1.763f }, { 418, 5, 1.763f }, { 441, 18, 1.763f }, { 475, 1, 1.763f }, { 477, 18, 1.763f }, { 513, 18, 1.763f },
+    { 459, 6, 1.150f }, { 466, 1, 1.150f }, { 495, 10, 1.150f }, { 506, 1, 1.150f }, { 531, 12, 1.150f }, { 627, 4, 1.150f }, { 635, 2, 1.150f }, { 639, 2, 1.150f },
+    { 621, 6, -0.530f }, { 631, 4, -0.530f }, { 637, 2, -0.530f }, { 641, 18, -0.530f }, { 665, 4, -0.530f }, { 673, 2, -0.530f }, { 677, 2, -0.530f },
+    { 1043, 41, 1.763f }, { 1086, 16, 1.763f }, { 1120, 18, 1.763f }, { 1142, 32, 1.763f }, { 1178, 32, 1.763f }, { 1214, 14, 1.763f },
+    { 1084, 2, 1.472f }, { 1138, 4, 1.472f }, { 1174, 4, 1.472f }, { 1210, 4, 1.472f }, { 1300, 76, 1.472f },
+    { 0 }
+};
 #define BINOC_RELIEF 0.025f     // metres from the eyes to the glass once in place
 #define BINOC_PULL   0.16f      // metres from there where they start to slip into it
 #define BINOC_SNAP   0.07f      // ... and are in it
@@ -216,7 +227,7 @@ static int BinocWeapon(BYTE *ent)
     for (i = 0; i < 3; i++) org[i] = p[i] - t[0] * ax[0][i] - t[1] * ax[1][i] - t[2] * ax[2][i];
     Proxy_SetMirrorGun(mirror);
     Proxy_SetTrigger(0);
-    Proxy_SetScale(BINOC_VERTS, g_binoc.scale);
+    Proxy_SetScale(BINOC_VERTS, g_binoc.scale, g_binocFronts);
     if (g_fakeHands == 9) FakeShot();
     if (cfg.armBones && !ArmsHidden()) {
         arms_in_t a;

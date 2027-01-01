@@ -1657,7 +1657,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     int domValid = 0;
     Controls_GunDrawn();
     if (BinocWeapon(ent)) return;
-    Proxy_SetScale(0, 1);
+    Proxy_SetScale(0, 1, NULL);
     if (g_mode != MODE_VR || !GunPose(&gun)) { Proxy_SetMirrorGun(0); return; }
     if (fabsf(Dot(rd->viewaxis[0], rd->viewaxis[0]) - 1.0f) > 0.05f) return;   // not a view (should not happen)
     inLeft = !Controls_DominantHand();
