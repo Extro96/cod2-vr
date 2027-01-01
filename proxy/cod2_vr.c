@@ -1537,6 +1537,8 @@ static void AimProbe(BYTE *dobj, const vr_pose_t *gun, const float hand[3], cons
     g_aimDone++;
 }
 
+static void KeepTubeMouth(BYTE *dobj, int weapon, const float org[3], const float ax[3][3], const float hand[3], const float hax[3][3]);
+
 static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
 {
     const cod2_refdef_t *rd = (const cod2_refdef_t *)ADDR_cg_refdef;
@@ -1611,7 +1613,11 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     } else Proxy_SetMirrorGun(0);
     if (cfg.straightSights && ViewWeaponName() && !_stricmp(ViewWeaponName(), "panzerschreck")) {
         int w = ViewWeaponIndex();
-        if (w > 0 && w < 256) TubeAtHip(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), org, ax);
+        if (w > 0 && w < 256) {
+            BYTE *dobj = MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE);
+            TubeAtHip(dobj, org, ax);
+            KeepTubeMouth(dobj, w, org, (const float (*)[3])ax, hand, (const float (*)[3])hax);
+        }
     }
     {
         // the Kar98k's view models have neither trigger nor guard: the game's own hand hid it
@@ -1954,6 +1960,74 @@ static void ShotOrigin(const vr_pose_t *gun, float out[3])
 }
 
 static BYTE *PlayerClient(void);
+
+// A launcher's rocket leaves the mouth of the tube that is drawn, and goes to what its sights cover: they are beside the tube,
+// so a rocket along them would leave from the air next to it. The game's own line is of no use here: a weapon fired aimed is
+// fired along the flat game's raised view model (CG 0x4b60e0, 0x4b6030: its angles and place go out with the usercmd), not
+// along the view, and that one is not where the hand has the tube: the rocket went into the ground a few metres ahead.
+static float g_tubeMouth[3];     // from the controller, along its axes, metres (FixViewWeapon)
+static int   g_tubeMouthWeapon;  // the weapon it is of, 0 = not known
+
+// What is drawn: the gun's origin and axes, the hand's (all in the world).
+static void KeepTubeMouth(BYTE *dobj, int weapon, const float org[3], const float ax[3][3], const float hand[3], const float hax[3][3])
+{
+    static const float mouth[3] = { 34.2f, 0, 1.17f };   // from the gun's bone, along it (its tag_flash lies on that bone, not there)
+    float r[3][3], t[3], d[3];
+    int i, k;
+    g_tubeMouthWeapon = 0;
+    if (!Reload_BoneAt(dobj, "j_gun", r, t)) return;
+    for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) t[i] += mouth[k] * r[k][i];
+    for (i = 0; i < 3; i++) d[i] = org[i] + t[0] * ax[0][i] + t[1] * ax[1][i] + t[2] * ax[2][i] - hand[i];
+    for (i = 0; i < 3; i++) g_tubeMouth[i] = Dot(d, hax[i]) / cfg.worldScale;
+    if (Dot(g_tubeMouth, g_tubeMouth) < 4.0f) g_tubeMouthWeapon = weapon;   // within 2 m of the hand, or it is no such thing
+}
+
+static void __cdecl VR_RocketFromGun(BYTE *wp, BYTE *attacker)
+{
+    vr_pose_t gun;
+    float body, p[3], m[3], at[3], eye[3], own[3], fwd[3], right[3], up[3], f, l;
+    int i, k, known;
+    static int logged;
+    if (g_mode != MODE_VR || !cfg.fireFromGun || attacker != (BYTE *)ADDR_g_entities || !wp || !g_lastWorld || Controls_GunIn() == GUN_AWAY || !GunPose(&gun)) return;
+    body = BodyYaw(g_lastViewFwd);
+    memcpy(own, wp, 12);
+    memcpy(eye, wp + 0x24, 12);
+    RotateZ(gun.axis[0], body, fwd);
+    RotateZ(gun.axis[2], body, up);
+    // what the sights cover; nearer than 5 m, the rocket keeps along them rather than turn across
+    ShotOrigin(&gun, p);
+    TrackingToWorld(p, g_lastViewOrg, body, m);
+    for (i = 0; i < 3; i++) at[i] = m[i] + fwd[i] * 8192.0f;
+    l = 8192.0f * WorldTrace(m, at, 0, MASK_MISSILE, NULL, NULL);
+    if (l < 5.0f * cfg.worldScale) l = 5.0f * cfg.worldScale;
+    for (i = 0; i < 3; i++) at[i] = m[i] + fwd[i] * l;
+    known = g_tubeMouthWeapon && g_tubeMouthWeapon == ViewWeaponIndex();
+    if (known) {
+        for (i = 0; i < 3; i++) for (p[i] = gun.pos[i], k = 0; k < 3; k++) p[i] += gun.axis[k][i] * g_tubeMouth[k];
+        TrackingToWorld(p, g_lastViewOrg, body, m);
+    }
+    f = WorldTrace(g_lastViewOrg, m, 0, MASK_MISSILE, NULL, NULL);
+    if (f < 1.0f)   // a wall between the eye and the mouth: a little short of it
+        for (i = 0; i < 3; i++) m[i] = g_lastViewOrg[i] + (m[i] - g_lastViewOrg[i]) * (f > 0.05f ? f - 0.05f : 0.0f);
+    for (i = 0; i < 3; i++) fwd[i] = at[i] - m[i];
+    l = sqrtf(Dot(fwd, fwd));
+    for (i = 0; i < 3; i++) fwd[i] /= l;
+    Cross(fwd, up, right);
+    l = sqrtf(Dot(right, right));
+    if (l < 0.01f) return;
+    for (i = 0; i < 3; i++) right[i] /= l;
+    Cross(right, fwd, up);
+    memcpy(wp, fwd, 12);
+    memcpy(wp + 0x0c, right, 12);
+    memcpy(wp + 0x18, up, 12);
+    memcpy(wp + 0x24, m, 12);
+    if (logged < 12) {
+        logged++;
+        Log("rocket: from %.1f %.1f %.1f (%s) along %.3f %.3f %.3f to %.1f %.1f %.1f; the game's own: from %.1f %.1f %.1f along %.3f %.3f %.3f",
+            m[0], m[1], m[2], known ? "the tube's mouth" : "the sights' line", fwd[0], fwd[1], fwd[2], at[0], at[1], at[2],
+            eye[0], eye[1], eye[2], own[0], own[1], own[2]);
+    }
+}
 
 static void __cdecl VR_BulletFromGun(BYTE *wp, BYTE *attacker)
 {
@@ -2473,6 +2547,21 @@ static __declspec(naked) void hk_BulletFire(void)
         popad
         mov ecx, ADDR_Bullet_Fire   // ecx: not an argument (Bullet_Fire sets it before use)
         jmp ecx
+    }
+}
+
+// The player's rocket (the same; its weaponParms are in edi).
+static __declspec(naked) void hk_RocketFire(void)
+{
+    __asm {
+        pushad
+        push ebx
+        push edi
+        call VR_RocketFromGun
+        add esp, 8
+        popad
+        push ADDR_Rocket_Fire
+        ret
     }
 }
 
@@ -4702,6 +4791,8 @@ static int InstallHooks(void)
     // the player's shots from the gun (checked; once per process)
     if (MEM(BYTE, ADDR_Bullet_Fire_call) == 0xE8 && ADDR_Bullet_Fire_call + 5 + MEM(DWORD, ADDR_Bullet_Fire_call + 1) != (DWORD)hk_BulletFire)
         PatchCall(ADDR_Bullet_Fire_call, ADDR_Bullet_Fire, hk_BulletFire);
+    if (MEM(BYTE, ADDR_Rocket_Fire_call) == 0xE8 && ADDR_Rocket_Fire_call + 5 + MEM(DWORD, ADDR_Rocket_Fire_call + 1) != (DWORD)hk_RocketFire)
+        PatchCall(ADDR_Rocket_Fire_call, ADDR_Rocket_Fire, hk_RocketFire);
     // the sounds of a grenade's pin and throw (the same)
     if (MEM(BYTE, ADDR_CG_OffhandPin_call) == 0xE8 && ADDR_CG_OffhandPin_call + 5 + MEM(DWORD, ADDR_CG_OffhandPin_call + 1) != (DWORD)hk_OffhandPin)
         PatchCall(ADDR_CG_OffhandPin_call, ADDR_CG_OffhandPin, hk_OffhandPin);
