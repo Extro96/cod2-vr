@@ -25,6 +25,17 @@ int VR_Vehicle(void)
 // The way the soldier's body faces in the world (degrees), for the scripted hands.
 float VR_BodyYaw(void) { return AngleNormalize180(BodyYaw(g_lastViewFwd)); }
 
+// A direction turned as an entity is (ang = pitch, yaw, roll): roll, pitch, yaw.
+static void EntityTurn(const float ang[3], const float in[3], float out[3])
+{
+    float p = RAD(ang[PITCH]), r = RAD(ang[2]), x, y, z, v[3];
+    y = in[1] * cosf(r) - in[2] * sinf(r);
+    z = in[1] * sinf(r) + in[2] * cosf(r);
+    x = in[0] * cosf(p) + z * sinf(p);
+    v[0] = x; v[1] = y; v[2] = z * cosf(p) - in[0] * sinf(p);
+    RotateZ(v, ang[YAW], out);
+}
+
 // A bone of an entity as the cgame draws it: where it is, and the way its x axis points. 0 = no such bone.
 static int EntityTag(int ent, int tag, float at[3], float fwd[3])
 {
@@ -53,17 +64,11 @@ static int EntityTag(int ent, int tag, float at[3], float fwd[3])
             if (b < n) {
                 const float *q = (const float *)(skel + SKEL_OFS_mats + (base + b) * 0x20), s = q[7];   // x y z w, place, 2 / its square
                 const float *ang = (const float *)(cent + CENT_OFS_lerpAngles);
-                float v[3], p = RAD(ang[PITCH]), r = RAD(ang[2]), x, y, z;
+                float v[3];
                 v[0] = 1 - s * (q[1] * q[1] + q[2] * q[2]);
                 v[1] = s * (q[0] * q[1] + q[2] * q[3]);
                 v[2] = s * (q[0] * q[2] - q[1] * q[3]);
-                // turned as the entity is: roll, pitch, yaw
-                y = v[1] * cosf(r) - v[2] * sinf(r);
-                z = v[1] * sinf(r) + v[2] * cosf(r);
-                x = v[0] * cosf(p) + z * sinf(p);
-                v[2] = z * cosf(p) - v[0] * sinf(p);
-                v[0] = x; v[1] = y;
-                RotateZ(v, ang[YAW], fwd);
+                EntityTurn(ang, v, fwd);
                 return 1;
             }
         }
@@ -72,6 +77,50 @@ static int EntityTag(int ent, int tag, float at[3], float fwd[3])
         if (!told) { told = 1; Log("vehicle: fault reading a bone of entity %d", ent); }
     }
     return 0;
+}
+
+// The player's seat. The game ties the eye to the turret's tag_player, 60 units over it in the turret's own axes: 36 cm left of the hatch's
+// middle, the aerial in the face. The head goes over the middle of the opening (-16.6 .. 5.6 forward, 22 to each side
+// on the model), as high over its rim as the game has it. Only what is drawn moves: the aim and the shell still
+// start at the game's eye. Any other vehicle, or a model whose tag_player is elsewhere, keeps the game's eye.
+static void VehicleSeat(const float raw[3], float ofs[3])
+{
+    static const float playerAt[3] = { -24.89f, 14.26f, -45.08f }, seat[3] = { -29.04f, 0, 14.92f };   // from tag_turret
+    int i, k, ent = VR_Vehicle();
+    BYTE *cent, *dobj;
+    float at[3], fwd[3], r[3][3], rp[3][3], t[3], tp[3], ax[3][3], d[3], eye[3], want;
+    const float *ang;
+    ofs[0] = ofs[1] = ofs[2] = 0;
+    if (!ent || (!EntityTag(ent, MEM(WORD, ADDR_tag_flash), at, fwd) && !EntityTag(ent, MEM(WORD, ADDR_tag_barrel), at, fwd))) return;   // (it works the turret's bones out)
+    cent = (BYTE *)ADDR_cg_entities + ent * CENT_SIZE;
+    dobj = (BYTE *)ADDR_dobjs + MEM(short, ADDR_cg_dobjIndex + ent * 2) * DOBJ_SIZE;
+    if (!Reload_BoneAt(dobj, "tag_turret", r, t) || !Reload_BoneAt(dobj, "tag_player", rp, tp)) return;
+    for (i = 0; i < 3; i++) d[i] = tp[i] - t[i];
+    for (k = 0; k < 3; k++) if (fabsf(Dot(d, r[k]) - playerAt[k]) > 2.0f) return;
+    ang = (const float *)(cent + CENT_OFS_lerpAngles);
+    for (k = 0; k < 3; k++) EntityTurn(ang, r[k], ax[k]);
+    EntityTurn(ang, d, eye);   // tag_player from the turret, in the world
+    for (i = 0; i < 3; i++) eye[i] += 60.0f * ax[2][i];
+    for (i = 0; i < 3; i++) {
+        want = 0;
+        for (k = 0; k < 3; k++) want += ax[k][i] * (seat[k] + (k == 1 ? -1.0f : 1.0f) * cfg.vehicleSeat[k] * 0.01f * cfg.worldScale);
+        ofs[i] = want - eye[i];
+    }
+    if (cfg.fakeHmd) {   // the head in the turret's axes, where it is drawn, and how steady
+        static float was[3], jump, tagOff; static int n; static DWORD next;
+        float w[3], h[3], tw[3];
+        EntityTurn(ang, t, w);
+        EntityTurn(ang, tp, tw);
+        for (i = 0; i < 3; i++) { w[i] = raw[i] + ofs[i] - w[i] - ((const float *)(cent + CENT_OFS_lerpAngles))[i - 3]; tw[i] = raw[i] - tw[i] - ang[i - 3]; }
+        for (k = 0; k < 3; k++) h[k] = Dot(w, ax[k]);
+        for (i = 0; i < 3; i++) { if (n++ > 90) jump = max(jump, fabsf(h[i] - was[i])); was[i] = h[i]; tagOff = max(tagOff, fabsf(tw[i] - 60.0f * ax[2][i])); }
+        if (GetTickCount() >= next) {
+            next = GetTickCount() + 500;
+            Log("seat: the head %.2f %.2f %.2f from the turret, moved %.2f %.2f %.2f, the game's eye %.2f %.2f %.2f over tag_player (off by %.2f at most), from one frame to the next %.3f at most, tilt %.1f",
+                h[0], h[1], h[2], ofs[0], ofs[1], ofs[2], tw[0], tw[1], tw[2], tagOff, jump, DEG(acosf(min(1.0f, ax[2][2]))));
+            jump = tagOff = 0;
+        }
+    }
 }
 
 // The soldier's two arms in the vehicle, where the game draws none (hk_VehicleView lets the view weapon through): the weapon itself is
@@ -286,13 +335,14 @@ static __declspec(naked) void hk_VehicleReticle(void)
 // In place of the gun's crosshair (UpdateCrosshair): the barrel's mark, and a dot where the hand sends the turret until it is there.
 static void VehicleMarks(void)
 {
-    float at[3], a[3], b[3], f, apart;
+    float from[3], at[3], a[3], b[3], f, apart;
     static DWORD next;
     int i, ent = VR_Vehicle();
     int seen = !BinocularsUp() || (VR_BinocHand() >= 0 && !VehicleSights());   // (at the eyes, the mark is in their picture: LensEnd)
     if (!ent || !g_veh.on || !g_lastWorld || MenuActive()) return;
-    // the game's own line: from the player's eye along its view, which is the hand's aim
-    VehicleTrace(g_lastViewOrg, g_lastViewFwd, ent, at);
+    // the game's own line: from its eye (not the player's seat) along its view, which is the hand's aim
+    for (i = 0; i < 3; i++) from[i] = g_lastViewOrg[i] - g_seatOfs[i];
+    VehicleTrace(from, g_lastViewFwd, ent, at);
     VehicleShell(ent, at);
     for (i = 0; i < 3; i++) {
         a[i] = at[i] - g_lastViewOrg[i];

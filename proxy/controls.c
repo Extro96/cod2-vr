@@ -1953,7 +1953,7 @@ static void FakeTank(vr_input_t *in, int dom)
     // seconds (the end), the move stick (forward, right), the gun hand turned to the left and up (degrees), A, the trigger pulled now and then
     static const struct { float t, f, r, yaw, up; int a, fire; } way[] = {
         { 6, 0, 0, 0, 0, 0, 0 }, { 12, 1, 0, 0, 0, 0, 0 }, { 18, 1, 0, 60, 0, 0, 0 }, { 24, 1, 1, 60, 0, 0, 0 }, { 30, 0, 0, 60, 0, 1, 0 },
-        { 40, 0, 0, -30, 2, 0, 1 }, { 46, -1, 0, 0, 0, 0, 0 },
+        { 40, 0, 0, -60, 2, 0, 1 }, { 46, -1, 0, 0, 0, 0, 0 },
     };
     static double start;
     static int was = -1;

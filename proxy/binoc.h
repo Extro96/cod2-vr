@@ -206,7 +206,7 @@ static int BinocWeapon(BYTE *ent)
         float m = p[i] + g_binoc.scale * (BINOC_X * b[0][i] + BINOC_Z * b[2][i]);
         g_lens.c[0][i] = m + side * b[1][i];
         g_lens.c[1][i] = m - side * b[1][i];
-        g_lens.from[i] = base[i];   // the soldier's eye, where the artillery's script looks from
+        g_lens.from[i] = base[i] - g_seatOfs[i];   // the soldier's eye, where the artillery's script looks from and a tank's aim starts
     }
     memcpy(g_lens.n, b, sizeof(b));
     memcpy(g_lens.ax, b, sizeof(b));

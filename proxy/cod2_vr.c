@@ -86,6 +86,7 @@ static struct {
     float crossColor[3]; // its colour ([Controllers] CrosshairColor: a name or RRGGBB, as the CoD 1 mod's)
     float vehicleRumble; // the controllers shake as it drives and is hit ([Vehicles] Rumble), 0 = off .. 1
     int   vehicleHands;  // the soldier's arms are drawn in it ([Vehicles] Hands)
+    float vehicleSeat[3];   // [Vehicles] Seat: forward, right, up (cm) from the middle of the hatch
     int   vehicleMarks;  // the marks of a vehicle's gun ([Vehicles] Marks, vehicle.h)
     float crossAlpha;    // its opacity 0.1 .. 1 (CrosshairOpacity)
     float crossSize;     // ... its size, degrees
@@ -273,6 +274,15 @@ static void ReloadWeaponTuning(void)
     cfg.binocTurn[0] = GetFloat("Scope", "BinocularsPitch", 0.0f);
     cfg.binocTurn[1] = GetFloat("Scope", "BinocularsYaw", 0.0f);
     cfg.binocTurn[2] = GetFloat("Scope", "BinocularsRoll", 0.0f);
+    {
+        char v[96], ini[MAX_PATH];
+        float a, b, c;
+        _snprintf(ini, sizeof(ini), "%s\\cod2_vr.ini", g_dir);
+        GetPrivateProfileStringA("Vehicles", "Seat", "", v, sizeof(v), ini);
+        if (g_userIni[0]) GetPrivateProfileStringA("Vehicles", "Seat", v, v, sizeof(v), g_userIni);
+        if (sscanf(v, "%f %f %f", &a, &b, &c) != 3) a = b = c = 0;
+        cfg.vehicleSeat[0] = a; cfg.vehicleSeat[1] = b; cfg.vehicleSeat[2] = c;
+    }
     cfg.freeAngles[0] = GetFloat("Hands", "FreeHandRoll", 0.0f);
     cfg.freeAngles[1] = GetFloat("Hands", "FreeHandPitch", 0.0f);
     cfg.freeAngles[2] = GetFloat("Hands", "FreeHandYaw", 0.0f);
@@ -680,6 +690,7 @@ static int        g_lastWorld;          // the last finished frame had the world
 static int        g_fullPainted;        // a full-screen picture went to the full-view texture this frame (hk_StretchPic)
 static int        g_deathFrame;         // the death screen is open: none of its 2D is shown, the world stays in view
 static int        g_frameNo;            // counts BeginFrames (what is worked out once per frame)
+static float      g_seatOfs[3];         // ... of which the player's seat in a tank (VehicleSeat)
 static float      g_shakeOfs[3];        // world units added to the game's view origin this frame: its shake taken out (ShakeFilter)
 static float      g_crouchCorr;         // metres given back while the game crouches because the player did
 static int        g_crouchOwned;        // ... it did (UpdatePhysicalCrouch)
@@ -1338,16 +1349,15 @@ static int GunPose(vr_pose_t *out)
 // teleport, a load) is taken at once. Position only: the head turns the view. Worked out once per frame
 // (g_shakeOfs) and used for the eyes and the gun in the hand alike.
 // ---------------------------------------------------------------------------
-static void ShakeFilter(const float raw[3])
+static void VehicleSeat(const float raw[3], float ofs[3]);
+static void ShakeOnly(const float raw[3])
 {
     static float s[3], b[3];   // smoothed origin, and how fast it is moving
-    static int init, frame = -1;
+    static int init;
     static LARGE_INTEGER last;
     LARGE_INTEGER now, freq;
     float dt, a;
     int i;
-    if (frame == g_frameNo) return;
-    frame = g_frameNo;
     g_shakeOfs[0] = g_shakeOfs[1] = g_shakeOfs[2] = 0;
     if (cfg.shakeKeep >= 0.999f) { init = 0; return; }
     QueryPerformanceCounter(&now);
@@ -1370,6 +1380,19 @@ static void ShakeFilter(const float raw[3])
         out = ns + (fabsf(d) > 1.0f ? (d > 0 ? 1.0f : -1.0f) * (1.0f + (fabsf(d) - 1.0f) * cfg.shakeKeep) : d);
         g_shakeOfs[i] = out - raw[i];
     }
+}
+
+// Once a frame, before anything is placed from the view: the shake taken out, and in a tank the player moved to the middle of the hatch.
+// g_shakeOfs holds both. The game's own eye, where its aim starts, is the view less g_seatOfs.
+static void ShakeFilter(const float raw[3])
+{
+    static int frame = -1;
+    int i;
+    if (frame == g_frameNo) return;
+    frame = g_frameNo;
+    ShakeOnly(raw);
+    VehicleSeat(raw, g_seatOfs);
+    for (i = 0; i < 3; i++) g_shakeOfs[i] += g_seatOfs[i];
 }
 
 // ---------------------------------------------------------------------------
@@ -3101,6 +3124,15 @@ static int UseTargetAt(int ent, float out[3])
 
 static float g_vehicleDir[3];   // the last aim (tracking space)
 
+// A way from the player's seat (metres, tracking space) -> the way there from the game's own eye.
+static void VehicleFromEye(float dir[3])
+{
+    float d[3];
+    int i;
+    RotateZ(g_seatOfs, -BodyYaw(g_lastViewFwd), d);
+    for (i = 0; i < 3; i++) dir[i] += d[i] / cfg.worldScale;
+}
+
 // The aim -> cl.viewangles. With a tracked gun hand: along its barrel, seen from the soldier's eye
 // (where the game fires from) so that the shots cross the barrel's line ConvergeDistance ahead;
 // otherwise the head. Yaw as a delta (the stick and the mouse keep turning the body), pitch
@@ -3125,6 +3157,7 @@ static void UpdateViewAngles(void)
             float p[3];
             for (i = 0; i < 3; i++) p[i] = gun.pos[i] + gun.axis[0][i] * VEHICLE_CONVERGE;
             TrackingRel(p, dir);
+            VehicleFromEye(dir);
         } else memcpy(dir, g_vehicleDir, sizeof(dir));
         hand = g_aimHand;   // not a change of the aim's source
     } else if (VR_BinocHand() >= 0 && BinocAim(dir)) {
@@ -3148,6 +3181,7 @@ static void UpdateViewAngles(void)
         float p[3];
         for (i = 0; i < 3; i++) p[i] = gun.pos[i] + gun.axis[0][i] * (VR_Vehicle() ? VEHICLE_CONVERGE : cfg.converge);
         TrackingRel(p, dir);
+        if (VR_Vehicle()) VehicleFromEye(dir);
     } else {
         for (i = 0; i < 3; i++) dir[i] = g_head.axis[0][i];
     }
