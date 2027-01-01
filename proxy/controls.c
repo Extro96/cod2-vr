@@ -1556,13 +1556,14 @@ static void TurretControls(int dom, int off, float dt)
 }
 
 // FakeHands=12: a fixed machine gun (vr_nade turret in vrtest.gsc), 2.5 s a step: the hands near it, closed on it, to the right
-// and firing, up, far to the left (past its arc), back, let go, taken again, a turn with the stick, let go, the move stick
+// and firing, up, far to the left (past its arc), back, the front hand let go, closed again, both let go, taken again, a turn with the stick, let go, the move stick
 // forward, away from it.
 #define TURRET_STEP 2.5f
 static void FakeTurret(vr_input_t *in, int dom)
 {
     static const struct { float side, up; int grip, trigger; float turn, move; } st[] = {
         { 0, 0, 0, 0, 0, 0 }, { 0, 0, 1, 0, 0, 0 }, { -0.25f, 0, 1, 1, 0, 0 }, { 0, 0.25f, 1, 1, 0, 0 }, { 0.95f, 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 0, 0 },
+        { -0.15f, 0, 2, 0, 0, 0 }, { 0, 0, 1, 0, 0, 0 },
         { 0.20f, -0.10f, 0, 1, 0, 0 }, { 0, 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 1, 0 }, { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 1 }, { 0, 0, 0, 0, 0, 0 } };
     static double start;
     static float side, up;
@@ -1583,7 +1584,7 @@ static void FakeTurret(vr_input_t *in, int dom)
         for (i = 0; i < 3; i++) in->hand[h].axis[i][i] = 1;
         in->hand[h].pos[0] = h == dom ? 0.52f : 0.68f; in->hand[h].pos[1] = (h ? -0.04f : 0.04f) + side;   // the grip, the feed
         in->hand[h].pos[2] = (h == dom ? -0.50f : -0.46f) + up;
-        in->grip[h] = (float)(st[n].grip && (t > 0.3f || (n && st[n - 1].grip)));
+        in->grip[h] = (float)((h == dom ? st[n].grip : st[n].grip == 1) && (t > 0.3f || (n && st[n - 1].grip)));
     }
     in->trigger[dom] = (float)(st[n].trigger && t > 1.0f && t < 2.3f);
     in->stick[1 - MoveHand()][0] = t > 0.5f && t < 0.8f ? st[n].turn : 0;

@@ -909,6 +909,8 @@ static cuevert_t g_cueV[CUE_MAX];
 static int       g_cueN;
 
 // A point of the world on the eye's picture: x, y, z, 1 / w for pretransformed vertices. 0 = at the eye, or behind it.
+static float g_armsNear;   // at a fixed machine gun: the near plane the arms share with the world (FixProjection), 0 = their own
+
 static int EyePoint(const float p[3], float o[4])
 {
     const float *m = (const float *)(g_vp + VIEWPARMS_OFS_viewProj);
@@ -917,7 +919,10 @@ static int EyePoint(const float p[3], float o[4])
     if (w < 0.5f) return 0;
     o[0] = (x / w + 1) * 0.5f * g_eyeW - 0.5f;
     o[1] = (1 - y / w) * 0.5f * g_eyeH - 0.5f;
-    o[2] = 0.2f * 0.9995f * (1 - 0.1f / w);   // the view weapon's own near plane is 0.1 (measured), the world's 4
+    if (g_armsNear > 0) {
+        if (w < g_armsNear) return 0;
+        o[2] = 0.9995f * (1 - g_armsNear / w);
+    } else o[2] = 0.2f * 0.9995f * (1 - 0.1f / w);   // the view weapon's own near plane is 0.1 (measured), the world's 4
     o[3] = 1 / w;
     return 1;
 }
@@ -2708,6 +2713,7 @@ static void __cdecl hk_RenderScene(cod2_refdef_t *fd)
 
 // R_SetupProjection(fov_x, fov_y, zNear) builds an infinite left-handed D3D projection into ESI
 // (view space x right, y up, z forward). The eyes' frustums are asymmetric: m[0], m[5], m[8], m[9].
+#define TURRET_NEAR 1.5f   // units
 static void __cdecl FixProjection(float *m)
 {
     const vr_pose_t *e;
@@ -2717,6 +2723,20 @@ static void __cdecl FixProjection(float *m)
     m[8] = -(e->tanRight + e->tanLeft) / (e->tanRight - e->tanLeft);
     m[5] = 2.0f / (e->tanUp - e->tanDown);
     m[9] = -(e->tanUp + e->tanDown) / (e->tanUp - e->tanDown);
+    // At a fixed machine gun the world draws the gun, and the arms, drawn over the world as a view weapon is, showed through it:
+    // they take the world's depth there, its range and its near plane (theirs, r_znear_depthhack, is 0.1). The view's setup reads
+    // it after this. The world's comes nearer, for the sleeves and the butt close to the eyes.
+    {
+        static float own;
+        float *znear = (float *)(MEM(DWORD, GFX(GFX_dvar_znearDepthhack)) + 8);
+        if (g_tur.on) {
+            if (own == 0) { own = *znear; Log("turret: near plane, the arms' %.2f, the world's %.2f, both %.2f", own, m[14] / -0.9995f, TURRET_NEAR); }
+            m[14] = -0.9995f * TURRET_NEAR;
+            *znear = TURRET_NEAR;
+        } else if (own != 0) { *znear = own; own = 0; }
+        g_armsNear = g_tur.on ? TURRET_NEAR : 0;
+        Proxy_SetGunInWorld(g_tur.on);
+    }
 }
 
 static __declspec(naked) void hk_SetupProjection(void)

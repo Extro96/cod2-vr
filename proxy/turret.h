@@ -179,8 +179,8 @@ int VR_TurretReach(const float hand[3], float reach)
 enum { TUR_FREE, TUR_GRIP, TUR_FEED };
 #define TURRET_SNAP 0.25f   // metres
 static const struct { float at[3], fwd[3], up[3]; } g_turSpots[2][3] = {   // left hand: +y is the outer side
-    { { { 0 } }, { { -31.3f, 1.4f, -2.2f }, { 1, 0, 0 }, { 0, 0, 1 } }, { { -25.0f, 0.8f, -1.3f }, { 0.8f, -0.6f, 0 }, { 0.6f, 0.8f, 0 } } },   // the MG42
-    { { { 0 } }, { { -31.5f, 1.4f,  0.1f }, { 1, 0, 0 }, { 0, 0, 1 } }, { { -23.0f, 0.5f, -2.0f }, { 0.8f, -0.6f, 0 }, { 0.6f, 0.8f, 0 } } },   // the .30 cal: farther under its box, out of reach
+    { { { 0 } }, { { -31.3f, 1.4f, -2.2f }, { 1, 0, 0 }, { 0, 0, 1 } }, { { -24.0f, -1.5f, -0.6f }, { 0.5f, -0.866f, 0 }, { 0.866f, 0.5f, 0 } } },   // the MG42
+    { { { 0 } }, { { -31.5f, 1.4f,  0.7f }, { 1, 0, 0 }, { 0, 0, 1 } }, { { -21.7f, -1.3f, -1.1f }, { 0.5f, -0.866f, 0 }, { 0.866f, 0.5f, 0 } } },   // the .30 cal
 };
 static int TurretModel(void) { return g_tur.muzzle[0] < 8.5f; }   // the .30 cal's barrel is the shorter one (6.2, the MG42's 10.9)
 
@@ -284,6 +284,8 @@ static float ClampArc(float a, float base, float range)
 }
 
 // The gun's aim into cl.viewangles. 0 = not at a turret.
+static float g_turJump;   // tests: the most the gun turned in one frame (TurretProbe)
+
 static int TurretAim(void)
 {
     static LARGE_INTEGER last;
@@ -334,7 +336,9 @@ static int TurretAim(void)
         }
         for (i = 0; n && i < 2; i++) {
             float want = ClampArc(g_tur.aim[i] + turn[i], base[i], range[i]);
-            g_tur.aim[i] = AngleNormalize180(g_tur.aim[i] + AngleNormalize180(want - g_tur.aim[i]) * k);
+            want = AngleNormalize180(want - g_tur.aim[i]) * k;
+            if (fabsf(want) > g_turJump) g_turJump = fabsf(want);
+            g_tur.aim[i] = AngleNormalize180(g_tur.aim[i] + want);
         }
     }
     g_tur.holdWas = n;
@@ -399,6 +403,7 @@ static void TurretProbe(const float eye[3], float body)
     if (GetTickCount() < next) return;
     next = GetTickCount() + 500;
     if (ent) TurretTag(ent, ADDR_tag_player, cam);
-    Log("turret probe: entity %d, step %d, eye %.1f %.1f %.1f, body %.1f, gun yaw %.1f pitch %.1f, held %d, tag_player %.1f %.1f %.1f", ent, step,
-        eye[0], eye[1], eye[2], body, ang[1], ang[0], g_tur.hold, cam[0], cam[1], cam[2]);
+    Log("turret probe: entity %d, step %d, eye %.1f %.1f %.1f, body %.1f, gun yaw %.1f pitch %.1f, held %d, most in a frame %.1f, tag_player %.1f %.1f %.1f", ent, step,
+        eye[0], eye[1], eye[2], body, ang[1], ang[0], g_tur.hold, g_turJump, cam[0], cam[1], cam[2]);
+    g_turJump = 0;
 }

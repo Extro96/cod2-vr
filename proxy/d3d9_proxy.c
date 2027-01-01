@@ -230,10 +230,16 @@ static HRESULT STDMETHODCALLTYPE hk_SetRenderState(IDirect3DDevice9 *d, D3DRENDE
     return o_SetRenderState(d, s, v);
 }
 
+static int g_gunInWorld;
+void Proxy_SetGunInWorld(int on) { g_gunInWorld = on; }
+
 static HRESULT STDMETHODCALLTYPE hk_SetViewport(IDirect3DDevice9 *d, const D3DVIEWPORT9 *vp)
 {
+    D3DVIEWPORT9 whole;
     int gun = vp && vp->MinZ == 0.0f && vp->MaxZ > 0.15f && vp->MaxZ < 0.25f;
-    HRESULT hr = o_SetViewport(d, vp);
+    HRESULT hr;
+    if (gun && g_gunInWorld) { whole = *vp; whole.MaxZ = 1.0f; vp = &whole; }
+    hr = o_SetViewport(d, vp);
     g_cullDev = d;
     if (gun != g_gunPass) {
         g_gunPass = gun;

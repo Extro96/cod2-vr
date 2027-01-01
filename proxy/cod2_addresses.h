@@ -363,6 +363,7 @@
 #define GFX_R_RenderScene          0x10025bf0
 #define GFX_R_DrawStretchPic       0x10021560   // cdecl (x, y, w, h, s0, t0, s1, t1, const float *color, Material *): command 15
 #define GFX_R_SetupViewParms       0x100259c0   // viewParms from the refdef (EBX = viewParms)
+#define GFX_dvar_znearDepthhack    0x101ce678   // dvar_t *, its value at +8 (copied to viewParms +0x148 by R_SetupViewParms)
 #define GFX_R_SetupProjection      0x1005bfe0   // (fov_x, fov_y, zNear), ESI = 4x4 matrix
 #define GFX_R_SetupProjection_call 0x10025aa8   // the call inside R_SetupViewParms (checked at run time)
 #define GFX_R_AddCmdSetViewport    0x10022050   // cdecl (x, y, w, h): command 13
