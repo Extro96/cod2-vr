@@ -96,6 +96,7 @@ static struct {
     float lensEyebox;    // [Scope] LensEyebox: metres off the axis where half of the picture is dark
     int   binocHand;     // [Scope] BinocularsInHand: 1 = the binoculars are held and looked through (binoc.h), 0 = the game's flat view
     float binocZoom;     // [Scope] BinocularsZoom: their magnification
+    float binocTurn[3];  // [Scope] BinocularsPitch / Yaw / Roll: turned in the hand by this much, degrees
     float binocSteady;   // [Scope] BinocularsSteady: seconds, the hand's tremor smoothed while they are at the eyes
     float lensReach;     // [Scope] LensReach: metres behind the eyepiece where the picture starts
     float scopeMaxFov;   // [Scope] MaxFov: ... when the game's fov is below this (iron sights zoom to about 50)
@@ -266,6 +267,9 @@ static void ReloadWeaponTuning(void)
     cfg.fuseBeats = GetFloat("Grenade", "FuseVibration", 1.0f);
     cfg.offFollow     = GetInt("Hands", "OffHandFollow", 1);
     cfg.fingerTracking = GetInt("Hands", "FingerTracking", 1);
+    cfg.binocTurn[0] = GetFloat("Scope", "BinocularsPitch", 0.0f);
+    cfg.binocTurn[1] = GetFloat("Scope", "BinocularsYaw", 0.0f);
+    cfg.binocTurn[2] = GetFloat("Scope", "BinocularsRoll", 0.0f);
     cfg.freeAngles[0] = GetFloat("Hands", "FreeHandRoll", 0.0f);
     cfg.freeAngles[1] = GetFloat("Hands", "FreeHandPitch", 0.0f);
     cfg.freeAngles[2] = GetFloat("Hands", "FreeHandYaw", 0.0f);

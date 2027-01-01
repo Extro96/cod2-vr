@@ -20,14 +20,43 @@ static const float g_binocHold[3] = { 0.2f, -4.6f, -1.5f };   // the controller:
 
 static struct { int ok, hand; vr_pose_t pose; float scale, near_; } g_binoc;   // tracking space; near_: 1 = at the eyes
 
-// Where they are: the holding hand's way of pointing (as a gun's), smoothed at the eyes, and the place of j_gun. Worked out each time it is asked.
+static void TurnAbout(const float axis[3], float deg, float v[3])   // right-hand
+{
+    float c = cosf(RAD(deg)), s = sinf(RAD(deg)), x[3], d = Dot(axis, v);
+    int i;
+    Cross(axis, v, x);
+    for (i = 0; i < 3; i++) v[i] = c * v[i] + s * x[i] + (1 - c) * d * axis[i];
+}
+
+// Which way the hand holds them: as the game's own hand does, the fingers up along the tube, the thumb's side to the face. So with the
+// fingers up they look ahead. The fingers go along the controller, turned as the free hand drawn is ([Hands] FreeHand*). Then the
+// player's own turn of them about their axes (BinocularsPitch / Yaw / Roll), for the right hand; the left one's is its mirror image.
+static void BinocHeld(const vr_pose_t *h, int hand, float f[3], float u[3])
+{
+    float finger[3], thumb[3], left[3], side = hand ? 1.0f : -1.0f;
+    int i;
+    memcpy(finger, h->axis[0], 12);
+    memcpy(thumb, h->axis[2], 12);
+    for (i = 0; i < 3; i++) {
+        float deg = i == 1 ? cfg.freeAngles[i] : -side * cfg.freeAngles[i];
+        TurnAbout(h->axis[i], deg, finger);
+        TurnAbout(h->axis[i], deg, thumb);
+    }
+    for (i = 0; i < 3; i++) { f[i] = -thumb[i]; u[i] = finger[i]; }
+    TurnAbout(u, side * cfg.binocTurn[1], f);                        // + = the front to the left
+    Cross(u, f, left);
+    TurnAbout(left, -cfg.binocTurn[0], f);                           // + = the front up
+    TurnAbout(left, -cfg.binocTurn[0], u);
+    TurnAbout(f, side * cfg.binocTurn[2], u);                        // + = the top to the right
+}
+
+// Where they are: the way the holding hand has them, smoothed at the eyes, and the place of j_gun. Worked out each time it is asked.
 static int BinocPose(void)
 {
     static LARGE_INTEGER last;
     static float sf[3], su[3];
     LARGE_INTEGER now, freq;
     vr_pose_t h;
-    float cy = cosf(RAD(cfg.wYaw)), sy = sinf(RAD(cfg.wYaw)), cp = cosf(RAD(cfg.wPitch)), sp = sinf(RAD(cfg.wPitch));
     float f[3], l[3], u[3], v[3], at[3], want[3], mid[3], side, dt, a, d, w;
     int i, hand = VR_BinocHand(), fresh;
     if (hand < 0) { g_binoc.ok = 0; return 0; }
@@ -38,8 +67,7 @@ static int BinocPose(void)
     fresh = !g_binoc.ok || g_binoc.hand != hand || !last.QuadPart || dt > 0.3f;
     last = now;
     side = hand ? 1.0f : -1.0f;
-    for (i = 0; i < 3; i++) f[i] = cp * (cy * h.axis[0][i] + sy * h.axis[1][i]) + sp * h.axis[2][i];
-    memcpy(u, h.axis[2], sizeof(u));
+    BinocHeld(&h, hand, f, u);
     if (fresh) {
         for (d = 0, i = 0; i < 3; i++) { v[i] = g_eyes[0].pos[i] - g_eyes[1].pos[i]; }
         d = sqrtf(Dot(v, v)) * cfg.worldScale / (2 * BINOC_HALF);

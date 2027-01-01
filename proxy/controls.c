@@ -1461,8 +1461,10 @@ static void FakeBinoc(vr_input_t *in, int dom)
         if (i == 1 && !h && way[k].p[2] > -0.5f) in->hand[h].pos[i] = -in->hand[h].pos[i];   // the left hand holds the left tube
     }
     yaw = 0.0174533f * (way[k ? k - 1 : steps - 1].yaw + (way[k].yaw - way[k ? k - 1 : steps - 1].yaw) * u);
-    in->hand[h].axis[0][0] = in->hand[h].axis[1][1] = cosf(yaw);
-    in->hand[h].axis[0][1] = sinf(yaw); in->hand[h].axis[1][0] = -sinf(yaw);
+    memset(in->hand[h].axis, 0, sizeof(in->hand[h].axis));   // the fingers up, the thumb's side to the face
+    in->hand[h].axis[0][2] = 1;
+    in->hand[h].axis[1][1] = cosf(yaw); in->hand[h].axis[1][0] = -sinf(yaw);
+    in->hand[h].axis[2][0] = -cosf(yaw); in->hand[h].axis[2][1] = -sinf(yaw);
     in->grip[h] = way[k].grip;
     in->trigger[h] = way[k].trigger;
     g_fakeStep = k < 1 || k > 5 ? -1 : n * 6 + k;
