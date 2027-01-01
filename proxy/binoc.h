@@ -14,6 +14,11 @@
 #define BINOC_Z     (-0.786f)
 #define BINOC_R      0.867f
 static const float g_binocHold[3] = { 0.2f, -4.6f, -1.5f };   // the controller: the palm at the right tube, where the game's hand has it
+// The front: the model has no glass there, one saw through it.
+#define BINOC_FRONT_X  3.95f    // a little behind the rim (4.157)
+#define BINOC_FRONT_Y  3.394f
+#define BINOC_FRONT_Z (-1.171f)
+#define BINOC_FRONT_R  1.55f    // the rim: 1.634 outside
 #define BINOC_RELIEF 0.025f     // metres from the eyes to the glass once in place
 #define BINOC_PULL   0.16f      // metres from there where they start to slip into it
 #define BINOC_SNAP   0.07f      // ... and are in it
@@ -123,6 +128,48 @@ static int BinocAim(float dir[3])
     return 1;
 }
 
+static struct { int placed; float c[2][3], ax[3][3], r; } g_binocFront;   // the front glasses (world)
+
+// At the end of an eye's view: the two front glasses, dark and bulged, with the sky's sheen on the side turned up.
+static void DrawBinocFront(int eye)
+{
+    enum { RINGS = 5, SIDES = 32 };
+    typedef struct { float x, y, z, rhw; DWORD col; } frontv_t;
+    static frontv_t at[RINGS + 1][SIDES + 1], o[2 * RINGS * SIDES * 6];
+    IDirect3DStateBlock9 *sb;
+    DWORD cull;
+    int g, i, j, k, n = 0;
+    if (g_binocFront.placed != g_frameNo || g_mode != MODE_VR) return;
+    for (g = 0; g < 2; g++) {
+        int seen = 1;
+        for (i = 0; i <= RINGS; i++) for (j = 0; j <= SIDES; j++) {
+            float q = (float)i / RINGS, a = 6.2831853f * j / SIDES, y = cosf(a) * q, z = sinf(a) * q, p[3], m[3], v[3], d, sky, edge;
+            for (k = 0; k < 3; k++) {
+                p[k] = g_binocFront.c[g][k] + g_binocFront.r * (y * g_binocFront.ax[1][k] + z * g_binocFront.ax[2][k] + 0.08f * (1 - q * q) * g_binocFront.ax[0][k]);
+                m[k] = g_binocFront.ax[0][k] + 0.5f * (y * g_binocFront.ax[1][k] + z * g_binocFront.ax[2][k]);
+                v[k] = p[k] - g_eyeRef[eye].vieworg[k];
+            }
+            if (!EyePoint(p, &at[i][j].x)) seen = 0;
+            d = sqrtf(Dot(m, m)); for (k = 0; k < 3; k++) m[k] /= d;
+            d = sqrtf(Dot(v, v)); if (d > 0.01f) for (k = 0; k < 3; k++) v[k] /= d;
+            d = Dot(v, m);
+            sky = (v[2] - 2 * d * m[2] - 0.1f) / 0.7f;   // how far up the mirrored look goes
+            sky = sky < 0 ? 0 : sky > 1 ? 1 : sky * sky * (3 - 2 * sky);
+            edge = 1 + d; edge = edge < 0 ? 0 : edge > 1 ? 1 : edge * edge;   // brighter looked at aslant
+            sky *= 0.35f + 0.65f * edge;
+            at[i][j].col = D3DCOLOR_XRGB((int)(9 + 78 * sky), (int)(10 + 82 * sky), (int)(16 + 112 * sky));
+        }
+        for (i = 0; seen && i < RINGS; i++) for (j = 0; j < SIDES; j++) {
+            o[n++] = at[i][j]; o[n++] = at[i + 1][j]; o[n++] = at[i + 1][j + 1];
+            o[n++] = at[i][j]; o[n++] = at[i + 1][j + 1]; o[n++] = at[i][j + 1];
+        }
+    }
+    if (!n || !(sb = EyeDrawBegin(eye, &cull))) return;
+    IDirect3DDevice9Ex_SetRenderState(g_dev, D3DRS_ZFUNC, D3DCMP_LESSEQUAL);   // (whatever PinOnTop)
+    IDirect3DDevice9Ex_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, n / 3, o, sizeof(o[0]));
+    EyeDrawEnd(sb, cull);
+}
+
 // The view weapon is the binoculars, in a hand: placed there, the arms, the glasses. 0 = something else.
 static int BinocWeapon(BYTE *ent)
 {
@@ -155,6 +202,14 @@ static int BinocWeapon(BYTE *ent)
     g_lens.cross = 0;
     g_lens.binoc = 1;
     g_lens.placed = g_frameNo;
+    for (i = 0; i < 3; i++) {
+        float m = p[i] + g_binoc.scale * (BINOC_FRONT_X * b[0][i] + BINOC_FRONT_Z * b[2][i]);
+        g_binocFront.c[0][i] = m + BINOC_FRONT_Y * g_binoc.scale * b[1][i];
+        g_binocFront.c[1][i] = m - BINOC_FRONT_Y * g_binoc.scale * b[1][i];
+    }
+    memcpy(g_binocFront.ax, b, sizeof(b));
+    g_binocFront.r = BINOC_FRONT_R * g_binoc.scale;
+    g_binocFront.placed = g_frameNo;
     // the model so that its j_gun is there. In the left hand it is mirrored, as a gun is: its only hand is the right one
     mirror = g_binoc.hand == 0;
     for (k = 0; k < 3; k++) for (i = 0; i < 3; i++) for (ax[k][i] = 0, j = 0; j < 3; j++) ax[k][i] += r[j][k] * (j == 1 && mirror ? -b[j][i] : b[j][i]);

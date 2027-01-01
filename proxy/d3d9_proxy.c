@@ -488,7 +488,9 @@ static HRESULT Scaled(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT
     memcpy(c, was, sizeof(c));
     for (r = 0; r < 11; r++) if (r != 7) for (j = 0; j < 3; j++) c[r][j] *= g_scale;
     IDirect3DDevice9_SetVertexShaderConstantF(d, 0, c[0], 11);
+    o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);   // the inner walls of its tubes too
     hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
     IDirect3DDevice9_SetVertexShaderConstantF(d, 0, was[0], 11);
     return hr;
 }

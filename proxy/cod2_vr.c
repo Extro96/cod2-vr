@@ -1053,6 +1053,7 @@ static void DrawCue(int eye)
 }
 
 static int BinocularsUp(void);
+static void DrawBinocFront(int eye);
 #include "compass.h"
 #include "scope.h"
 
@@ -1095,7 +1096,7 @@ static void __cdecl hk_CmdViewport(BYTE **ctx)
             ctx[0] = g_replayStart;
             ((int *)ctx)[1] = 0;
         } else if (m == MARK_WORLD_END) {
-            if (g_bePass == 1 || g_bePass == 2) { DrawLens(g_bePass - 1); DrawCompass(g_bePass - 1); DrawCue(g_bePass - 1); }
+            if (g_bePass == 1 || g_bePass == 2) { DrawBinocFront(g_bePass - 1); DrawLens(g_bePass - 1); DrawCompass(g_bePass - 1); DrawCue(g_bePass - 1); }
             if (g_bePass == 1) {
                 if (g_eyeMS[0]) IDirect3DDevice9Ex_StretchRect(g_dev, g_eyeMS[0], NULL, g_eyeSurf[0], NULL, D3DTEXF_NONE);   // MSAA: resolved
                 g_bePass = 2;
