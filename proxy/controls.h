@@ -34,6 +34,8 @@ int  Controls_GunIn(void);
 void Controls_Turret(int on);
 void VR_TurretHold(int hands);                         // the hands on it, a bit each
 int  VR_TurretReach(const float hand[3]);              // is this hand on it?
+int  VR_TurretIs(int ent);                              // is it a fixed machine gun nobody is at?
+int  VR_TurretBy(void);                                // is the player beside one?
 int  VR_TurretFake(int dom, float at[2][3]);            // tests: the nearest one's grip and feed
 void Controls_SimHand(int right);       // tests: the hand that holds the gun, from one scene to the next
 int  Controls_GunFell(void);               // a thrown gun has just touched the ground, once

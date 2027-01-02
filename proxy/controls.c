@@ -1959,7 +1959,7 @@ static void FakeThrows(vr_input_t *in, int dom)
 // on it, or the move stick pushed, it is left: the game's use key does both, so the grips and triggers run nothing else here.
 void Controls_Turret(int on)
 {
-    int h, hold = g_tc.hold, closed[2], pushed = g_tc.pushed, own = on && g_gripUseEnt;
+    int h, hold = g_tc.hold, closed[2], pushed = g_tc.pushed, own = on && (g_in.grip[0] > 0.35f || g_in.grip[1] > 0.35f);   // (not with a button, or put there by a mission)
     closed[0] = g_tc.closed[0]; closed[1] = g_tc.closed[1];
     ReleaseAll();
     memset(&g_tc, 0, sizeof(g_tc));
@@ -2575,7 +2575,8 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     if (g_domGripEaten) zd = 1;   // it took the gun
     if (g_twoHand || g_support) g_gripWas[off] = 1;   // the handguard's grip: not a press at a zone when it lets go
     GripUse(dom, zd, off, zo);
-    SetButton(BT_PGRIP, !zd && g_gripUseHand != dom && Pressed(g_in.grip[dom], BT_PGRIP));
+    // (beside a fixed machine gun, only a hand on it takes it, not the use key's look from afar)
+    SetButton(BT_PGRIP, !zd && g_gripUseHand != dom && !VR_TurretBy() && Pressed(g_in.grip[dom], BT_PGRIP));
     UpdateWatchGesture(off);
 
     {
@@ -2585,7 +2586,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
         int down = g_useEnt ? g_in.trigger[off] > 0.35f : g_in.trigger[off] > 0.65f;
         if (down && !binoc && pin != off && !g_useEnt && !g_useTrigWas && !g_btnDown[BT_STRIGGER] && !g_twoHand && g_in.handValid[off]) {
             int ent = VR_UsableNear(g_in.hand[off].pos);
-            if (ent) {
+            if (ent && !VR_TurretIs(ent)) {
                 g_useEnt = ent;
                 Cbuf("+activate\n");
                 XR_Haptic(off, 0.4f, 30);

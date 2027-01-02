@@ -3,11 +3,12 @@
 // The flat game glues its camera to the gun (tag_player, a bone that swings with the barrel) and turns the gun with the view. In the
 // headset that carried the eye round the gun at every move of the hand, and at the end of the gun's arc the game held its view while
 // the hand went on, which turned the world around the player. Here:
-//  - the eye stays where it was as the hand closed on the gun, and the head moves from there as it does anywhere. The game does put
-//    its player in a place of its own behind the gun, and back where he stood as he leaves it: neither is seen;
+//  - the eye stays where it was as the hand closed on the gun, but for a step: one closes on whatever part of the gun is there, often
+//    with its butt already past the head, so the player is moved level until the hand that closed is at its own place on the gun (the
+//    pistol grip, TurretStep). The head moves from there as it does anywhere. The game does put its player in a place of its own
+//    behind the gun, and back where he stood as he leaves it: neither is seen, the soldier walks back under the head (room scale);
 //  - the body's yaw is held (BodyYaw), so neither the gun nor the end of its arc turns the world;
-//  - a grip closed on the gun takes it (VR_TurretNear) and holds it, by its pistol grip, under its feed or anywhere behind the pivot,
-//    and the barrel turns about the pivot with that hand: to the left, the barrel to the right, as with a real one. With both, each
+//  - a grip closed on the gun takes it (VR_TurretNear) and holds it, by its pistol grip or under its feed, and the barrel turns about the pivot with that hand: to the left, the barrel to the right, as with a real one. With both, each
 //    has its say by how far it is from the pivot. The gun keeps the angle it had when it was taken;
 //  - with no hand on it any more, it is left (TurretControls), and the player walks as before.
 // The gun in the game is drawn and fired along ps.viewangles, so cl.viewangles is written for it, less delta_angles, kept inside the
@@ -87,8 +88,9 @@ static void TurretShowArms(int on)
     if (g_turPatched) MEM(BYTE, ADDR_CG_AddViewWeapon_turret + 2) = on ? 0 : 3;
 }
 
-// Is a hand (world) on the back of a gun, from its pivot to a little behind its grip?
+// Is a hand (world) on a gun, from a little ahead of its pivot to a little behind its grip?
 #define TURRET_REACH 0.35f   // metres around the gun's line
+#define TURRET_AHEAD 10.0f   // units ahead of the pivot
 #define TURRET_BACK  42.0f   // units behind the pivot: the grips are at 31, the chest of a player standing there at 47 or more
 static int TurretOn(const float w[3], const float pivot[3], const float ang[2])
 {
@@ -97,7 +99,7 @@ static int TurretOn(const float w[3], const float pivot[3], const float ang[2])
     TurretAxis(ang, ax);
     for (i = 0; i < 3; i++) d[i] = w[i] - pivot[i];
     along = -Dot(d, ax[0]);
-    if (along < 4.0f || along > TURRET_BACK) return 0;
+    if (along < -TURRET_AHEAD || along > TURRET_BACK) return 0;
     for (i = 0; i < 3; i++) { float s = d[i] + ax[0][i] * along; side += s * s; }
     return sqrtf(side) < TURRET_REACH * cfg.worldScale;
 }
@@ -107,8 +109,6 @@ static int TurretOn(const float w[3], const float pivot[3], const float ang[2])
 #define TURRET_WAY 7.0f   // degrees: the muzzle is that much lower than the game's eye, seen along the barrel (nearly the same for both models)
 static struct { int ent; float aim[3], way[2]; } g_turNear[TURRETS_NEAR];
 static int g_turNearN;
-// What the one a hand closed on points at, kept for TurretEnter: taken, the game points it where the player looks.
-static struct { int ent; float way[2]; DWORD at; } g_turGrab;
 
 static void TurretScan(void)
 {
@@ -135,10 +135,24 @@ static int VR_TurretNear(int ent, const float w[3])
     if (i == g_turNearN) return 1;   // not one TurretEnter knows either: as anything else that can be used
     ang[0] = g_turNear[i].way[0] - TURRET_WAY; ang[1] = g_turNear[i].way[1];
     if (!TurretOn(w, g_turNear[i].aim, ang)) return 0;
-    g_turGrab.ent = ent;
-    memcpy(g_turGrab.way, g_turNear[i].way, sizeof(g_turGrab.way));
-    g_turGrab.at = GetTickCount();
     return 1;
+}
+
+int VR_TurretIs(int ent)   // one of those?
+{
+    int i;
+    for (i = 0; i < g_turNearN; i++) if (g_turNear[i].ent == ent) return 1;
+    return 0;
+}
+
+int VR_TurretBy(void)   // is the player beside one of those?
+{
+    int i;
+    for (i = 0; i < g_turNearN; i++) {
+        float x = g_turNear[i].aim[0] - g_lastViewOrg[0], y = g_turNear[i].aim[1] - g_lastViewOrg[1];
+        if (x * x + y * y < 90.0f * 90.0f) return 1;
+    }
+    return 0;
 }
 
 static int TurretEnter(int ent, const cod2_refdef_t *rd)
@@ -157,10 +171,13 @@ static int TurretEnter(int ent, const cod2_refdef_t *rd)
     memcpy(g_tur.pivot, aim, sizeof(aim));
     g_tur.ent = ent;
     for (i = 0; i < 2; i++) g_tur.aim[i] = ang[i];
-    if (g_turGrab.ent == ent && GetTickCount() - g_turGrab.at < 1500 && TurretWay(ent, d, way))
-        for (i = 0; i < 2; i++) g_tur.aim[i] = ClampArc(AngleNormalize180(g_turGrab.way[i] - way[i] + ang[i]), base[i], range[i]);   // as it was before
+    // the angle it had in the last frame away from it (TurretScan): taken, the game points it where the player looks
+    for (k = 0; fresh && k < g_turNearN; k++)
+        if (g_turNear[k].ent == ent && TurretWay(ent, d, way))
+            for (i = 0; i < 2; i++) g_tur.aim[i] = ClampArc(AngleNormalize180(g_turNear[k].way[i] - way[i] + ang[i]), base[i], range[i]);
     // the eye and the body as they were in the last frame away from it; after a load straight onto the gun, the game's place, the head along it
     memcpy(g_tur.seat, fresh ? g_lastViewOrg : rd->vieworg, sizeof(g_tur.seat));
+    memcpy(g_tur.seatTo, g_tur.seat, sizeof(g_tur.seatTo));
     g_tur.body = fresh ? g_tur.bodyBefore : AngleNormalize180(ang[1] - YawOf(g_head.axis[0]));
     g_tur.hold = g_tur.holdWas = 0;
     g_tur.release = 0;
@@ -183,6 +200,13 @@ static void TurretLeave(const cod2_refdef_t *rd)
     // the game puts the player back where he took it: what is left between the two eyes goes away gently (TurretFrame)
     SetCrouchCorrection(rd->vieworg);
     for (i = 0; i < 3; i++) g_tur.ofs[i] = g_tur.seat[i] - rd->vieworg[i];
+    if (cfg.positional && g_tur.ofs[0] * g_tur.ofs[0] + g_tur.ofs[1] * g_tur.ofs[1] < 60.0f * 60.0f) {
+        // level, nothing is seen at all: as if the head had moved there, and the soldier walks under it (UpdateRoomScale)
+        float back[3];
+        RotateZ(g_tur.ofs, -g_tur.body, back);
+        for (i = 0; i < 2; i++) { g_ref[i] -= back[i] / cfg.worldScale; g_tur.ofs[i] = 0; }
+        g_tur.walk = GetTickCount() + 10000;
+    }
     g_tur.ofs[2] += (z - g_crouchCorr) * cfg.worldScale;
     len = sqrtf(Dot(g_tur.ofs, g_tur.ofs));
     if (len > 40.0f) g_tur.ofs[0] = g_tur.ofs[1] = g_tur.ofs[2] = 0;   // moved by the mission: there at once
@@ -202,6 +226,7 @@ static void TurretFrame(const cod2_refdef_t *rd)
     if (frame == g_frameNo) return;
     frame = g_frameNo;
     for (i = 0; i < 3; i++) g_tur.ofs[i] *= expf(-(float)(now - last) / 100.0f);
+    for (i = 0; i < 3 && g_tur.on; i++) g_tur.seat[i] += (g_tur.seatTo[i] - g_tur.seat[i]) * (1.0f - expf(-(float)(now - last) / 80.0f));
     last = now;
     ent = cfg.turret && g_mode == MODE_VR ? VR_TurretEntity() : 0;
     if (!ent) refused = 0;
@@ -225,15 +250,14 @@ int VR_TurretReach(const float hand[3])
 {
     float w[3];
     if (!g_tur.on) return 0;
-    TrackingToWorld(hand, g_tur.seat, g_tur.body, w);
+    TrackingToWorld(hand, g_tur.seatTo, g_tur.body, w);
     return TurretOn(w, g_tur.pivot, g_tur.aim);
 }
 
 // Where the hands are drawn on it, from its pivot (units, for the hand named; the other one mirrored): the controller's place and
 // its forward and up axes. The pistol grip, and under the feed: neither model has a drum or a belt box, this is where the MG42's
-// would hang. A hand closed elsewhere on the gun keeps the place it had.
-enum { TUR_FREE, TUR_GRIP, TUR_FEED };
-#define TURRET_SNAP 0.25f   // metres
+// would hang.
+enum { TUR_NONE, TUR_GRIP, TUR_FEED };
 static const struct { float at[3], fwd[3], up[3]; } g_turSpots[2][3] = {   // left hand: +y is the outer side
     { { { 0 } }, { { -31.3f, 1.4f, -2.2f }, { 1, 0, 0 }, { 0, 0, 1 } }, { { -24.0f, -1.5f, -0.6f }, { 0.5f, -0.866f, 0 }, { 0.866f, 0.5f, 0 } } },   // the MG42
     { { { 0 } }, { { -31.5f, 1.4f,  0.7f }, { 1, 0, 0 }, { 0, 0, 1 } }, { { -21.7f, -1.3f, -1.1f }, { 0.5f, -0.866f, 0 }, { 0.866f, 0.5f, 0 } } },   // the .30 cal
@@ -263,7 +287,7 @@ static int TurretHandIn(int h, float at[3], float hax[3][3])
     int i, k;
     if (!Controls_HandPose(h, &p)) return 0;
     TurretAxis(g_tur.aim, ax);
-    TrackingToWorld(p.pos, g_tur.seat, g_tur.body, w);
+    TrackingToWorld(p.pos, g_tur.seatTo, g_tur.body, w);
     for (i = 0; i < 3; i++) d[i] = w[i] - g_tur.pivot[i];
     for (i = 0; i < 3; i++) at[i] = Dot(d, ax[i]);
     for (k = 0; k < 3; k++) {
@@ -273,27 +297,56 @@ static int TurretHandIn(int h, float at[3], float hax[3][3])
     return 1;
 }
 
+// The first hand closed on the gun: the player is moved level (eased, TurretFrame) until that hand is at its place on it, as far as
+// nothing is in the way. Without it, the hand drawn on the grip would be far from the real one.
+#define TURRET_STEP_MAX 40.0f   // units
+static void TurretStep(int h)
+{
+    vr_pose_t p;
+    float sp[3], sax[3][3], ax[3][3], w[3], d[3], to[3], len, frac;
+    int i;
+    if (!Controls_HandPose(h, &p)) return;
+    TurretSpot(g_tur.spot[h], h, sp, sax);
+    TurretAxis(g_tur.aim, ax);
+    TrackingToWorld(p.pos, g_tur.seatTo, g_tur.body, w);
+    for (i = 0; i < 2; i++) d[i] = g_tur.pivot[i] + sp[0] * ax[0][i] + sp[1] * ax[1][i] + sp[2] * ax[2][i] - w[i];
+    d[2] = 0;
+    len = sqrtf(Dot(d, d));
+    if (len < 0.5f) return;
+    frac = len > TURRET_STEP_MAX ? TURRET_STEP_MAX / len : 1.0f;
+    for (i = 0; i < 3; i++) { d[i] *= frac; to[i] = g_tur.seatTo[i] + d[i]; }
+    for (i = 0; i < 3; i++) to[i] += d[i] / (len * frac) * 8.0f;   // room for the head
+    frac = WorldTrace(g_tur.seatTo, to, g_tur.ent, 1, NULL, NULL);
+    len = sqrtf(Dot(d, d));
+    frac = (frac * (len + 8.0f) - 8.0f) / len;
+    if (frac < 0) frac = 0;
+    if (frac > 1) frac = 1;
+    for (i = 0; i < 2; i++) g_tur.seatTo[i] += d[i] * frac;
+    Log("turret: the player moved %.0f cm (of %.0f asked) for the hand to be at its place on it", len * frac / cfg.worldScale * 100, len / cfg.worldScale * 100);
+}
+
 void VR_TurretHold(int hands)   // a bit a hand
 {
-    int h, i, s;
-    for (h = 0; h < 2; h++) {
-        float at[3], ax[3][3], sp[3], sax[3][3], away[3];
+    int n, first = !g_tur.hold;
+    for (n = 0; n < 2; n++) {
+        int h = n ? 1 - Controls_DominantHand() : Controls_DominantHand(), other = 1 - h, i;
+        float at[3], ax[3][3], sp[3], sax[3][3], d[2];
         if (!(hands & (1 << h)) || (g_tur.hold & (1 << h)) || !g_tur.on) continue;
-        g_tur.spot[h] = TUR_FREE;
+        // the gun hand's place is the pistol grip, the other one's the feed; the one that is left, if the other hand has it
+        g_tur.spot[h] = n ? TUR_FEED : TUR_GRIP;
+        if ((g_tur.hold & (1 << other)) && g_tur.spot[other] == g_tur.spot[h]) g_tur.spot[h] = TUR_GRIP + TUR_FEED - g_tur.spot[h];
         g_tur.spotW[h] = 0;
-        if (!TurretHandIn(h, at, ax)) { g_tur.spot[h] = TUR_GRIP; continue; }
-        for (s = TUR_GRIP; s <= TUR_FEED; s++) {
-            TurretSpot(s, h, sp, sax);
-            for (i = 0; i < 3; i++) sp[i] -= at[i];
-            away[s] = sqrtf(Dot(sp, sp)) / cfg.worldScale;
-            if ((hands & (1 << (1 - h))) && g_tur.spot[1 - h] == s && (g_tur.hold & (1 << (1 - h)) || h)) away[s] = 9;   // the other hand has it
-        }
-        s = away[TUR_FEED] < away[TUR_GRIP] ? TUR_FEED : TUR_GRIP;
-        if (away[s] < TURRET_SNAP) g_tur.spot[h] = s;
+        if (first) { TurretStep(h); first = 0; }
+        if (!TurretHandIn(h, at, ax)) { TurretSpot(g_tur.spot[h], h, at, ax); }
         memcpy(g_tur.handAt[h], at, sizeof(at));
         memcpy(g_tur.handAx[h], ax, sizeof(ax));
-        Log("turret: the %s hand on %s (%.0f cm from the grip, %.0f cm from the feed)", h ? "right" : "left",
-            g_tur.spot[h] == TUR_FEED ? "the feed" : g_tur.spot[h] == TUR_GRIP ? "the grip" : "the gun, where it is", away[TUR_GRIP] * 100, away[TUR_FEED] * 100);
+        for (i = 0; i < 2; i++) {
+            int k;
+            TurretSpot(TUR_GRIP + i, h, sp, sax);
+            for (k = 0; k < 3; k++) sp[k] -= at[k];
+            d[i] = sqrtf(Dot(sp, sp)) / cfg.worldScale * 100;
+        }
+        Log("turret: the %s hand on the %s, now %.0f cm from the grip, %.0f cm from the feed", h ? "right" : "left", g_tur.spot[h] == TUR_FEED ? "feed" : "grip", d[0], d[1]);
     }
     g_tur.hold = hands;
 }
@@ -306,7 +359,7 @@ static void TurretHand(int h, float pos[3], float axis[3][3])
     if (!g_tur.on || !(g_tur.hold & (1 << h))) return;
     memcpy(at, g_tur.handAt[h], sizeof(at));
     memcpy(hax, g_tur.handAx[h], sizeof(hax));
-    if (g_tur.spot[h] != TUR_FREE) {
+    {
         float sp[3], sax[3][3];
         TurretSpot(g_tur.spot[h], h, sp, sax);
         w = g_tur.spotW[h] += (1.0f - g_tur.spotW[h]) * 0.2f;   // eased there
@@ -355,7 +408,7 @@ static int TurretAim(void)
             vr_pose_t hand;
             float w[3], d[3], len;
             if (!(g_tur.hold & (1 << h)) || !Controls_HandPose(h, &hand)) continue;
-            TrackingToWorld(hand.pos, g_tur.seat, g_tur.body, w);
+            TrackingToWorld(hand.pos, g_tur.seatTo, g_tur.body, w);
             for (i = 0; i < 3; i++) d[i] = g_tur.pivot[i] - w[i];
             len = sqrtf(Dot(d, d));
             if (len < 6.0f) continue;

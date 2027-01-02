@@ -1238,6 +1238,8 @@ static struct {
     float body;             // the body's yaw
     float muzzle[3];        // from the gun's pivot: forward, left, up
     float pivot[3], seat[3];   // (the seat: the eye's place, as it was when the gun was taken)
+    float seatTo[3];        // where it is going (TurretStep); the hands are on the gun as if it were there already
+    DWORD walk;             // ... until then, the soldier walks under the head, RoomScale or not
     float ofs[3];           // just left: the eye's way back to the game's own
     float aim[2];           // the gun's pitch and yaw asked for (the game's angles)
     float off[2][2];        // ... less the line from each hand through the pivot, as the gun was taken
@@ -4567,7 +4569,7 @@ static void UpdateRoomScale(const float org[3], const float fwd[3])
     float body = BodyYaw(fwd), c[3], d[3], dl[3], len;
     int i;
     g_roomF = g_roomR = 0;
-    if (!cfg.roomScale || !cfg.positional || g_mode != MODE_VR || !InLevel() || VR_Vehicle()) { g_roomOrgValid = 0; return; }
+    if ((!cfg.roomScale && GetTickCount() > g_tur.walk) || !cfg.positional || g_mode != MODE_VR || !InLevel() || VR_Vehicle()) { g_roomOrgValid = 0; return; }
     if (Controls_MoveAmount() > 0.15f || g_tpState != TP_IDLE || g_ladderMove || g_tur.on) { g_roomOrgValid = 0; return; }
     if (g_roomOrgValid) {
         for (i = 0; i < 2; i++) d[i] = org[i] - g_roomOrg[i];
@@ -4588,7 +4590,7 @@ static void UpdateRoomScale(const float org[3], const float fwd[3])
     c[2] = 0;
     len = sqrtf(c[0] * c[0] + c[1] * c[1]);
     if (len > 1.5f) { g_ref[0] = g_head.pos[0]; g_ref[1] = g_head.pos[1]; return; }   // far: catch up at once
-    if (len < 0.03f) return;
+    if (len < 0.03f) { g_tur.walk = 0; return; }
     {
         // the usercmd moves relative to the game's view (the aim): rotate from tracking into it
         float v[3], m, speed = len * cfg.worldScale / 0.2f, amp;
