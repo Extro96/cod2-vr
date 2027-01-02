@@ -87,6 +87,7 @@ static struct {
     float vehicleRumble; // the controllers shake as it drives and is hit ([Vehicles] Rumble), 0 = off .. 1
     int   vehicleHands;  // the soldier's arms are drawn in it ([Vehicles] Hands)
     float vehicleSeat[3];   // [Vehicles] Seat: forward, right, up (cm) from the middle of the hatch
+    int   vehicleDepth;  // [Vehicles] HullHidesHands
     int   vehicleMarks;  // the marks of a vehicle's gun ([Vehicles] Marks, vehicle.h)
     float crossAlpha;    // its opacity 0.1 .. 1 (CrosshairOpacity)
     float crossSize;     // ... its size, degrees
@@ -449,6 +450,7 @@ static void LoadConfig(void)
     cfg.hapShots     = GetFloat("Controllers", "HapticsShots", GetFloat("Controllers", "Haptics", 0.6f));
     cfg.crosshair    = GetInt("Controllers", "Crosshair", 0);
     cfg.vehicleMarks = GetInt("Vehicles", "Marks", 1);
+    cfg.vehicleDepth = GetInt("Vehicles", "HullHidesHands", 1);
     cfg.vehicleHands = GetInt("Vehicles", "Hands", 1);
     cfg.vehicleRumble = GetFloat("Vehicles", "Rumble", 0.6f);
     {
@@ -939,6 +941,7 @@ static int           g_scopeWanted;     // ... to be drawn this frame
 static int           g_scopeDrawn;      // the backend drew it this frame (for the HUD screen's placement)
 static int           g_bePass;          // 0, 1 (left eye), 2 (right eye), 3 (the game's zoom), 4 (the scope's picture: before the eyes)
 static BYTE         *g_replayStart;
+static void VehicleDepth(void);
 
 static void SetupViewParms(BYTE *vp, cod2_refdef_t *fd)
 {
@@ -960,6 +963,7 @@ static void SetEyeView(int eye)
     g_projEye = g_mode == MODE_VR ? eye : -1;
     SetupViewParms(g_vp, &g_eyeRef[eye]);
     g_projEye = -1;
+    VehicleDepth();
     memcpy(globals, g_eyeRef[eye].vieworg, 3 * sizeof(float));
     memcpy(globals + 3, g_eyeRef[eye].viewaxis[0], 3 * sizeof(float));
 }
@@ -974,6 +978,8 @@ typedef struct { float p[3]; DWORD col; } cuevert_t;
 static cuevert_t g_cueV[CUE_MAX];
 static int       g_cueN;
 
+static float g_gunDepth;   // the end of the view weapon's range of depth this frame, 0 = the game's (VehicleDepth)
+
 // A point of the world on the eye's picture: x, y, z, 1 / w for pretransformed vertices. 0 = at the eye, or behind it.
 static int EyePoint(const float p[3], float o[4])
 {
@@ -984,6 +990,7 @@ static int EyePoint(const float p[3], float o[4])
     o[0] = (x / w + 1) * 0.5f * g_eyeW - 0.5f;
     o[1] = (1 - y / w) * 0.5f * g_eyeH - 0.5f;
     o[2] = 0.2f * 0.9995f * (1 - 0.1f / w);   // the view weapon's own near plane is 0.1 (measured), the world's 4
+    if (g_gunDepth > 0) o[2] = g_gunDepth * (0.9995f - MEM(float, g_vp + VIEWPARMS_OFS_gunNear) / w);   // (VehicleDepth)
     o[3] = 1 / w;
     return 1;
 }
@@ -4865,7 +4872,7 @@ static void SimShot(void)
         next = GetTickCount() + g_eyeShots;
         _snprintf(path, sizeof(path), "%s.%d.hud.bmp", g_userIni, n);
         if (g_hudSurf) SaveSurface(g_hudSurf, g_hudW, g_hudH, path);
-        if (g_fakeHands >= 20 && g_fakeHands <= 22) Log("picture %d", n);
+        if (g_fakeHands >= 20 && g_fakeHands <= 23) Log("picture %d", n);
     } else if (n >= SIM_SHOTS || Reload_SimTime() < g_simShots[n]) return;
     _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, run * 100 + n);
     SaveSurface(g_eyeSurf[0], g_eyeW, g_eyeH, path);
@@ -5118,7 +5125,7 @@ static void AfterPresentWork(void)
         UpdatePhysicalCrouch();
         UpdateViewAngles();
     } else if (g_targetsVR == 2 && g_lastWorld && InLevel() && (g_fakeHands == 9 || g_fakeHands == 15 || Reload_SimAims())) UpdateViewAngles();   // the binoculars, the Panzerschreck: aimed as they point
-    if (g_targetsVR == 2 && g_fakeHands >= 20 && g_fakeHands <= 22 && g_lastWorld && InLevel()) { UpdateViewAngles(); VehicleMarks(); }   // the scripted tank
+    if (g_targetsVR == 2 && g_fakeHands >= 20 && g_fakeHands <= 23 && g_lastWorld && InLevel()) { UpdateViewAngles(); VehicleMarks(); }   // the scripted tank
 }
 
 void VR_BeforePresent(void) { RunOnBigStack(BeforePresentWork); }

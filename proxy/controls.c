@@ -1983,6 +1983,24 @@ static void FakeTank(vr_input_t *in, int dom)
     in->stick[MoveHand()][0] = way[k].r;
     if (way[k].a) in->buttons |= VRB_A;
     in->trigger[dom] = way[k].fire && fmodf(t, 2.0f) < 0.3f ? 1.0f : 0.0f;
+    if (g_fakeHands == 23) {
+        // the tank still, 6 s each: a hand under the roof past the hatch's rim and one in the opening, a hand over the roof and one
+        // through it, the other way round, both at rest (from the head: the rim is 24 cm down, 28 cm forward)
+        static const float p[4][2][3] = {
+            { { 0.45f, 0.15f, -0.34f }, { 0.24f, -0.12f, -0.20f } }, { { 0.42f, 0.12f, -0.12f }, { 0.48f, -0.12f, -0.24f } },
+            { { 0.48f, 0.12f, -0.24f }, { 0.45f, -0.15f, -0.34f } }, { { 0.38f, 0.12f, -0.16f }, { 0.38f, -0.12f, -0.16f } },
+        };
+        static int told = -1;
+        k = (int)(t / 6.0f) % 4;
+        for (i = 0; i < 3; i++) { o->pos[i] = p[k][0][i]; g->pos[i] = p[k][1][i]; }
+        memset(g->axis, 0, sizeof(g->axis)); memset(o->axis, 0, sizeof(o->axis));
+        for (i = 0; i < 3; i++) g->axis[i][i] = o->axis[i][i] = 1;
+        memset(in->stick, 0, sizeof(in->stick));
+        in->buttons = 0;
+        in->trigger[dom] = 0;
+        if (told != k) { told = k; Log("fake tank: depth step %d", k); }
+        return;
+    }
     if (g_fakeHands == 22) {
         // seconds (the end), the free hand from the head, its grip, at the eyes
         static const struct { float t, p[3], grip; } b[] = {
@@ -2360,7 +2378,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands == 8) FakeInput(&g_in, dom);
     else if (g_fakeHands == 7) FakeAim(&g_in, dom);
-    else if (g_fakeHands >= 20 && g_fakeHands <= 22) FakeTank(&g_in, dom);
+    else if (g_fakeHands >= 20 && g_fakeHands <= 23) FakeTank(&g_in, dom);
     else if (g_fakeHands == 9) FakeBinoc(&g_in, dom);
     else if (g_fakeHands == 13) FakeToss(&g_in);
     else if (g_fakeHands == 14) FakeHold(&g_in);

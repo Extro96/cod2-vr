@@ -215,6 +215,7 @@ static HRESULT STDMETHODCALLTYPE hk_ScPresent(IDirect3DSwapChain9 *sc, const REC
 // range 0 .. 0.2 (its RB_SetDepthRange 0x1003ec50, for entities with render flag 0x08 - the first-person weapon - sets the
 // viewport's MaxZ to 0.2 and calls SetViewport), so the viewport tells when that pass starts and ends.
 static int   g_mirrorGun, g_gunPass;
+static float g_hullMin, g_gunMax;   // (Proxy_SetHullDepth)
 static DWORD g_cullAsked = D3DCULL_CCW;   // what the renderer last set
 static IDirect3DDevice9 *g_cullDev;
 
@@ -230,10 +231,19 @@ static HRESULT STDMETHODCALLTYPE hk_SetRenderState(IDirect3DDevice9 *d, D3DRENDE
     return o_SetRenderState(d, s, v);
 }
 
+void Proxy_SetHullDepth(float hullMin, float gunMax) { g_hullMin = hullMin; g_gunMax = gunMax; }
+
 static HRESULT STDMETHODCALLTYPE hk_SetViewport(IDirect3DDevice9 *d, const D3DVIEWPORT9 *vp)
 {
     int gun = vp && vp->MinZ == 0.0f && vp->MaxZ > 0.15f && vp->MaxZ < 0.25f;
-    HRESULT hr = o_SetViewport(d, vp);
+    D3DVIEWPORT9 own;
+    HRESULT hr;
+    if (g_gunMax > 0 && vp && vp->MinZ == 0.0f && (gun || vp->MaxZ == 0.5f)) {
+        own = *vp;
+        if (gun) own.MaxZ = g_gunMax; else own.MinZ = g_hullMin;
+        vp = &own;
+    }
+    hr = o_SetViewport(d, vp);
     g_cullDev = d;
     if (gun != g_gunPass) {
         g_gunPass = gun;

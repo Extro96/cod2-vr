@@ -173,6 +173,22 @@ static int VehicleHands(BYTE *ent)
     return 1;
 }
 
+// The view weapon is drawn in front of the vehicle, and the vehicle in front of the world, each in its own range of depth and the weapon with
+// its own near plane: one saw the arms through the hull. In an eye's picture (w = how far ahead), with n and g the near planes as the two
+// projections have them ([14]) and c = [10]: the hull is at min + (0.5 - min)(c - n / w), the arms at max (c - g / w). The two ranges are
+// taken so that these are the same, and the hull hides what of the arms is under it. The world and both projections stay as they are.
+static void VehicleDepth(void)
+{
+    const float *m = (const float *)(g_vp + VIEWPARMS_OFS_proj);
+    float c = m[10], n = -m[14], g = MEM(float, g_vp + VIEWPARMS_OFS_gunNear), size;
+    g_gunDepth = 0;
+    if (g_mode == MODE_VR && cfg.vehicleDepth && VR_Vehicle() && (VR_VehicleHands() || VR_BinocHand() >= 0) && c > 0.9f && g > 0 && n > g) {
+        size = 0.5f * g / (c * n + (1 - c) * g);   // of the hull's range
+        g_gunDepth = size * n / g;
+        Proxy_SetHullDepth(0.5f - size, g_gunDepth);
+    } else Proxy_SetHullDepth(0, 0);
+}
+
 // The binoculars are at the eyes: the turret is theirs (UpdateViewAngles). Lowered a little they keep it, not to lose it by a tremor.
 static int VehicleSights(void)
 {

@@ -50,6 +50,7 @@ void Proxy_SetTint(const tintpart_t *parts, float alpha, int through);   // the 
 typedef struct { int first, tris; float x; } gunfront_t;   // some triangles of a hollow part of it, open at the front: where that is
 void Proxy_SetScale(int verts, float scale, const gunfront_t *fronts);   // the gun's surface with so many vertices drawn at this size, about its bone, its hollow parts closed (tris 0 at the end); verts 0 = none
 void Proxy_SetLensPass(int on);   // the scope's picture is being drawn: without the view weapon
+void Proxy_SetHullDepth(float hullMin, float gunMax);   // the driven vehicle's range of depth is hullMin .. 0.5 and the view weapon's 0 .. gunMax this frame, 0 = the game's
 void Proxy_SetMirrorGun(int on);   // d3d9_proxy.c: the view weapon is drawn mirrored this frame (its cull mode flipped)
 int  VR_Vehicle(void);           // the entity of the vehicle the player drives (a tank), 0 = on foot (vehicle.h)
 float VR_BodyYaw(void);         // the way the soldier's body faces in the world, degrees (vehicle.h)

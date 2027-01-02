@@ -423,7 +423,12 @@
 #define GFX_FE_viewParms           0x169f40
 #define GFX_VIEWPARMS_SIZE         0x14c        // org[3], axis[3][3], viewport x,y,w,h (+0x30), view matrix (+0x48),
                                                 // projection (+0x88), viewProj (+0xc8)
+#define VIEWPARMS_OFS_proj         0x88
 #define VIEWPARMS_OFS_viewProj     0xc8
+// The depth of an eye's view, by the entity's render flags (the backend's surface list, 0x1002f8d0): the world has the view's projection
+// (near plane r_znear, 4) in the range 0 .. 1; flag 0x10, the vehicle the player drives, the same in 0 .. 0.5; flag 8, the view weapon, the
+// projection with its [14] = - the near plane of its own (r_znear_depthhack, 0.1, 0x1003e6a0) in 0 .. 0.2 (0x1003ec50 sets the ranges).
+#define VIEWPARMS_OFS_gunNear      0x148
 #define GFX_r_viewOrgFwd           0x101d4d04   // R_RenderScene's copy of vieworg and viewaxis[0]
 #define GFX_cmdList                0x10366a38   // pointer to the frame's command buffer (used bytes at +0xc000)
 
