@@ -13,7 +13,6 @@
 static float g_compUV[4];    // the compass's square in that texture: left, top, right, bottom (0 .. 1)
 static float g_compDial = 0.5f;   // the dial's share of that square
 static int   g_compFrame = -1000;   // g_frameNo when it was last drawn
-static int   g_hudNow;       // the HUD mode shown now (UpdateHudMode)
 static struct { int on; float p[4][3], alpha; } g_comp;   // its place this frame (world): top left, top right, bottom right, bottom left
 
 static int ArmCompassOn(void) { return cfg.armCompass && g_mode == MODE_VR && g_compSurf; }

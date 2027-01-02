@@ -367,6 +367,8 @@ static void UpdateWeaponOffset(void)
     ApplyWeaponOffset();
 }
 
+static int g_hudNow;   // the HUD mode shown now (UpdateHudMode)
+
 static void LoadConfig(void)
 {
     char appdata[MAX_PATH];
@@ -492,6 +494,7 @@ static void LoadConfig(void)
     cfg.hapDamage    = GetFloat("Controllers", "HapticsDamage", GetFloat("Controllers", "Haptics", 0.6f));
     cfg.headCollision = GetInt("VR", "HeadCollision", 1);
     cfg.hudMode      = GetInt("HUD", "HudMode", 5);
+    g_hudNow = cfg.hudMode;   // the first frame of a level is drawn before UpdateHudMode
     cfg.armCompass   = GetInt("HUD", "ArmCompass", 1);
     cfg.subtitleSize = GetFloat("HUD", "SubtitleSize", 1.5f);
     if (cfg.subtitleSize < 0.5f) cfg.subtitleSize = 0.5f;
@@ -3348,9 +3351,10 @@ static void __cdecl hk_StretchPic(float x, float y, float w, float h, float s0, 
         const char *n = MaterialName(material);
         if (n && !_stricmp(n, "binocular_overlay")) return;
     }
-    if (g_mode == MODE_VR && g_hudNow == HUD_NO_STATE && VR_Vehicle()) {   // the shell of _vehicledrive.gsc, there while the gun is loaded
+    if (g_mode == MODE_VR && g_hudNow == HUD_NO_STATE) {
+        // two pictures of _vehicledrive.gsc, nothing else has them: the shell, there while the gun is loaded, and the goggles round the view
         const char *n = MaterialName(material);
-        if (n && !_stricmp(n, "tank_shell")) return;
+        if (n && (!_stricmp(n, "tank_shell") || !_stricmp(n, "goggles_overlay"))) return;
     }
     if (g_deathFrame) { orig_StretchPic(x, y, w, h, s0, t0, s1, t1, color, material); return; }   // to the HUD, not shown
     if (g_mode == MODE_VR && g_fullSurf && x <= 1 && y <= 1 &&
