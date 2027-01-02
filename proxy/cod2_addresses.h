@@ -46,6 +46,19 @@
 #define ADDR_CG_AddViewWeapon      0x004b6d80
 #define ADDR_CG_AddPlayerWeapon    0x004b69b0
 #define ADDR_CG_AddPlayerWeapon_call 0x004b6ecc   // the call in CG_AddViewWeapon (E8)
+// Neither draws anything in a vehicle (eFlags 0x20000) unless the weapon's state (ps+0xb4) is one of the binoculars', 0x11 .. 0x16. The
+// same test is in both: "test eax, 20000h / je drawn" (a9 00 00 02 00 74 18, drawn = the site + 0x1f), then the state is looked at. No jump
+// lands inside it. [Vehicles] Hands goes round it (hk_VehicleView*). The driver may have no weapon at all (ps->weapon 0), and without one
+// there is no model with arms: the binoculars' (pm_flags PMF_BINOCULARS -> 0x4dc660, the first weapon of type 3) is there on every map, so
+// that flag is set in cg.predictedPlayerState for the time of the two calls that build and draw the view weapon (VehicleArmsAsk):
+// its skeleton, every frame (0x4b6c80, EAX = ps, called at 0x4afcd2 and 0x4b0241), and CG_AddViewWeapon's whole (from 0x4b6d40, EBX = ps).
+#define ADDR_CG_ViewWeaponSkel          0x004b6c80
+#define ADDR_CG_ViewWeaponSkel_call1    0x004afcd2
+#define ADDR_CG_ViewWeaponSkel_call2    0x004b0241
+#define ADDR_CG_ViewWeapon              0x004b6d40
+#define ADDR_CG_ViewWeapon_call         0x004b026f
+#define ADDR_CG_AddViewWeapon_vehicle   0x004b6da0
+#define ADDR_CG_AddPlayerWeapon_vehicle 0x004b6a21
 #define VIEWENT_axis               0x14
 #define VIEWENT_origin             0x3c
 // CG_FireWeapon(cent, ?, kind): its error string "CG_FireWeapon: ent->weapon > BG_GetNumWeapons()" is at 0x580181
@@ -410,7 +423,12 @@
 #define GFX_FE_viewParms           0x169f40
 #define GFX_VIEWPARMS_SIZE         0x14c        // org[3], axis[3][3], viewport x,y,w,h (+0x30), view matrix (+0x48),
                                                 // projection (+0x88), viewProj (+0xc8)
+#define VIEWPARMS_OFS_proj         0x88
 #define VIEWPARMS_OFS_viewProj     0xc8
+// The depth of an eye's view, by the entity's render flags (the backend's surface list, 0x1002f8d0): the world has the view's projection
+// (near plane r_znear, 4) in the range 0 .. 1; flag 0x10, the vehicle the player drives, the same in 0 .. 0.5; flag 8, the view weapon, the
+// projection with its [14] = - the near plane of its own (r_znear_depthhack, 0.1, 0x1003e6a0) in 0 .. 0.2 (0x1003ec50 sets the ranges).
+#define VIEWPARMS_OFS_gunNear      0x148
 #define GFX_r_viewOrgFwd           0x101d4d04   // R_RenderScene's copy of vieworg and viewaxis[0]
 #define GFX_cmdList                0x10366a38   // pointer to the frame's command buffer (used bytes at +0xc000)
 
