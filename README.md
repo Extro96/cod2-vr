@@ -310,8 +310,7 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
     turret (a mark shows where the shell will go, a dot where the turret is sent: `[Vehicles] Marks`), the trigger fires, A
     held turns the hull to the gun hand. The soldier's hands are drawn and the
     controllers shake (`[Vehicles] Hands`, `Rumble`); through the binoculars held at the eyes, the turret follows them.
-  - Note: tried in the headset on the tank's test map. Still to be tried there: no head-up display in the tank, and the buzz
-    in the gun hand when the gun is loaded.
+  - Note: validated in the headset on the tank's test map, without a head-up display. The two missions are still to be played there.
 
 ### Options and comfort
 
