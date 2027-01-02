@@ -67,7 +67,7 @@ main()
 	if (getcvar("vr_nade") == "aim") thread aim_tour();
 	if (getcvar("vr_nade") == "binoc") thread binoc_report();
 	if (getcvar("vr_nade") == "ring") thread ring_pick(center);
-	if (getcvar("vr_nade") == "turret") thread turret(0);
+	if (getcvar("vr_nade") == "turret") thread turret(4);
 	if (getcvar("vr_nade") == "turret30") thread turret(3);
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
@@ -198,12 +198,12 @@ ring_pick(center)
 	println("vrtest: ring done");
 }
 
-// vr_nade turret, or turret30 (with FakeHands=12): behind an MG42 of the map, or behind the .30 cal (carte.py).
+// vr_nade turret, or turret30 (with FakeHands=12): behind the MG42 near the start, or the .30 cal (carte.py).
 turret(n)
 {
 	wait 1;
 	gun = getent("turret" + n, "targetname");
-	look(ground(along(gun.origin, gun.angles[1], -55)) + (0, 0, 1), gun.angles[1], 0);
+	look(ground(along(gun.origin, gun.angles[1], -50)) + (0, 0, 1), gun.angles[1], 0);
 	println("vrtest: behind the turret " + n + " at " + gun.origin);
 }
 

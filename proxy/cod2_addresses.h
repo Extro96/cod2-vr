@@ -77,6 +77,9 @@
 // 0x1b15f00 + n * 0x1fc; G_Damage's default attacker 0x1c13b08 is entity 1022 (ENTITYNUM_WORLD).
 #define ADDR_g_entities            0x01b15f00
 #define GENTITY_SIZE               0x1fc
+#define GENT_OFS_eType             0            // byte (the spawn of a turret, 0x51e533, writes ET_TURRET)
+#define ET_TURRET                  8
+#define CONTENTS_TURRET            0x200004     // 0x51e523
 #define GENT_OFS_currentOrigin     0xdc         // float[3] (dodamage takes the source vector from it)
 // The entity's box: the "istouching" script method (0x4ef100, its table entry at 0x56f078) makes absmin = currentOrigin
 // + mins (+0xa8) and absmax = currentOrigin + maxs (+0xb4). contents at +0xc0 (the Quake 3 order: mins, maxs, contents,

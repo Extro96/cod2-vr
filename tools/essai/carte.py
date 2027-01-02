@@ -74,9 +74,9 @@ b0=len(lump[BRUSHES])//4; add_brush([-5,-5,-7,5,5,7],next(i for i,m in enumerate
 grab=len(lump[MODELS])//48
 lump[MODELS]+=struct.pack('<6f6I',-5,-5,-7,5,5,7,0,0,patches[0],0,b0,1)
 
-# ---- la .30 cal, a gauche du joueur, sur des sacs de sable poses comme ceux des MG42 de la carte ; les sacs ajoutes n'arretent rien :
+# ---- une .30 cal a gauche du joueur et une MG42 a sa droite, sur des sacs de sable poses comme ceux des MG42 de la carte ; les sacs ajoutes n'arretent rien :
 # des boites invisibles le font (depuis l'arme : x, y, z), le milieu et les deux ailes, mesurees sur le modele, qui monte a 4
-NEST=(1380,130,19); BAGS=[(-10,-40,-29,14,40,2),(9,-76,-29,42,-40,2),(2,40,-29,40,76,2)]
+NESTS=[(1380,130,19),(1380,430,19)]; BAGS=[(-10,-40,-29,14,40,2),(9,-76,-29,42,-40,2),(2,40,-29,40,76,2)]
 b0=len(lump[BRUSHES])//4; bags=len(lump[MODELS])//48
 for b in BAGS: add_brush(b,next(i for i,m in enumerate(mats) if m[1][1]&1))
 lump[MODELS]+=struct.pack('<6f6I',*(f(b[i] for b in BAGS) for f,r in ((min,range(3)),(max,range(3,6))) for i in r),0,0,patches[0],0,b0,len(BAGS))
@@ -98,10 +98,12 @@ for e in ents:   # les MG42 de la carte d'origine, a leur place (une entite par 
         if g not in guns: guns.append(g)
 guns.sort(key=lambda g:float(g[0].split()[2]))   # turret0, turret1 : sur des sacs de sable ; turret2 : a une fenetre de l'etage
 assert len(guns)==3
-guns.append(('%d %d %d'%NEST,'0 %d 0'%YAW,'30cal_stand','xmodel/weapon_30cal','"leftarc" "45"\n"rightarc" "45"\n"toparc" "20"\n"bottomarc" "20"\n'))
+guns.append(('%d %d %d'%NESTS[0],'0 %d 0'%YAW,'30cal_stand','xmodel/weapon_30cal','"leftarc" "45"\n"rightarc" "45"\n"toparc" "20"\n"bottomarc" "20"\n'))
+guns.append(('%d %d %d'%NESTS[1],'0 %d 0'%YAW)+guns[0][2:])
 for i,g in enumerate(guns): keep.append('{\n"classname" "misc_turret"\n"targetname" "turret%d"\n"origin" "%s"\n"angles" "%s"\n"weaponinfo" "%s"\n"model" "%s"\n%s}'%(i,*g))
-keep.append('{\n"classname" "misc_model"\n"model" "xmodel/military_sandbag_curvedsection"\n"origin" "%d %d %d"\n"angles" "0 %.1f 0"\n}'%(NEST[0]+21,NEST[1]+1,NEST[2]-29,(YAW+91.3)%360))
-keep.append('{\n"classname" "script_brushmodel"\n"model" "*%d"\n"origin" "%d %d %d"\n}'%(bags,*NEST))
+for n in NESTS:
+    keep.append('{\n"classname" "misc_model"\n"model" "xmodel/military_sandbag_curvedsection"\n"origin" "%d %d %d"\n"angles" "0 %.1f 0"\n}'%(n[0]+21,n[1]+1,n[2]-29,(YAW+91.3)%360))
+    keep.append('{\n"classname" "script_brushmodel"\n"model" "*%d"\n"origin" "%d %d %d"\n}'%(bags,*n))
 for i,p in enumerate(NADES):
     keep.append('{\n"classname" "trigger_use"\n"targetname" "nade%d"\n"model" "*%d"\n"origin" "%.1f %.1f %.1f"\n}'%(i,grab,*p))
 lump[ENT]=bytearray(('\n'.join(keep)+'\n').encode('latin1')+b'\0')

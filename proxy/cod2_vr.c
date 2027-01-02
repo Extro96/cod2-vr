@@ -148,7 +148,6 @@ static struct {
     float fuseBeats;     // [Grenade] FuseVibration: the grenade's beats in the hand once its pin is out, 0 = none .. 1
     int   grenadeArc;    // [Grenade] Trajectory: 0 off, 1 / 2 the line while a grenade is in the hand
     int   turret;        // [Turret] Enabled: the fixed machine guns held by their grips, the eye still (turret.h); 0 = as the flat game
-    float turretSeat[2]; // ... the eye back and up from where the flat game has it, metres
     float gravity;       // ... the game's gravity, units per second squared
     float grenadeOpacity; // ... the line's opacity
 } cfg = { 1, 1, 1, 2.5f, 39.37f, 1, 1, 1.0f, 10.0f, { 0, 1, 1.4f, -0.05f, 1.0f, 1.8f }, 1, 0, 1, 0, 0, 1440, 1584, { 395, 300 } };
@@ -267,12 +266,6 @@ static void ReloadWeaponTuning(void)
     if (cfg.armCompassWidth > 0.3f) cfg.armCompassWidth = 0.3f;
     cfg.armCompassBack = GetFloat("HUD", "ArmCompassBack", 9.0f);
     cfg.armCompassOut  = GetFloat("HUD", "ArmCompassOut", 7.0f);
-    cfg.turretSeat[0] = GetFloat("Turret", "SeatBack", 0.25f);
-    cfg.turretSeat[1] = GetFloat("Turret", "SeatUp", 0.15f);
-    {
-        int i;
-        for (i = 0; i < 2; i++) cfg.turretSeat[i] = cfg.turretSeat[i] < -0.5f ? -0.5f : cfg.turretSeat[i] > 1.0f ? 1.0f : cfg.turretSeat[i];
-    }
     cfg.pinOnTop = GetFloat("Grenade", "PinOnTop", 0) != 0;
     cfg.throwGain = GetFloat("Grenade", "ThrowStrength", 3.0f);
     if (cfg.throwGain < 0.2f) cfg.throwGain = 0.2f;
@@ -1243,18 +1236,14 @@ static struct {
     int   on, ent;
     int   release;          // world frames since it was left during which the body's yaw is still held
     float body;             // the body's yaw
-    float seatYaw;          // the way from the seat to the pivot
-    float local[3];         // the eye from the gun's pivot, and its muzzle: forward, left, up
-    float muzzle[3];
-    float pivot[3], seat[3];
+    float muzzle[3];        // from the gun's pivot: forward, left, up
+    float pivot[3], seat[3];   // (the seat: the eye's place, as it was when the gun was taken)
+    float ofs[3];           // just left: the eye's way back to the game's own
     float aim[2];           // the gun's pitch and yaw asked for (the game's angles)
     float off[2][2];        // ... less the line from each hand through the pivot, as the gun was taken
     int   spot[2];          // where each hand is drawn on it (TUR_*), eased there; its controller in the gun's frame as it took it
     float spotW[2], handAt[2][3], handAx[2][3][3];
     int   hold, holdWas;    // the hands on it (bits)
-    float vaYaw;            // cl.viewangles' yaw as written last
-    int   vaInit;
-    float refBefore, refSet;   // the tracking origin's height before, and the one set for the seat
     float bodyBefore;       // the body's yaw in the last frame away from a gun
     int   bodyFrame;
 } g_tur;
@@ -1810,7 +1799,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     if (g_tur.on) memcpy(base, g_tur.seat, sizeof(base));
     else {
         ShakeFilter(rd->vieworg);
-        for (i = 0; i < 3; i++) base[i] = rd->vieworg[i] + g_shakeOfs[i];
+        for (i = 0; i < 3; i++) base[i] = rd->vieworg[i] + g_shakeOfs[i] + g_tur.ofs[i];
     }
     TrackingToWorld(gun.pos, base, body, hand);
     for (k = 0; k < 3; k++) RotateZ(gun.axis[k], body, hax[k]);
@@ -3077,7 +3066,7 @@ static void __cdecl hk_RenderScene(cod2_refdef_t *fd)
         if (g_tur.on) memcpy(fd->vieworg, g_tur.seat, sizeof(g_tur.seat));
         else if (g_mode == MODE_VR) {
             ShakeFilter(raw);
-            for (i = 0; i < 3; i++) fd->vieworg[i] += g_shakeOfs[i];
+            for (i = 0; i < 3; i++) fd->vieworg[i] += g_shakeOfs[i] + g_tur.ofs[i];
         }
         memcpy(g_lastViewOrg, fd->vieworg, sizeof(g_lastViewOrg));
         memcpy(g_lastViewFwd, fd->viewaxis[0], sizeof(g_lastViewFwd));
@@ -3883,7 +3872,7 @@ static void UpdatePhysicalCrouch(void)
 {
     static int crouched, owned;
     float drop = g_ref[2] - g_head.pos[2];
-    if (g_tur.on) return;   // the gun has its own height
+    if (g_tur.on) return;   // the eye stays where it was, whatever the soldier does
     if (!cfg.physCrouch || !cfg.positional || !g_lastWorld || MenuActive() || !g_startCentred || VR_Vehicle()) {   // no standing height before that
         crouched = 0;
         return;
@@ -3907,7 +3896,8 @@ static void UpdatePhysicalCrouch(void)
 static void SetCrouchCorrection(const float *vieworg)
 {
     float c = 0;
-    if (g_crouchOwned && !g_tur.on) {
+    if (g_tur.on) return;   // (the same)
+    if (g_crouchOwned) {
         float vh = vieworg[2] - MEM(float, ADDR_cg_ps + PS_OFS_origin + 8);
         if (vh > 5.0f && vh < 75.0f) c = (60.0f - vh) / cfg.worldScale;
         if (c < 0) c = 0;
@@ -4117,16 +4107,17 @@ int VR_UsableNear(const float at[3])
             const BYTE *e = (const BYTE *)ADDR_g_entities + i * GENTITY_SIZE;
             const float *o = (const float *)(e + GENT_OFS_currentOrigin), *mn = (const float *)(e + GENT_OFS_mins), *mx = (const float *)(e + GENT_OFS_maxs);
             float size = 0, d = 0;
-            int k;
+            int k, turret;
             if (!(MEM(int, e + GENT_OFS_contents) & CONTENTS_USABLE)) continue;
             for (k = 0; k < 3; k++) if (mx[k] - mn[k] > size) size = mx[k] - mn[k];
             if (size <= 0 || size > 5000.0f) continue;
+            turret = MEM(BYTE, e + GENT_OFS_eType) == ET_TURRET;
             for (k = 0; k < 3; k++) {
                 float lo = o[k] + mn[k] - USE_REACH, hi = o[k] + mx[k] + USE_REACH, c = o[k] + (mn[k] + mx[k]) * 0.5f;
                 if (hand[k] < lo || hand[k] > hi) break;
                 d += (hand[k] - c) * (hand[k] - c);
             }
-            if (k == 3 && d < best) { best = d; found = i; }
+            if (k == 3 && d < best && (!turret || VR_TurretNear(i, hand))) { best = d; found = i; }   // (a machine gun: by the gun itself, not its box)
         }
         if (found) {
             const BYTE *e = (const BYTE *)ADDR_g_entities + found * GENTITY_SIZE;
