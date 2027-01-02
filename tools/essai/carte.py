@@ -75,11 +75,11 @@ grab=len(lump[MODELS])//48
 lump[MODELS]+=struct.pack('<6f6I',-5,-5,-7,5,5,7,0,0,patches[0],0,b0,1)
 
 # ---- la .30 cal, a gauche du joueur, sur des sacs de sable poses comme ceux des MG42 de la carte ; les sacs ajoutes n'arretent rien :
-# une boite invisible le fait (depuis l'arme : x, y, z)
-NEST=(1380,130,19); BAGS=[-12,-36,-29,16,36,0]
-b0=len(lump[BRUSHES])//4; add_brush(BAGS,next(i for i,m in enumerate(mats) if m[1][1]&1))
-bags=len(lump[MODELS])//48
-lump[MODELS]+=struct.pack('<6f6I',*BAGS,0,0,patches[0],0,b0,1)
+# des boites invisibles le font (depuis l'arme : x, y, z), le milieu et les deux ailes, mesurees sur le modele, qui monte a 4
+NEST=(1380,130,19); BAGS=[(-10,-40,-29,14,40,2),(9,-76,-29,42,-40,2),(2,40,-29,40,76,2)]
+b0=len(lump[BRUSHES])//4; bags=len(lump[MODELS])//48
+for b in BAGS: add_brush(b,next(i for i,m in enumerate(mats) if m[1][1]&1))
+lump[MODELS]+=struct.pack('<6f6I',*(f(b[i] for b in BAGS) for f,r in ((min,range(3)),(max,range(3,6))) for i in r),0,0,patches[0],0,b0,len(BAGS))
 
 lump[VIS]=bytearray()   # le solo refuse une carte compilee avec la visibilite
 ents=re.findall(r'\{.*?\}',lump[ENT].decode('latin1'),re.S)
