@@ -67,20 +67,8 @@ main()
 	if (getcvar("vr_nade") == "aim") thread aim_tour();
 	if (getcvar("vr_nade") == "binoc") thread binoc_report();
 	if (getcvar("vr_nade") == "ring") thread ring_pick(center);
-	mode = getcvar("vr_nade");
-	if (mode == "turret" || mode == "turret30")
-	{
-		gun = "mg42_bipod_stand"; model = "xmodel/weapon_mg42";
-		if (mode == "turret30") { gun = "30cal_stand"; model = "xmodel/weapon_30cal"; }
-		precacheTurret(gun);
-		precacheModel(model);
-		thread turret(center, gun, model);
-	}
-	else for (i = 0; i < 2; i++)	// the ones under the ground (carte.py) are only there for spawnTurret
-	{
-		spare = getent("turret_script" + i, "targetname");
-		if (isdefined(spare)) spare delete();
-	}
+	if (getcvar("vr_nade") == "turret") thread turret(0);
+	if (getcvar("vr_nade") == "turret30") thread turret(3);
 	if (getcvar("vr_tour") != "") thread tour();
 	println("vrtest: ready, " + level.weapons.size + " weapons");
 }
@@ -210,20 +198,13 @@ ring_pick(center)
 	println("vrtest: ring done");
 }
 
-// vr_nade turret, or turret30 (with FakeHands=12): an MG42, or a .30 cal, on its bipod in front of the player, down the street.
-turret(center, weapon, model)
+// vr_nade turret, or turret30 (with FakeHands=12): behind an MG42 of the map, or behind the .30 cal (carte.py).
+turret(n)
 {
 	wait 1;
-	at = ground(along(center, level.yaw, 70)) + (0, 0, 40);
-	gun = spawnTurret("misc_turret", at, weapon);
-	gun setModel(model);
-	gun.angles = (0, level.yaw, 0);
-	gun setleftarc(45);
-	gun setrightarc(45);
-	gun settoparc(40);
-	gun setbottomarc(40);
-	look(ground(along(at, level.yaw, -60)) + (0, 0, 1), level.yaw, 0);
-	println("vrtest: turret at " + at);
+	gun = getent("turret" + n, "targetname");
+	look(ground(along(gun.origin, gun.angles[1], -55)) + (0, 0, 1), gun.angles[1], 0);
+	println("vrtest: behind the turret " + n + " at " + gun.origin);
 }
 
 // vr_nade binoc (with FakeHands=9): the place spotted through the binoculars, found as maps/_artillery.gsc does.

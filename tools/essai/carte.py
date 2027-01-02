@@ -74,6 +74,13 @@ b0=len(lump[BRUSHES])//4; add_brush([-5,-5,-7,5,5,7],next(i for i,m in enumerate
 grab=len(lump[MODELS])//48
 lump[MODELS]+=struct.pack('<6f6I',-5,-5,-7,5,5,7,0,0,patches[0],0,b0,1)
 
+# ---- la .30 cal, a gauche du joueur, sur des sacs de sable poses comme ceux des MG42 de la carte ; les sacs ajoutes n'arretent rien :
+# une boite invisible le fait (depuis l'arme : x, y, z)
+NEST=(1380,130,19); BAGS=[-12,-36,-29,16,36,0]
+b0=len(lump[BRUSHES])//4; add_brush(BAGS,next(i for i,m in enumerate(mats) if m[1][1]&1))
+bags=len(lump[MODELS])//48
+lump[MODELS]+=struct.pack('<6f6I',*BAGS,0,0,patches[0],0,b0,1)
+
 lump[VIS]=bytearray()   # le solo refuse une carte compilee avec la visibilite
 ents=re.findall(r'\{.*?\}',lump[ENT].decode('latin1'),re.S)
 cls=lambda e:re.search(r'"classname"\s+"(.*?)"',e).group(1)
@@ -84,9 +91,17 @@ keep=[e for e in ents if cls(e) in ('worldspawn','misc_model') and not in_the_wa
 assert cls(keep[0])=='worldspawn'
 keep.append('{\n"classname" "info_player_start"\n"origin" "%d %d %d"\n"angles" "0 %d 0"\n}'%(*START,YAW))
 keep.append('{\n"classname" "script_brushmodel"\n"model" "*%d"\n"origin" "%d %d %d"\n}'%(house,*ORG))
-# sous le sol : spawnTurret (vrtest.gsc) refuse une arme a script qui n'est pas deja dans la carte
-for n,(w,m) in enumerate((('mg42_bipod_stand','mg42'),('30cal_stand','30cal'))):
-    keep.append('{\n"classname" "misc_turret"\n"targetname" "turret_script%d"\n"weaponinfo" "%s"\n"model" "xmodel/weapon_%s"\n"origin" "%d %d %d"\n}'%(n,w,m,START[0],START[1]+100*n,START[2]-400))
+guns=[]
+for e in ents:   # les MG42 de la carte d'origine, a leur place (une entite par mode de jeu : une seule par place)
+    if cls(e)=='misc_mg42':
+        g=tuple(re.search(r'"%s"\s+"(.*?)"'%k,e).group(1) for k in ('origin','angles'))+('mg42_bipod_stand','xmodel/weapon_mg42','')
+        if g not in guns: guns.append(g)
+guns.sort(key=lambda g:float(g[0].split()[2]))   # turret0, turret1 : sur des sacs de sable ; turret2 : a une fenetre de l'etage
+assert len(guns)==3
+guns.append(('%d %d %d'%NEST,'0 %d 0'%YAW,'30cal_stand','xmodel/weapon_30cal','"leftarc" "45"\n"rightarc" "45"\n"toparc" "20"\n"bottomarc" "20"\n'))
+for i,g in enumerate(guns): keep.append('{\n"classname" "misc_turret"\n"targetname" "turret%d"\n"origin" "%s"\n"angles" "%s"\n"weaponinfo" "%s"\n"model" "%s"\n%s}'%(i,*g))
+keep.append('{\n"classname" "misc_model"\n"model" "xmodel/military_sandbag_curvedsection"\n"origin" "%d %d %d"\n"angles" "0 %.1f 0"\n}'%(NEST[0]+21,NEST[1]+1,NEST[2]-29,(YAW+91.3)%360))
+keep.append('{\n"classname" "script_brushmodel"\n"model" "*%d"\n"origin" "%d %d %d"\n}'%(bags,*NEST))
 for i,p in enumerate(NADES):
     keep.append('{\n"classname" "trigger_use"\n"targetname" "nade%d"\n"model" "*%d"\n"origin" "%.1f %.1f %.1f"\n}'%(i,grab,*p))
 lump[ENT]=bytearray(('\n'.join(keep)+'\n').encode('latin1')+b'\0')
