@@ -1,14 +1,16 @@
 # Banc d'essai du lanceur (essai.ps1, "Essai char VR.exe") : faux jeu, faux Steam, faux casque et verrou a part, dans .local\banc.
 # Ni le jeu, ni Steam, ni le casque, ni le vrai verrou ne sont touches. Chaque ligne dit "ok" ou "RATE".
 # Il ouvre des fenetres de console pendant plusieurs minutes, qui prennent le focus : jamais pendant que quelqu'un se sert du PC.
-# Il refuse de partir si le jeu, le casque ou un essai est ouvert, et sans -LePcEstLibre.
+# Il refuse de partir si le jeu ou un essai est ouvert, et sans -LePcEstLibre.
+#   -Jusqua 13:53    n'ouvre plus rien apres cette heure, et range
+#   -Seul <motif>    les essais dont le nom correspond
 #   -Exe <fichier>   le programme a essayer (tools\essai\out par defaut)
-param([string]$Exe="$PSScriptRoot\out\Essai char VR.exe",[string]$Seul='',[switch]$LePcEstLibre)
+param([string]$Exe="$PSScriptRoot\out\Essai char VR.exe",[string]$Seul='',[switch]$LePcEstLibre,[datetime]$Jusqua=(Get-Date).AddHours(1))
 $ErrorActionPreference='Stop'
 if(-not $LePcEstLibre){ throw 'Ce banc ouvre des fenetres a l''ecran : demande d''abord si le PC est libre, puis ajoute -LePcEstLibre.' }
 $repo=(Resolve-Path "$PSScriptRoot\..\..").Path; $b="$repo\.local\banc"; $g="$b\steam\steamapps\common\Call of Duty 2"; $lock="$b\.local\essai.lock"; $bad=0
 $vrai=if($repo -match '^(.+?)\\\.local\\'){ $Matches[1] } else { $repo }
-if((Get-Process CoD2SP_s,vrcompositor,'Essai char VR' -ErrorAction SilentlyContinue) -or (Test-Path "$vrai\.local\essai.lock")){ throw 'Le jeu, le casque ou un essai est ouvert : rien n''est lance.' }
+if((Get-Process CoD2SP_s,'Essai char VR' -ErrorAction SilentlyContinue) -or (Test-Path "$vrai\.local\essai.lock")){ throw 'Le jeu ou un essai est ouvert : rien n''est lance.' }
 Get-Process '*_banc' -ErrorAction SilentlyContinue | Stop-Process -Force
 if(Test-Path $b){ Remove-Item $b -Recurse -Force }
 New-Item -ItemType Directory -Force $g,"$b\steam\logs","$b\.local","$b\profil\main" | Out-Null
@@ -33,6 +35,12 @@ using System;using System.Text;using System.Threading;using System.Runtime.Inter
 [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern bool ReadConsoleOutputCharacterW(IntPtr h,[Out]char[] b,uint n,uint xy,out uint r);
 [StructLayout(LayoutKind.Explicit,Size=20)]struct R{[FieldOffset(0)]public ushort t;[FieldOffset(4)]public int down;[FieldOffset(8)]public ushort rep;[FieldOffset(10)]public ushort vk;[FieldOffset(12)]public ushort sc;[FieldOffset(14)]public char ch;[FieldOffset(16)]public uint st;}
 [DllImport("kernel32.dll")]static extern bool WriteConsoleInputW(IntPtr h,R[] r,uint n,out uint w);
+delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowTextW(IntPtr h,StringBuilder s,int n);
+[DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassNameW(IntPtr h,StringBuilder s,int n);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+// the visible windows with this title: "handle class"
+public static System.Collections.Generic.List<string> Windows(string title){var o=new System.Collections.Generic.List<string>();EnumWindows((h,l)=>{var s=new StringBuilder(300);GetWindowTextW(h,s,300);if(IsWindowVisible(h)&&s.ToString()==title){var c=new StringBuilder(100);GetClassNameW(h,c,100);o.Add(h.ToInt64()+" "+c);}return true;},IntPtr.Zero);return o;}
+public static void HearCtrlC(){SetConsoleCtrlHandler(IntPtr.Zero,false);}
+public static bool Close(long h){return PostMessage((IntPtr)h,0x10,IntPtr.Zero,IntPtr.Zero);}
 public static bool Do(uint p,string what,out string text){text="";FreeConsole();if(!AttachConsole(p)){text="pas de console : "+Marshal.GetLastWin32Error();return false;}bool ok=true;uint n;
  if(what=="close")ok=PostMessage(GetConsoleWindow(),0x10,IntPtr.Zero,IntPtr.Zero);
  else if(what=="ctrlc"){SetConsoleCtrlHandler(IntPtr.Zero,true);ok=GenerateConsoleCtrlEvent(0,0);Thread.Sleep(300);}
@@ -42,6 +50,7 @@ public static bool Do(uint p,string what,out string text){text="";FreeConsole();
 '@
 $prog="$repo\Essai banc.exe"; Copy-Item $Exe $prog -Force   # il cherche les outils a cote de lui
 $log=@()
+[C]::HearCtrlC()   # lance par un programme qui ignore Ctrl+C, le banc le transmettrait a ceux qu'il ouvre
 function Note($m){ $script:log+=$m; [IO.File]::AppendAllText("$b\resultat.txt","$m`r`n"); $m }
 function Console-Do($p,$what){ $t=''; [void][C]::Do($p.Id,$what,[ref]$t); $t }
 function Wait-For($s,[scriptblock]$ok){ $e=(Get-Date).AddSeconds($s); while((Get-Date) -lt $e){ if(& $ok){ return $true }; Start-Sleep -Milliseconds 200 }; [bool](& $ok) }
@@ -50,7 +59,11 @@ function Is($v){ (Get-Content "$g\d3d9.dll" -ErrorAction SilentlyContinue) -eq $
 function Game { [bool](Get-Process CoD2SP_s_banc -ErrorAction SilentlyContinue) }
 function Clean { (Is 'origine') -and -not (Test-Path $lock) -and -not (Test-Path "$g\d3d9.dll.essai") }
 function Script-Of($p){ Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | Where-Object Name -eq 'powershell.exe' }
-function Run { Start-Process $prog -ArgumentList '-Banc',"`"$b`"" -PassThru }
+function Run { $script:avant=@([C]::Windows('CoD2 VR - essai du char')); $script:parti=Get-Date; Start-Process $prog -ArgumentList '-Banc',"`"$b`"" -PassThru }
+# ferme la vraie fenetre de la console : la sienne (conhost) ou celle du Terminal, seulement si elle est nee avec l'essai
+function Close-Console { $w=@([C]::Windows('CoD2 VR - essai du char') | Where-Object { $script:avant -notcontains $_ }); Note "     fenetre : $($w -join ', ')" | Out-Null; if($w.Count -ne 1){ return $false }; [C]::Close([long]($w[0] -split ' ')[0]) }
+# l'heure du geste, et le temps jusqu'a ce que tout soit remis : l'abandon automatique n'arrive que 40 s apres le lancement du jeu
+function Timed([scriptblock]$do){ $t=Get-Date; & $do | Out-Null; $fait=((Get-Date)-$t).TotalSeconds; $ok=Wait-For 20 { Clean }; if($fait -gt 2){ Note ("     le geste lui-meme a pris {0:0.0} s" -f $fait) | Out-Null }; Note ("     geste {0:HH:mm:ss.f}, remis apres {1:0.0} s ; essai lance {2:0.0} s avant le geste" -f $t,((Get-Date)-$t).TotalSeconds,($t-$script:parti).TotalSeconds) | Out-Null; $ok }
 function Says($p,$m,$s=20){ if(Wait-For $s { ((Console-Do $p 'text') -replace '\s+',' ') -like "*$m*" }){ return $true }; Note "     console : $((Console-Do $p 'text') -replace '\s+',' ')" | Out-Null; $false }
 function Guards { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '* -Garde *' -and $_.CommandLine -like "*$b*" }) }
 function Reset {
@@ -67,13 +80,18 @@ $tests=[ordered]@{
   $p=Run; Check 'le jeu part avec la DLL de l''essai' ((Says $p 'joue') -and (Is 'essai'))
   Set-Content "$g\stop" ''; Check 'jeu ferme : DLL remise, verrou retire' (Wait-For 15 { Clean }); Check 'le programme rend la main' (Wait-For 10 { $p.HasExited }); Check 'plus de gardien' (Wait-For 5 { -not (Guards) }) }
 'console fermee, jeu ouvert'={
-  $p=Run; [void](Says $p 'joue'); [void](Console-Do $p 'close'); Check 'le programme est ferme' (Wait-For 8 { $p.HasExited }); Start-Sleep 2
-  Check 'le jeu continue, la DLL attend' ((Game) -and (Test-Path $lock))
-  Set-Content "$g\stop" ''; Check 'jeu ferme : DLL remise, verrou retire' (Wait-For 15 { Clean }) }
+  $p=Run; [void](Says $p 'joue'); $c=Script-Of $p; Check 'fenetre fermee' (Close-Console); Check 'programme et script finis' (Wait-For 8 { $p.HasExited -and -not (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue) }); Start-Sleep 2
+  Check 'le jeu continue, la DLL attend' ((Game) -and (Test-Path $lock) -and (Is 'essai'))
+  $p2=Run; Check 'une relance le dit' (Says $p2 'Le jeu tourne deja'); [void](Console-Do $p2 'Q'); Check 'Q : abandonnee, le verrou reste' ((Says $p2 'abandonne') -and (Test-Path $lock))
+  Check 'jeu ferme : le gardien remet la DLL' (Timed { Set-Content "$g\stop" '' }) }
 'console fermee, jeu pas encore parti'={
-  Set-Content "$b\steam\mode" 'rien'; $p=Run; Check 'DLL de l''essai en place' (Wait-For 20 { Is 'essai' }); [void](Console-Do $p 'close'); Check 'DLL remise, verrou retire, bien avant l''abandon automatique' (Wait-For 15 { Clean }); Check 'le programme est ferme' (Wait-For 5 { $p.HasExited }) }
+  Set-Content "$b\steam\mode" 'rien'; $p=Run; [void](Says $p 'jeu lance'); $c=Script-Of $p; Check 'DLL de l''essai en place' (Is 'essai')
+  Check 'DLL remise, verrou retire' (Timed { Close-Console }); Check 'programme et script finis' (Wait-For 5 { $p.HasExited -and -not (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue) }) }
 'Ctrl+C, jeu pas encore parti'={
-  Set-Content "$b\steam\mode" 'rien'; $p=Run; [void](Says $p 'jeu lance'); [void](Console-Do $p 'ctrlc'); Check 'DLL remise, verrou retire' (Wait-For 15 { Clean }) }
+  Set-Content "$b\steam\mode" 'rien'; $p=Run; [void](Says $p 'jeu lance'); $c=Script-Of $p; Check 'DLL remise, verrou retire' (Timed { Console-Do $p 'ctrlc' }); Check 'le script est fini' (Wait-For 8 { -not (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue) }) }
+'Ctrl+C, jeu ouvert'={
+  $p=Run; [void](Says $p 'joue'); $c=Script-Of $p; [void](Console-Do $p 'ctrlc'); Check 'le script est fini' (Wait-For 8 { -not (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue) }); Check 'le jeu continue, la DLL attend' ((Game) -and (Test-Path $lock) -and (Is 'essai'))
+  Check 'jeu ferme : le gardien remet la DLL' (Timed { Set-Content "$g\stop" '' }) }
 'programme et script tues'={
   Set-Content "$b\steam\mode" 'rien'; $p=Run; [void](Wait-For 20 { Is 'essai' }); $c=Script-Of $p; Stop-Process -Id $p.Id -Force; Stop-Process -Id $c.ProcessId -Force; Check 'le gardien remet la DLL' (Wait-For 15 { Clean }) }
 'tout tue, gardien compris : reprise au lancement suivant'={
@@ -109,7 +127,10 @@ $tests=[ordered]@{
 'double lancement avant le depart du jeu'={
   Set-Content "$b\steam\mode" 'rien'; $p=Run; [void](Wait-For 20 { Is 'essai' }); $p2=Run; Check 'le second attend et le dit' (Says $p2 'Un autre essai est deja ouvert'); [void](Console-Do $p2 'close'); Check 'a la fin, DLL remise' (Wait-For 60 { Clean }) }
 }
-foreach($n in $tests.Keys){ if($Seul -and $n -notlike "*$Seul*"){ continue }; Reset; Note "--- $n"; & $tests[$n] }
+try {
+foreach($n in $tests.Keys){ if($Seul -and $n -notmatch $Seul){ continue }; if((Get-Date) -gt $Jusqua){ Note "pas essaye, l'heure est passee : $n"; continue }; Reset; Note "--- $n"; & $tests[$n] }
+} finally {
 Reset; Get-Process '*_banc' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500; Remove-Item $prog -Force
+}
 Note "$bad rate(s)"
 exit $bad
