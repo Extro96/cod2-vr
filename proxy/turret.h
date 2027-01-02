@@ -81,6 +81,12 @@ static int TurretWay(int ent, float aim[3], float way[2])
     return 1;
 }
 
+// CG_AddViewWeapon leaves the arms out at a turret (test ah, 3 on ps.eFlags): with 0 there they are drawn, the weapon on the back.
+static void TurretShowArms(int on)
+{
+    if (g_turPatched) MEM(BYTE, ADDR_CG_AddViewWeapon_turret + 2) = on ? 0 : 3;
+}
+
 // Is a hand (world) on the back of a gun, from its pivot to a little behind its grip?
 #define TURRET_REACH 0.35f   // metres around the gun's line
 #define TURRET_BACK  42.0f   // units behind the pivot: the grips are at 31, the chest of a player standing there at 47 or more
