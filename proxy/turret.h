@@ -70,16 +70,12 @@ static float ClampArc(float a, float base, float range)
     return AngleNormalize180(base + (d > range ? range : d < -range ? -range : d));
 }
 
-// The way from the game's eye at a gun (tag_player) to its muzzle: it turns with the gun.
-static int TurretWay(int ent, float aim[3], float way[2])
+// What a gun nobody is at points at, as the cgame draws it (the angles 0x4ab0d0 gives its tag_aim and tag_flash, on the entity's own).
+static void TurretAngles(int ent, float ang[2])
 {
-    float player[3], flash[3], d[3];
+    const BYTE *cent = (const BYTE *)ADDR_cg_entities + ent * CENTITY_SIZE;
     int i;
-    if (!TurretTag(ent, ADDR_tag_aim, aim) || !TurretTag(ent, ADDR_tag_player, player) || !TurretTag(ent, ADDR_tag_flash, flash)) return 0;
-    for (i = 0; i < 3; i++) d[i] = flash[i] - player[i];
-    if (Dot(d, d) < 1.0f) return 0;
-    way[0] = PitchOf(d); way[1] = YawOf(d);
-    return 1;
+    for (i = 0; i < 2; i++) ang[i] = AngleNormalize180(MEM(float, cent + CENT_OFS_lerpAngles + i * 4) + MEM(float, cent + CENT_OFS_turretAngles + i * 4));
 }
 
 // CG_AddViewWeapon leaves the arms out at a turret (test ah, 3 on ps.eFlags): with 0 there they are drawn, the weapon on the back.
@@ -106,8 +102,7 @@ static int TurretOn(const float w[3], const float pivot[3], const float ang[2])
 
 // The guns around the player that nobody is at, as they are drawn (TurretScan).
 #define TURRETS_NEAR 4
-#define TURRET_WAY 7.0f   // degrees: the muzzle is that much lower than the game's eye, seen along the barrel (nearly the same for both models)
-static struct { int ent; float aim[3], way[2]; } g_turNear[TURRETS_NEAR];
+static struct { int ent; float aim[3], ang[2]; } g_turNear[TURRETS_NEAR];
 static int g_turNearN;
 
 static void TurretScan(void)
@@ -121,7 +116,8 @@ static void TurretScan(void)
         float d = 0;
         if (MEM(int, e + GENT_OFS_contents) != CONTENTS_TURRET || MEM(BYTE, e + GENT_OFS_eType) != ET_TURRET) continue;
         for (k = 0; k < 3; k++) d += (o[k] - g_lastViewOrg[k]) * (o[k] - g_lastViewOrg[k]);
-        if (d > 200.0f * 200.0f || !TurretWay(i, g_turNear[g_turNearN].aim, g_turNear[g_turNearN].way)) continue;
+        if (d > 200.0f * 200.0f || !TurretTag(i, ADDR_tag_aim, g_turNear[g_turNearN].aim)) continue;
+        TurretAngles(i, g_turNear[g_turNearN].ang);
         g_turNear[g_turNearN++].ent = i;
     }
 }
@@ -129,13 +125,10 @@ static void TurretScan(void)
 // Is this hand (world) on that one?
 static int VR_TurretNear(int ent, const float w[3])
 {
-    float ang[2];
     int i;
     for (i = 0; i < g_turNearN && g_turNear[i].ent != ent; i++) ;
     if (i == g_turNearN) return 1;   // not one TurretEnter knows either: as anything else that can be used
-    ang[0] = g_turNear[i].way[0] - TURRET_WAY; ang[1] = g_turNear[i].way[1];
-    if (!TurretOn(w, g_turNear[i].aim, ang)) return 0;
-    return 1;
+    return TurretOn(w, g_turNear[i].aim, g_turNear[i].ang);
 }
 
 int VR_TurretIs(int ent)   // one of those?
@@ -150,7 +143,7 @@ int VR_TurretBy(void)   // is the player beside one of those?
     int i;
     for (i = 0; i < g_turNearN; i++) {
         float x = g_turNear[i].aim[0] - g_lastViewOrg[0], y = g_turNear[i].aim[1] - g_lastViewOrg[1];
-        if (x * x + y * y < 90.0f * 90.0f) return 1;
+        if (x * x + y * y < 60.0f * 60.0f) return 1;
     }
     return 0;
 }
@@ -159,7 +152,7 @@ static int TurretEnter(int ent, const cod2_refdef_t *rd)
 {
     const float *ang = (const float *)(ADDR_cg_ps + PS_OFS_viewangles);
     const float *base = (const float *)(ADDR_cg_ps + PS_OFS_viewAngleClampBase), *range = (const float *)(ADDR_cg_ps + PS_OFS_viewAngleClampRange);
-    float aim[3], player[3], flash[3], ax[3][3], d[3], way[2];
+    float aim[3], player[3], flash[3], ax[3][3], d[3];
     int i, k, fresh = g_frameNo - g_tur.bodyFrame < 30;
     if (!TurretTag(ent, ADDR_tag_aim, aim) || !TurretTag(ent, ADDR_tag_player, player)) return 0;
     TurretAxis(ang, ax);
@@ -173,8 +166,8 @@ static int TurretEnter(int ent, const cod2_refdef_t *rd)
     for (i = 0; i < 2; i++) g_tur.aim[i] = ang[i];
     // the angle it had in the last frame away from it (TurretScan): taken, the game points it where the player looks
     for (k = 0; fresh && k < g_turNearN; k++)
-        if (g_turNear[k].ent == ent && TurretWay(ent, d, way))
-            for (i = 0; i < 2; i++) g_tur.aim[i] = ClampArc(AngleNormalize180(g_turNear[k].way[i] - way[i] + ang[i]), base[i], range[i]);
+        if (g_turNear[k].ent == ent)
+            for (i = 0; i < 2; i++) g_tur.aim[i] = ClampArc(g_turNear[k].ang[i], base[i], range[i]);
     // the eye and the body as they were in the last frame away from it; after a load straight onto the gun, the game's place, the head along it
     memcpy(g_tur.seat, fresh ? g_lastViewOrg : rd->vieworg, sizeof(g_tur.seat));
     memcpy(g_tur.seatTo, g_tur.seat, sizeof(g_tur.seatTo));
@@ -494,7 +487,7 @@ int VR_TurretFake(int dom, float at[2][3])
         best = x * x + y * y;
         ent = g_turNear[i].ent;
         aim = p;
-        ang[0] = g_turNear[i].way[0] - TURRET_WAY; ang[1] = g_turNear[i].way[1];
+        ang[0] = g_turNear[i].ang[0]; ang[1] = g_turNear[i].ang[1];
     }
     if (!ent) return 0;
     TurretAxis(ang, ax);

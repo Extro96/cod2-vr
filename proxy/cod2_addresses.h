@@ -390,6 +390,7 @@
 #define ADDR_cg_entities           0x00f7eb80
 #define CENT_SIZE                  0x184
 #define CENT_OFS_lerpAngles        0x154        // the place at +0x148
+#define CENT_OFS_turretAngles      0x16c        // a turret nobody is at: its pitch and yaw on those angles (0x4ab1e0)
 #define ADDR_dobjs                 0x0074c200
 #define DOBJ_SIZE                  100
 #define ADDR_cg_dobjIndex          0x0077f480
