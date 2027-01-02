@@ -30,6 +30,11 @@ int  Controls_FakeStep(int *settled);      // ... the step they are at, -1 = non
 // >= GUN_AWAY: in no hand.
 enum { GUN_DOM, GUN_OFF, GUN_AWAY, GUN_AIR };
 int  Controls_GunIn(void);
+// At a fixed machine gun (turret.h): the hands hold it or nothing, the weapon is on the back.
+void Controls_Turret(int on);
+void VR_TurretHold(int hands);                         // the hands on it, a bit each
+int  VR_TurretReach(const float hand[3]);              // is this hand on it?
+int  VR_TurretFake(int dom, float at[2][3]);            // tests: the nearest one's grip and feed
 void Controls_SimHand(int right);       // tests: the hand that holds the gun, from one scene to the next
 int  Controls_GunFell(void);               // a thrown gun has just touched the ground, once
 void Controls_GunDrawn(void);              // the view weapon is being drawn this frame

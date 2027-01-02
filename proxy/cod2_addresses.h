@@ -77,6 +77,9 @@
 // 0x1b15f00 + n * 0x1fc; G_Damage's default attacker 0x1c13b08 is entity 1022 (ENTITYNUM_WORLD).
 #define ADDR_g_entities            0x01b15f00
 #define GENTITY_SIZE               0x1fc
+#define GENT_OFS_eType             0            // byte (the spawn of a turret, 0x51e533, writes ET_TURRET)
+#define ET_TURRET                  8
+#define CONTENTS_TURRET            0x200004     // 0x51e523
 #define GENT_OFS_currentOrigin     0xdc         // float[3] (dodamage takes the source vector from it)
 // The entity's box: the "istouching" script method (0x4ef100, its table entry at 0x56f078) makes absmin = currentOrigin
 // + mins (+0xa8) and absmax = currentOrigin + maxs (+0xb4). contents at +0xc0 (the Quake 3 order: mins, maxs, contents,
@@ -181,6 +184,27 @@
 // ebx = the attacker's gentity; cdecl, 2 arguments): the end is muzzleTrace + forward * 8192 with the spread along right /
 // up (0x531210), traced by Bullet_Fire_Extended 0x531340 (mask 0x280e831). Called for the player's weapons at 0x531cf7
 // (also 0x51af9f, AI, and 0x550c08, turrets).
+// The fixed machine guns. Taking one (0x51db50) sets ps.eFlags 0x300 (0x100 prone, 0x200 crouched, both standing), viewlocked 1
+// (2 as it fires) and viewlocked_entNum; each client frame 0x51b2b0 turns the gun to ps.viewangles and puts the player 34 units
+// behind it. PM_UpdateViewAngles (0x50b239) clamps ps.viewangles to base +- range by changing delta_angles. The cgame (0x4aee10)
+// puts refdef.vieworg at the gun's tag_player, and turns the player's own gun to refdefViewAngles (0x4ab0d0: its tag_aim).
+// Turret_Fire 0x51ada0: the shot starts from that same tag_player, moved along ps.viewangles level with tag_flash. The use key
+// takes the gun (an entity of eType 8, contents 0x200004, its box -32 -32 0 .. 32 32 56) and leaves it again.
+#define EF_TURRET                  0x300
+#define PS_OFS_delta_angles        0x54         // int[3], 65536 a turn
+#define PS_OFS_viewangles          0xc4         // float[3]
+#define PS_OFS_viewAngleClampBase  0xe8         // float[2]: pitch, yaw
+#define PS_OFS_viewAngleClampRange 0xf0         // float[2]
+#define PS_OFS_viewlocked_entNum   0x568
+#define CENTITY_SIZE               0x184
+#define CENT_OFS_eFlags            0xb0
+#define ADDR_cg_predictedEntity    0x00f78ea8   // the player's own centity_t
+#define ADDR_clientDObjIndex       0x0077f480   // short[], by entity number: 0 = none
+#define ADDR_CG_DObjGetWorldTagPos 0x004abb20   // eax = the bone's name (script string), ecx = DObj; cdecl (centity, float out[3]); 1 = found
+#define ADDR_tag_aim               0x01c7f146   // script string ids (u16), registered at 0x506fe8 ..
+#define ADDR_tag_player            0x01c7f166
+#define ADDR_CG_AddViewWeapon_turret 0x004b6d97 // test ah, 3 (ps.eFlags & EF_TURRET): no view weapon at a turret
+#define ADDR_Turret_BulletFire_call 0x0051af9f  // its call of Bullet_Fire (ebx = the turret's gentity)
 #define ADDR_Bullet_Fire           0x005312b0
 #define ADDR_Bullet_Fire_call      0x00531cf7
 #define MASK_SHOT                  0x0280e831
@@ -399,6 +423,7 @@
 #define GFX_R_RenderScene          0x10025bf0
 #define GFX_R_DrawStretchPic       0x10021560   // cdecl (x, y, w, h, s0, t0, s1, t1, const float *color, Material *): command 15
 #define GFX_R_SetupViewParms       0x100259c0   // viewParms from the refdef (EBX = viewParms)
+#define GFX_dvar_znearDepthhack    0x101ce678   // dvar_t *, its value at +8 (copied to viewParms +0x148 by R_SetupViewParms)
 #define GFX_R_SetupProjection      0x1005bfe0   // (fov_x, fov_y, zNear), ESI = 4x4 matrix
 #define GFX_R_SetupProjection_call 0x10025aa8   // the call inside R_SetupViewParms (checked at run time)
 #define GFX_R_AddCmdSetViewport    0x10022050   // cdecl (x, y, w, h): command 13

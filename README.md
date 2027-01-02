@@ -96,6 +96,7 @@ Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a li
 | Gun hand's grip elsewhere, the hands empty | Use / pick up where you look |
 | Free hand's grip on the gun's handguard | Hold the gun with both hands (steadier, less recoil) |
 | Free hand's trigger, with the hand on something to use | Use it |
+| Grip on a fixed machine gun (MG), from behind it | Hold it, by its pistol grip for instance, and put the other hand under the feed (where the magazine goes) to aim with both. The trigger of a hand that holds it fires. Open your hands, or push the move stick, to let go of it |
 | Open the grip that holds the gun | Let go of it: it falls, or flies if the hand was moving. The hand that closes its grip on it in the air catches it and fires from then on; on the ground, the gun goes to your back. At a shoulder, it is put there |
 | Open the grip that holds the binoculars or a grenade with its pin in | The same: it falls or flies, either hand can catch it, and on the ground it goes back to its place on your body. Without its pin, the grenade is thrown for good |
 | Open one grip of a gun held with both hands | The gun stays in the other hand |
@@ -305,6 +306,10 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
 ### Turrets and vehicles
 
 - [ ] Use of the fixed turrets
+  - Note: tried once in the headset, then changed: you no longer have to stand in a set place, to be tried again. Close a grip on
+    the gun from behind it to hold it, the other hand under the feed, where the magazine goes (the game's model shows none): the
+    barrel turns around its mount, your view stays your own, and the trigger of a hand that holds it fires. Open your hands, or push
+    the move stick, to let go of it. Setting: `cod2_vr.ini`, `[Turret] Enabled` (0 = as in the flat game).
 - [x] Driving the tank (I think there is a mission)
   - Note: there are two, both British: "libya" and "88ridge". The move stick drives and steers the tank, the gun hand aims the
     turret (a mark shows where the shell will go, a dot where the turret is sent: `[Vehicles] Marks`), the trigger fires, A

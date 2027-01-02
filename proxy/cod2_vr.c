@@ -147,6 +147,7 @@ static struct {
     float throwGain;     // [Grenade] ThrowStrength: the grenade's speed for the hand's
     float fuseBeats;     // [Grenade] FuseVibration: the grenade's beats in the hand once its pin is out, 0 = none .. 1
     int   grenadeArc;    // [Grenade] Trajectory: 0 off, 1 / 2 the line while a grenade is in the hand
+    int   turret;        // [Turret] Enabled: the fixed machine guns held by their grips, the eye still (turret.h); 0 = as the flat game
     float gravity;       // ... the game's gravity, units per second squared
     float grenadeOpacity; // ... the line's opacity
 } cfg = { 1, 1, 1, 2.5f, 39.37f, 1, 1, 1.0f, 10.0f, { 0, 1, 1.4f, -0.05f, 1.0f, 1.8f }, 1, 0, 1, 0, 0, 1440, 1584, { 395, 300 } };
@@ -552,6 +553,7 @@ static void LoadConfig(void)
     cfg.shakeKeep    = GetFloat("Comfort", "ShakeKeep", 0.4f);
     if (cfg.shakeKeep < 0) cfg.shakeKeep = 0;
     if (cfg.shakeKeep > 1) cfg.shakeKeep = 1;
+    cfg.turret       = GetInt("Turret", "Enabled", 1);
     cfg.grenadeArc   = GetInt("Grenade", "Trajectory", 1);
     cfg.gravity      = GetFloat("Grenade", "Gravity", 800.0f);
     if (cfg.gravity < 1.0f) cfg.gravity = 800.0f;
@@ -984,6 +986,8 @@ static int       g_cueN;
 static float g_gunDepth;   // the end of the view weapon's range of depth this frame, 0 = the game's (VehicleDepth)
 
 // A point of the world on the eye's picture: x, y, z, 1 / w for pretransformed vertices. 0 = at the eye, or behind it.
+static float g_armsNear;   // at a fixed machine gun: the near plane the arms share with the world (FixProjection), 0 = their own
+
 static int EyePoint(const float p[3], float o[4])
 {
     const float *m = (const float *)(g_vp + VIEWPARMS_OFS_viewProj);
@@ -994,6 +998,10 @@ static int EyePoint(const float p[3], float o[4])
     o[1] = (1 - y / w) * 0.5f * g_eyeH - 0.5f;
     o[2] = 0.2f * 0.9995f * (1 - 0.1f / w);   // the view weapon's own near plane is 0.1 (measured), the world's 4
     if (g_gunDepth > 0) o[2] = g_gunDepth * (0.9995f - MEM(float, g_vp + VIEWPARMS_OFS_gunNear) / w);   // (VehicleDepth)
+    if (g_armsNear > 0) {
+        if (w < g_armsNear) return 0;
+        o[2] = 0.9995f * (1 - g_armsNear / w);
+    }
     o[3] = 1 / w;
     return 1;
 }
@@ -1223,8 +1231,26 @@ static int InLevel(void);
 static int   g_viewLocked, g_sceneHold;
 static float g_sceneBase, g_sceneV0;
 
+// At a fixed machine gun (turret.h)
+static struct {
+    int   on, ent;
+    int   release;          // world frames since it was left during which the body's yaw is still held
+    float body;             // the body's yaw
+    float muzzle[3];        // from the gun's pivot: forward, left, up
+    float pivot[3], seat[3];   // (the seat: the eye's place, as it was when the gun was taken)
+    float ofs[3];           // just left: the eye's way back to the game's own
+    float aim[2];           // the gun's pitch and yaw asked for (the game's angles)
+    float off[2][2];        // ... less the line from each hand through the pivot, as the gun was taken
+    int   spot[2];          // where each hand is drawn on it (TUR_*), eased there; its controller in the gun's frame as it took it
+    float spotW[2], handAt[2][3], handAx[2][3][3];
+    int   hold, holdWas;    // the hands on it (bits)
+    float bodyBefore;       // the body's yaw in the last frame away from a gun
+    int   bodyFrame;
+} g_tur;
+
 static float BodyYaw(const float viewFwd[3])
 {
+    if (g_tur.on || g_tur.release) return g_tur.body;
     if (g_sceneHold) return AngleNormalize180(g_sceneBase + YawOf(viewFwd) - g_sceneV0);
     if (g_viewLocked) return YawOf(viewFwd);
     return YawOf(viewFwd) - g_aimYawCmd;
@@ -1238,7 +1264,7 @@ static void UpdateViewLock(const float viewFwd[3])
     static int init, heldFrames;
     float v = YawOf(viewFwd);
     int hold;
-    if (g_mode != MODE_VR || !InLevel()) { init = 0; g_viewLocked = g_sceneHold = 0; return; }
+    if (g_mode != MODE_VR || !InLevel() || g_tur.on || g_tur.release) { init = 0; g_viewLocked = g_sceneHold = 0; return; }
     if (init) {
         accView = accView * 0.92f + fabsf(AngleNormalize180(v - lastView));
         accAim = accAim * 0.92f + fabsf(AngleNormalize180(g_aimYawCmd - lastAim));
@@ -1404,6 +1430,10 @@ static void ShakeFilter(const float raw[3])
     VehicleSeat(raw, g_seatOfs);
     for (i = 0; i < 3; i++) g_shakeOfs[i] += g_seatOfs[i];
 }
+static void WorldToTracking(const float w[3], float body, float out[3]);
+static int g_roomOrgValid;
+static int FakeShot(void);
+#include "turret.h"
 
 // ---------------------------------------------------------------------------
 // The view weapon in the gun hand
@@ -1684,7 +1714,7 @@ static void ArmsCommon(arms_in_t *a, int gunHand)
     memcpy(a->freeAngles, cfg.freeAngles, sizeof(a->freeAngles));
     Controls_HandInput(1 - gunHand, &a->offGrip, &a->offTrigger);
     a->offFingers = cfg.fingerTracking ? Controls_Fingers(1 - gunHand) : NULL;
-    a->probe = g_fakeHands && g_fakeHands != 7 && g_fakeHands != 9 ? FakeShot() : 0;
+    a->probe = g_fakeHands && g_fakeHands != 7 && g_fakeHands != 9 && g_fakeHands != 12 ? FakeShot() : 0;
     a->worldScale = cfg.worldScale;
     a->shoulderDown = cfg.shoulder[0];
     a->shoulderSide = cfg.shoulder[1];
@@ -1736,7 +1766,9 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     float domPos[3], domAxis[3][3];   // the gun hand's own controller, when it is not on the gun
     int domValid = 0;
     Controls_GunDrawn();
+    TurretFrame(rd);
     gunIn = Controls_GunIn();
+    if (g_tur.on) MEM(int, ADDR_cg_predictedEntity + CENT_OFS_eFlags) &= ~EF_TURRET;   // CG_AddPlayerWeapon draws nothing with it
     if (BinocWeapon(ent)) { if (cfg.armBones && !ArmsHidden()) g_vehicleArms = g_frameNo; return; }
     if (VehicleHands(ent)) return;
     Proxy_SetScale(0, 1, NULL);
@@ -1764,8 +1796,11 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
     }
     body = BodyYaw(rd->viewaxis[0]);
     // from the view without its shake, as the eyes are (the gun stays in the hand while the camera shakes)
-    ShakeFilter(rd->vieworg);
-    for (i = 0; i < 3; i++) base[i] = rd->vieworg[i] + g_shakeOfs[i];
+    if (g_tur.on) memcpy(base, g_tur.seat, sizeof(base));
+    else {
+        ShakeFilter(rd->vieworg);
+        for (i = 0; i < 3; i++) base[i] = rd->vieworg[i] + g_shakeOfs[i] + g_tur.ofs[i];
+    }
     TrackingToWorld(gun.pos, base, body, hand);
     for (k = 0; k < 3; k++) RotateZ(gun.axis[k], body, hax[k]);
     lo[0] -= cfg.wofs[0];
@@ -1887,6 +1922,8 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
             Controls_HandInput(gunHand, &a.domGrip, &a.domTrigger);
             a.domFingers = cfg.fingerTracking ? Controls_Fingers(gunHand) : NULL;
         }
+        TurretHand(1 - gunHand, a.offPos, a.offAxis);
+        if (domValid) TurretHand(gunHand, a.domPos, a.domAxis);
         memcpy(a.gunPos, hand, sizeof(a.gunPos));
         if (Controls_GrenadeHand() >= 0 && Controls_ItemAir()) LooseHand(&a, gunHand, base, body);
         if (w > 0 && w <= MEM(int, ADDR_bg_numWeapons)) {
@@ -2803,6 +2840,11 @@ static void __cdecl OnFireWeapon(const BYTE *cent)
     const BYTE *snap = MEM(const BYTE *, ADDR_cg_snap);
     static int logged;
     if (g_mode != MODE_VR || !cent || !snap || cfg.hapShots <= 0) return;
+    if (g_tur.on && MEM(WORD, cent + CENT_OFS_number) == (WORD)g_tur.ent) {   // the fixed machine gun: the hands on it
+        int h;
+        for (h = 0; h < 2; h++) if (g_tur.hold & (1 << h)) XR_Haptic(h, cfg.hapShots, 45);
+        return;
+    }
     if (VR_Vehicle() && MEM(WORD, cent + CENT_OFS_number) == VR_Vehicle()) {
         // the tank's gun: the whole of it shakes
         XR_Haptic(0, min(1.0f, cfg.hapShots * 1.7f), 280);
@@ -3014,19 +3056,22 @@ static void __cdecl hk_RenderScene(cod2_refdef_t *fd)
         return;
     }
     g_worldThisFrame = 1;
+    TurretFrame(fd);
     SetCrouchCorrection(fd->vieworg);   // the game's own eye height: from its view origin as it is
     {
         // the camera shake taken out (ShakeFilter), for the eyes and everything placed from the view this frame
         float raw[3];
         int i;
         memcpy(raw, fd->vieworg, sizeof(raw));
-        if (g_mode == MODE_VR) {
+        if (g_tur.on) memcpy(fd->vieworg, g_tur.seat, sizeof(g_tur.seat));
+        else if (g_mode == MODE_VR) {
             ShakeFilter(raw);
-            for (i = 0; i < 3; i++) fd->vieworg[i] += g_shakeOfs[i];
+            for (i = 0; i < 3; i++) fd->vieworg[i] += g_shakeOfs[i] + g_tur.ofs[i];
         }
         memcpy(g_lastViewOrg, fd->vieworg, sizeof(g_lastViewOrg));
         memcpy(g_lastViewFwd, fd->viewaxis[0], sizeof(g_lastViewFwd));
-        if (g_mode == MODE_VR && !g_pitchSampled) { SamplePitchOffset(fd); g_pitchSampled = 1; }
+        if (g_fakeHands == 12) TurretProbe(fd->vieworg, BodyYaw(fd->viewaxis[0]));
+        if (g_mode == MODE_VR && !g_pitchSampled && !g_tur.on && !g_tur.release) { SamplePitchOffset(fd); g_pitchSampled = 1; }
         UpdateViewLock(fd->viewaxis[0]);
         UpdateRoomScale(raw, fd->viewaxis[0]);
         VehicleFrame();
@@ -3037,6 +3082,7 @@ static void __cdecl hk_RenderScene(cod2_refdef_t *fd)
 
 // R_SetupProjection(fov_x, fov_y, zNear) builds an infinite left-handed D3D projection into ESI
 // (view space x right, y up, z forward). The eyes' frustums are asymmetric: m[0], m[5], m[8], m[9].
+#define TURRET_NEAR 1.5f   // units
 static void __cdecl FixProjection(float *m)
 {
     const vr_pose_t *e;
@@ -3046,6 +3092,20 @@ static void __cdecl FixProjection(float *m)
     m[8] = -(e->tanRight + e->tanLeft) / (e->tanRight - e->tanLeft);
     m[5] = 2.0f / (e->tanUp - e->tanDown);
     m[9] = -(e->tanUp + e->tanDown) / (e->tanUp - e->tanDown);
+    // At a fixed machine gun the world draws the gun, and the arms, drawn over the world as a view weapon is, showed through it:
+    // they take the world's depth there, its range and its near plane (theirs, r_znear_depthhack, is 0.1). The view's setup reads
+    // it after this. The world's comes nearer, for the sleeves and the butt close to the eyes.
+    {
+        static float own;
+        float *znear = (float *)(MEM(DWORD, GFX(GFX_dvar_znearDepthhack)) + 8);
+        if (g_tur.on) {
+            if (own == 0) { own = *znear; Log("turret: near plane, the arms' %.2f, the world's %.2f, both %.2f", own, m[14] / -0.9995f, TURRET_NEAR); }
+            m[14] = -0.9995f * TURRET_NEAR;
+            *znear = TURRET_NEAR;
+        } else if (own != 0) { *znear = own; own = 0; }
+        g_armsNear = g_tur.on ? TURRET_NEAR : 0;
+        Proxy_SetGunInWorld(g_tur.on);
+    }
 }
 
 static __declspec(naked) void hk_SetupProjection(void)
@@ -3154,6 +3214,7 @@ static void UpdateViewAngles(void)
     vr_pose_t gun;
     int i, hand = GunPose(&gun), use = Controls_UseTarget();
     float throwDir[3], useAt[3];
+    if (TurretAim()) return;
     if (g_ladderMove) {
         // on a ladder: where the head looks, 50 degrees up (forward climbs, back goes down)
         float hy = RAD(YawOf(g_head.axis[0]));
@@ -3214,6 +3275,14 @@ static void UpdateViewAngles(void)
         g_aimHand = hand;
     }
     if (!cfg.headAim) return;
+    if (g_tur.release) {   // just away from a machine gun: the view to the aim at once, the body as it faced
+        const BYTE *ps = (const BYTE *)ADDR_cg_ps;
+        va[YAW] = AngleNormalize180(g_tur.body + yaw - GameAngle(MEM(int, ps + PS_OFS_delta_angles + 4)));
+        va[PITCH] = AngleNormalize180(pitch - GameAngle(MEM(int, ps + PS_OFS_delta_angles)));
+        g_aimYawPrev = yaw;
+        g_pitchOffsetInit = 0;
+        return;
+    }
     if (!VR_Vehicle()) {
         va[YAW] += AngleNormalize180(yaw - g_aimYawPrev);
         g_aimYawPrev = yaw;
@@ -3803,6 +3872,7 @@ static void UpdatePhysicalCrouch(void)
 {
     static int crouched, owned;
     float drop = g_ref[2] - g_head.pos[2];
+    if (g_tur.on) return;   // the eye stays where it was, whatever the soldier does
     if (!cfg.physCrouch || !cfg.positional || !g_lastWorld || MenuActive() || !g_startCentred || VR_Vehicle()) {   // no standing height before that
         crouched = 0;
         return;
@@ -3826,6 +3896,7 @@ static void UpdatePhysicalCrouch(void)
 static void SetCrouchCorrection(const float *vieworg)
 {
     float c = 0;
+    if (g_tur.on) return;   // (the same)
     if (g_crouchOwned) {
         float vh = vieworg[2] - MEM(float, ADDR_cg_ps + PS_OFS_origin + 8);
         if (vh > 5.0f && vh < 75.0f) c = (60.0f - vh) / cfg.worldScale;
@@ -3848,6 +3919,22 @@ static void UpdateCrosshair(void)
     vr_pose_t gun;
     float c[3], right[3], o[3], dist = cfg.converge, seen[3];
     int i;
+    if (g_tur.on && cfg.crosshair && g_lastWorld && !MenuActive()) {
+        // a machine gun's: where its barrel's line meets the world
+        float m[3], ax[3][3], end[3], yaw, f;
+        TurretLine(m, ax);
+        for (i = 0; i < 3; i++) end[i] = m[i] + ax[0][i] * 150.0f * cfg.worldScale;
+        f = WorldTrace(m, end, g_tur.ent, MASK_SHOT, NULL, NULL);
+        for (i = 0; i < 3; i++) end[i] = m[i] + (end[i] - m[i]) * f;
+        WorldToTracking(end, g_tur.body, c);
+        yaw = -g_tur.body;
+        RotateZ(ax[1], yaw, right);
+        RotateZ(ax[2], yaw, o);
+        for (i = 0; i < 3; i++) { right[i] = -right[i]; seen[i] = c[i] - g_head.pos[i]; col[i] = cfg.crossColor[i] * cfg.crossAlpha; }
+        col[3] = cfg.crossAlpha;
+        XR_SetReticle(cfg.crosshair, c, right, o, sqrtf(Dot(seen, seen)) * tanf(RAD(cfg.crossSize * 0.5f)), col);
+        return;
+    }
     if (VR_Vehicle()) { VehicleMarks(); return; }
     if (!cfg.crosshair || !g_lastWorld || MenuActive() || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun) || BinocularsUp() || g_scopeDrawn) return;
     for (i = 0; i < 3; i++) col[i] = cfg.crossColor[i] * cfg.crossAlpha;
@@ -4020,16 +4107,17 @@ int VR_UsableNear(const float at[3])
             const BYTE *e = (const BYTE *)ADDR_g_entities + i * GENTITY_SIZE;
             const float *o = (const float *)(e + GENT_OFS_currentOrigin), *mn = (const float *)(e + GENT_OFS_mins), *mx = (const float *)(e + GENT_OFS_maxs);
             float size = 0, d = 0;
-            int k;
+            int k, turret;
             if (!(MEM(int, e + GENT_OFS_contents) & CONTENTS_USABLE)) continue;
             for (k = 0; k < 3; k++) if (mx[k] - mn[k] > size) size = mx[k] - mn[k];
             if (size <= 0 || size > 5000.0f) continue;
+            turret = MEM(BYTE, e + GENT_OFS_eType) == ET_TURRET;
             for (k = 0; k < 3; k++) {
                 float lo = o[k] + mn[k] - USE_REACH, hi = o[k] + mx[k] + USE_REACH, c = o[k] + (mn[k] + mx[k]) * 0.5f;
                 if (hand[k] < lo || hand[k] > hi) break;
                 d += (hand[k] - c) * (hand[k] - c);
             }
-            if (k == 3 && d < best) { best = d; found = i; }
+            if (k == 3 && d < best && (!turret || VR_TurretNear(i, hand))) { best = d; found = i; }   // (a machine gun: by the gun itself, not its box)
         }
         if (found) {
             const BYTE *e = (const BYTE *)ADDR_g_entities + found * GENTITY_SIZE;
@@ -4480,7 +4568,7 @@ static void UpdateRoomScale(const float org[3], const float fwd[3])
     int i;
     g_roomF = g_roomR = 0;
     if (!cfg.roomScale || !cfg.positional || g_mode != MODE_VR || !InLevel() || VR_Vehicle()) { g_roomOrgValid = 0; return; }
-    if (Controls_MoveAmount() > 0.15f || g_tpState != TP_IDLE || g_ladderMove) { g_roomOrgValid = 0; return; }
+    if (Controls_MoveAmount() > 0.15f || g_tpState != TP_IDLE || g_ladderMove || g_tur.on) { g_roomOrgValid = 0; return; }
     if (g_roomOrgValid) {
         for (i = 0; i < 2; i++) d[i] = org[i] - g_roomOrg[i];
         d[2] = 0;
@@ -5128,7 +5216,7 @@ static void AfterPresentWork(void)
         if (g_vrFrame && !logged) { logged = 1; Log("VR: first headset frame"); }
     }
     // [Debug] FakeHead*: what the fake headset's ControllersFrame, before the world is drawn, leaves out as in a menu
-    if (g_targetsVR == 2 && g_fakeHands && g_lastWorld && InLevel() && (cfg.fakeHead[0] != 0 || cfg.fakeHead[1] != 0 || cfg.fakeHead[2] != 0 || cfg.fakeHeadYaw != 0)) {
+    if (g_targetsVR == 2 && g_fakeHands && g_lastWorld && InLevel() && (g_fakeHands == 12 || cfg.fakeHead[0] != 0 || cfg.fakeHead[1] != 0 || cfg.fakeHead[2] != 0 || cfg.fakeHeadYaw != 0)) {
         RecenterAtStart();
         UpdatePhysicalCrouch();
         UpdateViewAngles();
@@ -5269,6 +5357,15 @@ static int InstallHooks(void)
     // the player's shots from the gun (checked; once per process)
     if (MEM(BYTE, ADDR_Bullet_Fire_call) == 0xE8 && ADDR_Bullet_Fire_call + 5 + MEM(DWORD, ADDR_Bullet_Fire_call + 1) != (DWORD)hk_BulletFire)
         PatchCall(ADDR_Bullet_Fire_call, ADDR_Bullet_Fire, hk_BulletFire);
+    // the fixed machine guns: their shots from the muzzle, the arms drawn (turret.h; the same)
+    if (MEM(BYTE, ADDR_Turret_BulletFire_call) == 0xE8 && ADDR_Turret_BulletFire_call + 5 + MEM(DWORD, ADDR_Turret_BulletFire_call + 1) != (DWORD)hk_TurretBullet)
+        PatchCall(ADDR_Turret_BulletFire_call, ADDR_Bullet_Fire, hk_TurretBullet);
+    if (!g_turPatched) {
+        static const BYTE test[3] = { 0xF6, 0xC4, 0x03 };
+        DWORD old;
+        if (memcmp((void *)ADDR_CG_AddViewWeapon_turret, test, 3)) Log("turret: unexpected bytes at CG_AddViewWeapon, no arms drawn at one");
+        else if (VirtualProtect((void *)ADDR_CG_AddViewWeapon_turret, 3, PAGE_EXECUTE_READWRITE, &old)) g_turPatched = 1;
+    }
     if (MEM(BYTE, ADDR_Rocket_Fire_call) == 0xE8 && ADDR_Rocket_Fire_call + 5 + MEM(DWORD, ADDR_Rocket_Fire_call + 1) != (DWORD)hk_RocketFire)
         PatchCall(ADDR_Rocket_Fire_call, ADDR_Rocket_Fire, hk_RocketFire);
     // the sounds of a grenade's pin and throw (the same)

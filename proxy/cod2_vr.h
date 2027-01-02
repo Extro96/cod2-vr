@@ -31,6 +31,7 @@ int  VR_ScopedWeapon(void);   // the weapon in the hand zooms with an overlay (a
 int  VR_ScopeLens(void);     // ... and it is looked through ([Scope] Lens): no button zooms
 void VR_OnCreateCmd(void);       // controls.c: a usercmd is being made (CL_FinishMove)
 void VR_Command(const char *cmd);   // controls.c: a "vr:" button command was pressed (recenter, vignette)
+void Proxy_SetGunInWorld(int on);   // the view weapon's pass (the arms) hidden by the world like the rest, not drawn over it
 void Proxy_SetTwoSidedGun(const int *verts);   // the same: the surfaces of the gun drawn from both sides (their vertex counts, 0 at the end), NULL = none
 typedef struct { int verts, first, tris; } tintpart_t;   // some triangles of the gun's surface that has so many vertices
 // A one-bone surface of the gun drawn n times, each at m (3 rows: turn and place, from its bone's space); skip: not itself; own: a
