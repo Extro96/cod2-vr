@@ -76,8 +76,8 @@ them).
 
 ## Controls
 
-The gun stays in your dominant hand (set it in the launcher, CONTROLS). Weapons and grenades are taken from your
-body with either hand's grip:
+Your hands are empty until you take something. Weapons and grenades are taken from your body with either hand's grip. The
+hand that takes a weapon becomes the one that fires, and has it as long as its grip stays closed:
 
 | Put the hand here and press the grip | You take |
 |---|---|
@@ -85,7 +85,7 @@ body with either hand's grip:
 | Over the left shoulder | Weapon 2 |
 | Behind you, at the lower back | Frag grenade: pull its pin with the other hand (the fuse starts), throw it by opening your hand |
 | At the left hip | Smoke grenade (the same) |
-| On the chest | Binoculars (up while the grip holds them) |
+| At the right hip | Binoculars: held while the grip is. Bring them to your eyes to look through them; that hand's trigger marks the target for the artillery |
 
 Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a light vibration.
 
@@ -93,10 +93,13 @@ Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a li
 |---|---|
 | Gun hand's trigger | Fire. The shots leave the gun's muzzle along the barrel |
 | Grip of either hand at something to use or pick up | Use it (a weapon on a table, a switch, explosives to plant). A weapon takes the place of the one at that hand's shoulder; the other one stays |
-| Gun hand's grip elsewhere | Use / pick up where the gun points |
+| Gun hand's grip elsewhere, the hands empty | Use / pick up where you look |
 | Free hand's grip on the gun's handguard | Hold the gun with both hands (steadier, less recoil) |
 | Free hand's trigger, with the hand on something to use | Use it |
 | Grip near a fixed machine gun | Take it. Hold its pistol grip, and put the other hand under the feed (where the magazine goes) to aim with both. The trigger of a hand that holds it fires; let go and push the move stick to leave it |
+| Open the grip that holds the gun | Let go of it: it falls, or flies if the hand was moving. The hand that closes its grip on it in the air catches it and fires from then on; on the ground, the gun goes to your back. At a shoulder, it is put there |
+| Open the grip that holds the binoculars or a grenade with its pin in | The same: it falls or flies, either hand can catch it, and on the ground it goes back to its place on your body. Without its pin, the grenade is thrown for good |
+| Open one grip of a gun held with both hands | The gun stays in the other hand |
 | Swing the gun into an enemy | Melee: any part of the gun, muzzle or stock |
 | Back of the free hand turned to your eyes | Objectives, like looking at a watch |
 | Left stick | Move (where you look) |
@@ -107,7 +110,8 @@ Every zone can be changed in the launcher (CONTROLS). Reaching a zone gives a li
 | Right stick click | Go prone |
 | Menu | Game menu |
 
-- A gun in the left hand (left-handed setting) is mirrored.
+- A gun in the left hand is mirrored.
+- The menus, the sticks and the A / B / X / Y buttons stay as the dominant hand has them, whichever hand fires.
 - Crouch for real and the soldier crouches. Stand up straight and click the left stick to recenter.
 - The trigger (or A) skips the campaign's movies and starts a mission as soon as it has loaded.
 - The controllers vibrate when you fire, get hit and reach a holster.
@@ -125,7 +129,7 @@ The launcher has the settings most players want, saved as soon as you change the
 - **VR:** movement (continuous, or Blink / Shift jumps, beta), comfort vignette, camera shake, snap or smooth turning,
   roomscale, physical crouch, menus fixed or following the head, what of the HUD stays on screen, subtitle size,
   the soldier's arms (shown, beta, or hidden), crosshair style, colour and opacity, grenade trajectory, melee by
-  swinging the gun, two-hand steadiness and recoil, objectives on the hand, and vibration strength for shots, hits
+  swinging the gun, the scope (looked through, or the original full-screen zoom), two-hand steadiness and recoil, objectives on the hand, and vibration strength for shots, hits
   and holsters.
 - **CONTROLS:** what each body zone holds, each button's action and shortcut, the dominant hand, which stick moves
   you, with profiles.
@@ -244,9 +248,9 @@ Extro's list, started on 27 December 2026. The "Note" lines come from reading th
 Note: it is in `main` since 30 December 2026, for every weapon the campaign gives (see the progress above).
 
 - [x] Turn the manual reload on / off
-  - [ ] Bolt action is a separate setting, right below it
-  - Note: on by default. Launcher, "Manual reload" (`[ManualReload] Enabled` in `cod2_vr.ini`). The bolt action row is in the
-    launcher as *Coming soon*: it does nothing yet.
+  - [x] Bolt action is a separate setting, right below it
+  - Note: on by default. Launcher, "Manual reload" (`[ManualReload] Enabled` in `cod2_vr.ini`). The bolt action rifles have
+    their own line below it (`BoltAction`), also on by default: either one can be on without the other.
 - [x] Highlight the moving parts of the weapons when a reload is needed (maybe with the same blinking yellow as the
       objectives?)
   - [x] The blinking is an option of its own, which can be turned on / off
@@ -266,29 +270,38 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
     probably have to be made. To be confirmed in the game.
 - [x] Adjust the rocket launchers
   - Note: the Panzerschreck, the only one the campaign gives.
-- [ ] Natural sniper aiming, as in standard VR games
-  - Note: today, the game's zoomed view shows in front of the eyes as long as the free hand's trigger is held.
-    Suggested reading: bring the eye to the scope and see the zoom in the scope itself.
+- [x] Natural sniper aiming, as in standard VR games
+  - Note: tried in the headset, not in a mission yet. Bring the eye to the scope: the zoomed picture is in its glass, nothing to
+    press. Settings: `cod2_vr.ini`, `[Scope]`, `LensZoom` (magnification), `LensEyebox`, `LensReach`. The full-screen
+    zoom is still there: launcher, "Scope" set to "Original".
 - [x] A weapon picked up with the left or the right hand replaces the one on the matching shoulder
 
 ### Hands and grips
 
 - [x] Have both hands free. A weapon dropped on the ground goes back to the player's back
   - Note: the weapon stays in the hand that still holds it. Let go by both, it goes straight to the back.
-- [ ] Grabbing a weapon from the back takes it by its grip: the hand that takes it keeps it and becomes the one that fires
-  - Note: feasible. Today, grabbing at the shoulder switches weapons, and the weapon always ends up in the dominant hand,
-    even when the other hand took it.
-- [ ] Switch between left-handed and right-handed on the fly by throwing the weapon in the air. The weapon goes back to the
+- [x] Grabbing a weapon from the back takes it by its grip: the hand that takes it keeps it and becomes the one that fires
+  - Note: the shoulder of the weapon that is already in the other hand gives nothing. `[Holsters] TakeByHand=0` in
+    `cod2_vr.ini` goes back to the dominant hand.
+- [x] Switch between left-handed and right-handed on the fly by throwing the weapon in the air. The weapon goes back to the
       player's back if it touches the ground
   - The hand that catches the weapon becomes the one that fires. No direct pass from one hand to the other: only the throw, or
     the choice of the hand that takes the weapon from the back.
-  - Note: feasible. Firing and the mirrored weapon already work on both sides; what remains is the weapon's flight, the catch
-    and the buttons, which depend on the dominant hand.
+  - Note: on by default (`[Controllers] ThrowGun` in `cod2_vr.ini`). Open the grip while the hand goes up, close a grip on the
+    weapon to catch it. `ThrowGunGravity` sets how fast it falls. Tried in the headset.
+- [x] The hands are empty by default: a weapon is in a hand only while that hand is closed
+  - Note: `[Controllers] GripHolds=0` in `cod2_vr.ini` goes back to a weapon that stays in the open hand. Tried in the
+    headset.
+  - The binoculars and a grenade with its pin in follow the same rule. Tried in the headset.
+  - The training's potatoes are taken at the grenades' place, also beside their crates, and have no pin. Tried in the
+    headset.
 - [x] Vibrations of the grenade that match the crosshair's pulses, to tell the time left before it explodes once its pin is
       pulled: one when the pin comes out, then closer and closer together
-- [ ] Remove the binoculars' grab point on the chest
-  - Note: already possible in the launcher, CONTROLS page, "Chest" set to "Nothing" (`[Holsters] Chest=none`). It remains to
-    make it the default. The binoculars can go on a button: spotting for the artillery uses them.
+- [x] Remove the binoculars' grab point on the chest
+  - Note: they are at the right hip by default. The launcher's CONTROLS page can put them elsewhere, or on a button.
+- [x] Binoculars held in the hand and looked through
+  - Note: tried in the headset, but for a real artillery mission. Settings: `cod2_vr.ini`, `[Scope]`, `BinocularsZoom` (magnification),
+    `BinocularsSteady`. The game's flat view is still there: `BinocularsInHand=0`.
 
 ### Turrets and vehicles
 
@@ -296,7 +309,12 @@ Note: it is in `main` since 30 December 2026, for every weapon the campaign give
   - Note: made, to be tried in the headset. A grip near the gun takes it. Hold its pistol grip, the other hand under the feed,
     where the magazine goes (the game's model shows none): the barrel turns around its mount, your view stays still, and the trigger of a hand that holds it fires. Let go and push the
     move stick to leave it. Setting: `cod2_vr.ini`, `[Turret] Enabled` (0 = as in the flat game), `SeatBack`, `SeatUp`.
-- [ ] Driving the tank (I think there is a mission)
+- [x] Driving the tank (I think there is a mission)
+  - Note: there are two, both British: "libya" and "88ridge". The move stick drives and steers the tank, the gun hand aims the
+    turret (a mark shows where the shell will go, a dot where the turret is sent: `[Vehicles] Marks`), the trigger fires, A
+    held turns the hull to the gun hand. The soldier's hands are drawn and the
+    controllers shake (`[Vehicles] Hands`, `Rumble`); through the binoculars held at the eyes, the turret follows them.
+  - Note: validated in the headset on the tank's test map, without a head-up display. The two missions are still to be played there.
 
 ### Options and comfort
 
@@ -364,7 +382,7 @@ The first release.
 - The gun in your dominant hand, aimed with the controller; the shots leave its muzzle along the barrel; a crosshair
   where they will hit (style, colour, opacity); two-handed hold.
 - The soldier's arms follow your controllers (beta), or only the gun is shown; the gun is mirrored in the left hand.
-- Weapons and grenades on your body: shoulders, lower back, left hip (smoke grenades), chest (binoculars), waist.
+- Weapons and grenades on your body: shoulders, lower back, left hip (smoke grenades), right hip (binoculars), chest, waist.
 - Melee by swinging the gun; use and pick up with either hand; objectives on the back of your hand.
 - Continuous movement or Blink / Shift jumps (beta), snap or smooth turning, physical crouch, ladders, head
   collision, comfort vignette, less camera shake, no view movement from the reload animation.

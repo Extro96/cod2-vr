@@ -20,6 +20,7 @@ main()
 	nade("smokes", "smoke_grenade_russian", "Fumigene russe RDG-1", "weapon_brit_smoke_grenade");
 	nade("smokes", "smoke_grenade_german", "Fumigene allemand Nebelhandgranate", "weapon_nb39_smokegrenade");
 	precacheItem("binoculars");
+	precacheItem("potato");
 	precacheModel("xmodel/viewmodel_hands_russian");
 
 	setExpFog(0.00015, 0.9, 0.95, 1, 0);
@@ -60,9 +61,11 @@ main()
 	thread grenade_range(center);
 	if (getcvar("vr_nade") == "all") thread nade_tour(0);
 	if (getcvar("vr_nade") == "smoke") thread nade_tour(4);
+	if (getcvar("vr_nade") == "potato") thread potatoes();
 	if (getcvar("vr_nade") == "pick") thread nade_pick();
 	if (getcvar("vr_nade") == "guns") thread gun_pick(center);
 	if (getcvar("vr_nade") == "aim") thread aim_tour();
+	if (getcvar("vr_nade") == "binoc") thread binoc_report();
 	if (getcvar("vr_nade") == "ring") thread ring_pick(center);
 	mode = getcvar("vr_nade");
 	if (mode == "turret" || mode == "turret30")
@@ -140,6 +143,27 @@ nade_tour(first)
 	}
 }
 
+// vr_nade potato (with FakeHands=3): potatoes instead of the grenades, and some lying beside the player at the height of the
+// belt, as the crates of the training (maps/moscow.gsc).
+potatoes()
+{
+	for (i = 0; i < level.frags.size; i++)
+		level.player takeWeapon(level.frags[i].name);
+	level.player giveWeapon("potato");
+	level.player giveMaxAmmo("potato");
+	level.player switchToOffhand("potato");
+	level.frag = "potato";
+	level.potato = [];
+	at = level.player.origin + (0, 0, 32);
+	while (1)
+	{
+		for (i = 0; i < 2; i++)
+			if (!isdefined(level.potato[i]))
+				level.potato[i] = spawn("weapon_potato", along(at, level.yaw + 90 + 180 * i, 24), 1);
+		wait 0.5;
+	}
+}
+
 // vr_nade pick (with FakeHands=4): each place of the grenades in turn.
 nade_pick()
 {
@@ -200,6 +224,18 @@ turret(center, weapon, model)
 	gun setbottomarc(40);
 	look(ground(along(at, level.yaw, -60)) + (0, 0, 1), level.yaw, 0);
 	println("vrtest: turret at " + at);
+}
+
+// vr_nade binoc (with FakeHands=9): the place spotted through the binoculars, found as maps/_artillery.gsc does.
+binoc_report()
+{
+	while (1)
+	{
+		level.player waittill("binocular_fire");
+		from = level.player getEye();
+		hit = bulletTrace(from, from + maps\_utility::vectorScale(anglesToForward(level.player getplayerangles()), 100000), false, undefined);
+		println("vrtest: binoculars spot " + hit["position"] + " from " + from + ", " + distance(from, hit["position"]) + " units away");
+	}
 }
 
 // vr_nade aim (with FakeHands=7): every weapon of the ring in the hand in turn, 4.5 s each.

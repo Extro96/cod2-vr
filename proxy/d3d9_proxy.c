@@ -215,6 +215,7 @@ static HRESULT STDMETHODCALLTYPE hk_ScPresent(IDirect3DSwapChain9 *sc, const REC
 // range 0 .. 0.2 (its RB_SetDepthRange 0x1003ec50, for entities with render flag 0x08 - the first-person weapon - sets the
 // viewport's MaxZ to 0.2 and calls SetViewport), so the viewport tells when that pass starts and ends.
 static int   g_mirrorGun, g_gunPass;
+static float g_hullMin, g_gunMax;   // (Proxy_SetHullDepth)
 static DWORD g_cullAsked = D3DCULL_CCW;   // what the renderer last set
 static IDirect3DDevice9 *g_cullDev;
 
@@ -232,13 +233,18 @@ static HRESULT STDMETHODCALLTYPE hk_SetRenderState(IDirect3DDevice9 *d, D3DRENDE
 
 static int g_gunInWorld;
 void Proxy_SetGunInWorld(int on) { g_gunInWorld = on; }
+void Proxy_SetHullDepth(float hullMin, float gunMax) { g_hullMin = hullMin; g_gunMax = gunMax; }
 
 static HRESULT STDMETHODCALLTYPE hk_SetViewport(IDirect3DDevice9 *d, const D3DVIEWPORT9 *vp)
 {
-    D3DVIEWPORT9 whole;
     int gun = vp && vp->MinZ == 0.0f && vp->MaxZ > 0.15f && vp->MaxZ < 0.25f;
+    D3DVIEWPORT9 own;
     HRESULT hr;
-    if (gun && g_gunInWorld) { whole = *vp; whole.MaxZ = 1.0f; vp = &whole; }
+    if (g_gunMax > 0 && vp && vp->MinZ == 0.0f && (gun || vp->MaxZ == 0.5f)) {
+        own = *vp;
+        if (gun) own.MaxZ = g_gunMax; else own.MinZ = g_hullMin;
+        vp = &own;
+    } else if (gun && g_gunInWorld) { own = *vp; own.MaxZ = 1.0f; vp = &own; }
     hr = o_SetViewport(d, vp);
     g_cullDev = d;
     if (gun != g_gunPass) {
@@ -480,10 +486,49 @@ static void Trigger(IDirect3DDevice9 *d)
     DrawMesh(d, src, STRIP_VERTS, ix, STRIP_TRIS, 0, 0);
 }
 
+// A surface of the view weapon drawn smaller, about its bone (the binoculars, for the eyes' distance). Its bone's matrices as in Copies.
+static int   g_scaleVerts;
+static float g_scale = 1;
+static const gunfront_t *g_fronts;
+void Proxy_SetScale(int verts, float scale, const gunfront_t *fronts) { g_scaleVerts = verts; g_scale = scale; g_fronts = fronts; }
+
+// A hollow part's front: the part once more, turned back to front and nearly flat on its own open edge. So its back closes it, whatever its outline.
+#define FRONT_FLAT 0.05f
+
+static HRESULT Scaled(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
+{
+    float was[11][4], c[11][4];
+    const gunfront_t *f;
+    HRESULT hr;
+    int r, j;
+    if (FAILED(IDirect3DDevice9_GetVertexShaderConstantF(d, 0, was[0], 11))) return o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    memcpy(c, was, sizeof(c));
+    for (r = 0; r < 11; r++) if (r != 7) for (j = 0; j < 3; j++) c[r][j] *= g_scale;
+    IDirect3DDevice9_SetVertexShaderConstantF(d, 0, c[0], 11);
+    o_SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE);   // the inner walls of its tubes too
+    hr = o_DrawIndexedPrimitive(d, type, base, minV, numV, start, prims);
+    for (f = g_fronts; f && f->tris && type == D3DPT_TRIANGLELIST && f->first + f->tris <= (int)prims; f++) {
+        if (f == g_fronts || f->x != f[-1].x) {
+            for (r = 0; r < 11; r++) if (r != 7) {
+                c[r][0] = -FRONT_FLAT * g_scale * was[r][0];
+                c[r][3] = was[r][3] + (1 + FRONT_FLAT) * f->x * g_scale * was[r][0];
+            }
+            IDirect3DDevice9_SetVertexShaderConstantF(d, 0, c[0], 11);
+        }
+        o_DrawIndexedPrimitive(d, type, base, minV, numV, start + 3 * f->first, f->tris);
+    }
+    o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
+    IDirect3DDevice9_SetVertexShaderConstantF(d, 0, was[0], 11);
+    return hr;
+}
+
+static int g_lensPass;
 static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, INT base, UINT minV, UINT numV, UINT start, UINT prims)
 {
     const int *n = g_gunPass ? g_twoSided : NULL;
     HRESULT hr;
+    if (g_lensPass && g_gunPass) return D3D_OK;
+    if (g_gunPass && g_scaleVerts && g_scaleVerts == (int)numV) return Scaled(d, type, base, minV, numV, start, prims);
     if (g_gunPass && g_trigger && g_trigger == (int)numV) Trigger(d);
     if (g_gunPass) MadeParts(d, (int)numV);
     if (g_gunPass && g_copies.verts && g_copies.verts == (int)numV) {
@@ -510,6 +555,8 @@ static HRESULT STDMETHODCALLTYPE hk_DrawIndexedPrimitive(IDirect3DDevice9 *d, D3
     o_SetRenderState(d, D3DRS_CULLMODE, g_mirrorGun ? FlipCull(g_cullAsked) : g_cullAsked);
     return hr;
 }
+
+void Proxy_SetLensPass(int on) { g_lensPass = on; }
 
 void Proxy_SetTwoSidedGun(const int *verts) { g_twoSided = verts; }
 

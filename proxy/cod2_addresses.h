@@ -33,6 +33,11 @@
 #define ADDR_CL_FinishMove_call    0x00409e27
 #define USERCMD_forwardmove        0x18         // signed char (CL_KeyMove 0x409688)
 #define USERCMD_rightmove          0x19
+#define USERCMD_buttons            0x04         // int
+// The aim button: set by the client too while the weapon state is 0x13 / 0x14, the binoculars up (0x4095d2). In the move (0x50bd17) it
+// gives pm_flags 0x100, the aimed walk, x 0.4 (0x508215). The binoculars stay up without it (0x4dd044 goes by the state).
+#define BUTTON_ADS                 0x1000
+#define PMF_PRONE                  0x1
 // The view weapon. CG_AddViewWeapon (0x4b6d80, the only reader of cg_gun_x/y/z besides their
 // registration: cvar_t* at 0xf569d4 / 0xf48b58 / 0xf56994) builds an entity on its stack -
 // axis[3][3] at +0x14 (forward, left, up), origin at +0x3c - from the view, cg_gun_* and the
@@ -41,6 +46,19 @@
 #define ADDR_CG_AddViewWeapon      0x004b6d80
 #define ADDR_CG_AddPlayerWeapon    0x004b69b0
 #define ADDR_CG_AddPlayerWeapon_call 0x004b6ecc   // the call in CG_AddViewWeapon (E8)
+// Neither draws anything in a vehicle (eFlags 0x20000) unless the weapon's state (ps+0xb4) is one of the binoculars', 0x11 .. 0x16. The
+// same test is in both: "test eax, 20000h / je drawn" (a9 00 00 02 00 74 18, drawn = the site + 0x1f), then the state is looked at. No jump
+// lands inside it. [Vehicles] Hands goes round it (hk_VehicleView*). The driver may have no weapon at all (ps->weapon 0), and without one
+// there is no model with arms: the binoculars' (pm_flags PMF_BINOCULARS -> 0x4dc660, the first weapon of type 3) is there on every map, so
+// that flag is set in cg.predictedPlayerState for the time of the two calls that build and draw the view weapon (VehicleArmsAsk):
+// its skeleton, every frame (0x4b6c80, EAX = ps, called at 0x4afcd2 and 0x4b0241), and CG_AddViewWeapon's whole (from 0x4b6d40, EBX = ps).
+#define ADDR_CG_ViewWeaponSkel          0x004b6c80
+#define ADDR_CG_ViewWeaponSkel_call1    0x004afcd2
+#define ADDR_CG_ViewWeaponSkel_call2    0x004b0241
+#define ADDR_CG_ViewWeapon              0x004b6d40
+#define ADDR_CG_ViewWeapon_call         0x004b026f
+#define ADDR_CG_AddViewWeapon_vehicle   0x004b6da0
+#define ADDR_CG_AddPlayerWeapon_vehicle 0x004b6a21
 #define VIEWENT_axis               0x14
 #define VIEWENT_origin             0x3c
 // CG_FireWeapon(cent, ?, kind): its error string "CG_FireWeapon: ent->weapon > BG_GetNumWeapons()" is at 0x580181
@@ -170,29 +188,30 @@
 // Turret_Fire 0x51ada0: the shot starts from that same tag_player, moved along ps.viewangles level with tag_flash. The use key
 // takes the gun (an entity of eType 8, contents 0x200004, its box -32 -32 0 .. 32 32 56) and leaves it again.
 #define EF_TURRET                  0x300
-#define EF_VEHICLE                 0x20000
 #define PS_OFS_delta_angles        0x54         // int[3], 65536 a turn
-#define PS_OFS_eFlags              0x7c
 #define PS_OFS_viewangles          0xc4         // float[3]
 #define PS_OFS_viewAngleClampBase  0xe8         // float[2]: pitch, yaw
 #define PS_OFS_viewAngleClampRange 0xf0         // float[2]
 #define PS_OFS_viewlocked_entNum   0x568
-#define ADDR_cg_entities           0x00f7eb80   // centity_t[], by entity number
 #define CENTITY_SIZE               0x184
 #define CENT_OFS_eFlags            0xb0
 #define ADDR_cg_predictedEntity    0x00f78ea8   // the player's own centity_t
 #define ADDR_clientDObjIndex       0x0077f480   // short[], by entity number: 0 = none
-#define ADDR_dobjs                 0x0074c200
-#define DOBJ_SIZE                  0x64
 #define ADDR_CG_DObjGetWorldTagPos 0x004abb20   // eax = the bone's name (script string), ecx = DObj; cdecl (centity, float out[3]); 1 = found
 #define ADDR_tag_aim               0x01c7f146   // script string ids (u16), registered at 0x506fe8 ..
-#define ADDR_tag_flash             0x01c7f14a
 #define ADDR_tag_player            0x01c7f166
 #define ADDR_CG_AddViewWeapon_turret 0x004b6d97 // test ah, 3 (ps.eFlags & EF_TURRET): no view weapon at a turret
 #define ADDR_Turret_BulletFire_call 0x0051af9f  // its call of Bullet_Fire (ebx = the turret's gentity)
 #define ADDR_Bullet_Fire           0x005312b0
 #define ADDR_Bullet_Fire_call      0x00531cf7
 #define MASK_SHOT                  0x0280e831
+// The shot of a launcher 0x531a40 (edi = weaponParms, ebx = the attacker's gentity, cdecl: the spread): fire_rocket 0x527810
+// from muzzleTrace at projectileSpeed (its mask 0x280e891), and the player is pushed back by 64 along it. Called for the
+// player's weapons at 0x531d30. The weaponParms (0x531b90) are the gun's angles and offset the client sent (gclient +0x8644,
+// +0x864c): from the hip the view's, while aimed (ps +0xb8 not 0) those of the flat game's view model.
+#define ADDR_Rocket_Fire           0x00531a40
+#define ADDR_Rocket_Fire_call      0x00531d30
+#define MASK_MISSILE               0x0280e891
 // The throw of a grenade 0x531990 (eax = weaponParms as above, the weapon's definition at +0x3c; cdecl: the thrower's
 // gentity, the weapon's index): velocity = forward * projectileSpeed, + projectileSpeedUp upwards, from muzzleTrace; then
 // the thrower's own velocity along it is added. The offhand throw calls it at 0x531d96 (0x531d12: a grenade as the weapon
@@ -343,6 +362,44 @@
 #define CG_OFFHAND_WEAPON_SELECT_SMOKE 107
 #define CG_PLAYER_COMPASS          84           // .. 88: the face, the back, the pointers, the soldiers, the tanks
 #define CG_PLAYER_COMPASS_TANKS    88
+#define CG_TANK_BODY_DIR           90           // the tank the player drives, seen from above: its hull, its barrel
+#define CG_TANK_BARREL_DIR         91
+
+// Vehicles (libya, 88ridge: the script's useby(level.player) on a "crusader_player"). While the player drives one: ps.eFlags
+// (+0x7c) has 0x20000 (0x40000: the hull carries the view, 0x4aeb60, gone while +gostand is held; 0x80000: linked to one he does
+// not drive; the fixed turrets are 0x300) and ps+0x568 is its entity (0x7ff none). The server (0x510d30) takes the usercmd's
+// forwardmove as the throttle along the hull, rightmove as its steering and +gostand as "turn the hull to the view"; the turret
+// (0x5102e0) goes at its own speed to the view's yaw and to what the view points at (0x5108e0: 10240 units, mask 0x280e891); its
+// gun fires (button 1 -> "turret_fire" -> the script's fireturret, 0x514260) from tag_flash towards that point (vehicle +0x1bc, found
+// again each server frame), at most 10 degrees off the barrel in yaw and in pitch each; with +0x19c set (the line from the hull to
+// the muzzle is blocked) along the barrel, from +0x198 units behind the muzzle. No view weapon is drawn (0x4b6d80) but the binoculars.
+#define GENT_OFS_vehicle           0x108        // its vehicle (0 = none)
+#define VEH_OFS_reload             0x184        // int, <= 0: its gun is loaded (the script's isTurretReady, 0x51494f)
+#define VEH_OFS_blockedBack        0x198        // float
+#define VEH_OFS_blocked            0x19c        // int
+#define PS_OFS_eFlags              0x7c
+#define PS_OFS_vehicle             0x568
+#define EF_VEHICLE                 0x20000
+#define EF_VEHICLE_RIDER           0x80000
+// CG_DObjGetWorldTag: eax = the bone's name (script string id), ecx = the entity's DObj; cdecl (centity, float out[3]: where it
+// is in the world); 0 = no such bone. It works the skeleton out. The DObjs: 0x74c200 + index * 100, the index of entity n: short [0x77f480 + n * 2].
+#define ADDR_CG_DObjGetWorldTag    0x004abb20
+#define ADDR_cg_entities           0x00f7eb80
+#define CENT_SIZE                  0x184
+#define CENT_OFS_lerpAngles        0x154        // the place at +0x148
+#define ADDR_dobjs                 0x0074c200
+#define DOBJ_SIZE                  100
+#define ADDR_cg_dobjIndex          0x0077f480
+#define ADDR_tag_flash             0x01c7f14a   // u16 script string ids
+#define ADDR_tag_body              0x01c7f16c
+#define ADDR_tag_barrel            0x01c7f170
+// A vehicle's sight, in the middle of the HUD (no arguments).
+#define ADDR_CG_DrawVehicleReticle 0x004bd000
+#define ADDR_CG_DrawVehicleReticle_call 0x004bd7ac
+// The script's getKeyBinding() asks 0x4cdb30 (cdecl: command, char out[2][0x80]: the two keys' names, returns how many) and makes
+// localized string references of them. Called at 0x4ecdaa there, and by the key binding text at 0x4cdbfe.
+#define ADDR_Key_GetBindingNames   0x004cdb30
+#define ADDR_Key_GetBindingNames_call 0x004ecdaa
 
 // refexport_t offsets (re + offset)
 #define RE_RegisterModel    0x008
@@ -391,7 +448,12 @@
 #define GFX_FE_viewParms           0x169f40
 #define GFX_VIEWPARMS_SIZE         0x14c        // org[3], axis[3][3], viewport x,y,w,h (+0x30), view matrix (+0x48),
                                                 // projection (+0x88), viewProj (+0xc8)
+#define VIEWPARMS_OFS_proj         0x88
 #define VIEWPARMS_OFS_viewProj     0xc8
+// The depth of an eye's view, by the entity's render flags (the backend's surface list, 0x1002f8d0): the world has the view's projection
+// (near plane r_znear, 4) in the range 0 .. 1; flag 0x10, the vehicle the player drives, the same in 0 .. 0.5; flag 8, the view weapon, the
+// projection with its [14] = - the near plane of its own (r_znear_depthhack, 0.1, 0x1003e6a0) in 0 .. 0.2 (0x1003ec50 sets the ranges).
+#define VIEWPARMS_OFS_gunNear      0x148
 #define GFX_r_viewOrgFwd           0x101d4d04   // R_RenderScene's copy of vieworg and viewaxis[0]
 #define GFX_cmdList                0x10366a38   // pointer to the frame's command buffer (used bytes at +0xc000)
 
