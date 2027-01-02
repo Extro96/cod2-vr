@@ -84,6 +84,7 @@ static struct {
     float hapShots;      // controller vibration on the player's shots, 0 = off .. 1
     int   crosshair;     // where the gun is aimed: 0 none, 1 cross, 2 dot, 3 circle, 4 circle + dot, 5 cross + dot
     float crossColor[3]; // its colour ([Controllers] CrosshairColor: a name or RRGGBB, as the CoD 1 mod's)
+    int   vehicleMarks;  // the marks of a vehicle's gun ([Vehicles] Marks, vehicle.h)
     float crossAlpha;    // its opacity 0.1 .. 1 (CrosshairOpacity)
     float crossSize;     // ... its size, degrees
     float objWatchWidth; // the objectives on the back of the off hand: width in metres
@@ -435,6 +436,7 @@ static void LoadConfig(void)
     cfg.vigTurn      = GetFloat("Comfort", "VignetteTurn", 45.0f);
     cfg.hapShots     = GetFloat("Controllers", "HapticsShots", GetFloat("Controllers", "Haptics", 0.6f));
     cfg.crosshair    = GetInt("Controllers", "Crosshair", 0);
+    cfg.vehicleMarks = GetInt("Vehicles", "Marks", 1);
     {
         static const struct { const char *name; float rgb[3]; } cols[] = {
             { "white", { 1.0f, 1.0f, 1.0f } }, { "red", { 1.0f, 0.15f, 0.12f } }, { "green", { 0.2f, 1.0f, 0.25f } },
@@ -1273,13 +1275,15 @@ static void ApplyEyePose(cod2_refdef_t *fd, const vr_pose_t *eye, const float or
 // the camera stops HEAD_WALL_GAP units before it.
 #define HEAD_WALL_GAP 4.0f
 static float WorldTrace(const float start[3], const float end[3], int passEnt, int mask, float normal[3], int *hit);
+static float TraceAll(const float start[3], const float end[3], const float mins[3], const float maxs[3], int passEnt, int mask,
+                      int models, float normal[3], int *hit, int *surf);
 
 static void UpdateHeadPush(const float org[3], const float axis[3][3])
 {
     float head[3], p[3], len, frac, keep;
     int i;
     g_headPush[0] = g_headPush[1] = g_headPush[2] = 0;
-    if (!cfg.headCollision || !cfg.positional) return;
+    if (!cfg.headCollision || !cfg.positional || VR_Vehicle()) return;   // (the soldier's eye is inside the tank)
     TrackingToWorld(g_head.pos, org, BodyYaw(axis[0]), head);
     for (i = 0; i < 3; i++) p[i] = head[i] - org[i];
     len = sqrtf(Dot(p, p));
@@ -1615,6 +1619,23 @@ static void AimProbe(BYTE *dobj, const vr_pose_t *gun, const float hand[3], cons
     g_aimDone++;
 }
 
+// No arm to lay the compass on: where the forearm would be, behind the free hand's controller. base = the view's origin.
+static void CompassOnHand(const float base[3], float body)
+{
+    vr_pose_t off;
+    float wrist[3], elbow[3], palm[3], eye[3], up[3], fw[3], side = Controls_DominantHand() ? -1.0f : 1.0f;
+    int i;
+    g_comp.on = 0;
+    if (!Controls_HandPose(1 - Controls_DominantHand(), &off)) return;
+    TrackingToWorld(off.pos, base, body, wrist);
+    RotateZ(off.axis[0], body, fw);
+    RotateZ(off.axis[1], body, palm);
+    for (i = 0; i < 3; i++) { palm[i] *= side; wrist[i] -= fw[i] * 0.08f * cfg.worldScale; elbow[i] = wrist[i] - fw[i] * 0.25f * cfg.worldScale; }
+    TrackingToWorld(g_head.pos, base, body, eye);
+    RotateZ(g_head.axis[2], body, up);
+    PlaceCompass(wrist, elbow, palm, eye, up);
+}
+
 static void KeepTubeMouth(BYTE *dobj, int weapon, const float org[3], const float ax[3][3], const float hand[3], const float hax[3][3]);
 
 // What the arms go by whatever the hand holds: the settings, the free hand's grip and fingers, the time since the last frame.
@@ -1861,18 +1882,7 @@ static void __cdecl FixViewWeapon(BYTE *ent, BYTE *ps)
         if (w > 0 && w < 256) Reload_SimDump(MEM(BYTE *, ADDR_weaponInfo + w * WEAPONINFO_SIZE), 1, &r);
     }
     else {
-        vr_pose_t off;
-        if (Controls_HandPose(1 - Controls_DominantHand(), &off)) {
-            // no arm to lay the compass on: where the forearm would be, behind the controller
-            float wrist[3], elbow[3], palm[3], eye[3], up[3], fw[3], side = Controls_DominantHand() ? -1.0f : 1.0f;
-            TrackingToWorld(off.pos, base, body, wrist);
-            RotateZ(off.axis[0], body, fw);
-            RotateZ(off.axis[1], body, palm);
-            for (i = 0; i < 3; i++) { palm[i] *= side; wrist[i] -= fw[i] * 0.08f * cfg.worldScale; elbow[i] = wrist[i] - fw[i] * 0.25f * cfg.worldScale; }
-            TrackingToWorld(g_head.pos, base, body, eye);
-            RotateZ(g_head.axis[2], body, up);
-            PlaceCompass(wrist, elbow, palm, eye, up);
-        }
+        CompassOnHand(base, body);
         if (gunIn == GUN_AWAY && Controls_GrenadeHand() < 0) org[2] -= 20000.0f;   // no arms: nothing to see
     }
     if (r.showRounds) RoundsCue(r.roundsAt, r.eye, r.inGun, r.onBelt, r.roundsSize);
@@ -1989,6 +1999,7 @@ static const char *__cdecl LocalizeOverride(const char *ref)
     int i;
     if (g_mode != MODE_VR || !ref) return NULL;
     if (*ref == '@') ref++;
+    if (Controls_HintText(ref)) return Controls_HintText(ref);
     for (i = 0; i < (int)(sizeof(over) / sizeof(over[0])); i++)
         if (!_stricmp(ref, over[i].ref)) return over[i].text;
     return NULL;
@@ -2747,6 +2758,13 @@ static void __cdecl OnFireWeapon(const BYTE *cent)
     const BYTE *snap = MEM(const BYTE *, ADDR_cg_snap);
     static int logged;
     if (g_mode != MODE_VR || !cent || !snap || cfg.hapShots <= 0) return;
+    if (VR_Vehicle() && MEM(WORD, cent + CENT_OFS_number) == VR_Vehicle()) {
+        // the tank's gun: the whole of it shakes
+        XR_Haptic(0, min(1.0f, cfg.hapShots * 1.5f), 160);
+        XR_Haptic(1, min(1.0f, cfg.hapShots * 1.5f), 160);
+        if (cfg.fakeHmd) Log("vehicle: its gun fired");
+        return;
+    }
     if (MEM(WORD, cent + CENT_OFS_number) != (WORD)MEM(int, snap + SNAP_OFS_clientNum)) return;
     XR_Haptic(Controls_DominantHand(), cfg.hapShots, 45);
     if (!logged) { logged = 1; Log("shot: the gun hand vibrates (HapticsShots %.2f)", cfg.hapShots); }
@@ -2885,6 +2903,8 @@ static void RenderStereo(cod2_refdef_t *fd)
 
 static void UpdateRoomScale(const float org[3], const float fwd[3]);
 static int g_ladderMove;   // (Movement, below)
+#define VEHICLE_CONVERGE 150.0f   // metres: a tank's targets are far, the hand's line and the eye's meet there
+static void VehicleFrame(void);
 
 static void __cdecl hk_RenderScene(cod2_refdef_t *fd)
 {
@@ -2909,6 +2929,7 @@ static void __cdecl hk_RenderScene(cod2_refdef_t *fd)
         if (g_mode == MODE_VR && !g_pitchSampled) { SamplePitchOffset(fd); g_pitchSampled = 1; }
         UpdateViewLock(fd->viewaxis[0]);
         UpdateRoomScale(raw, fd->viewaxis[0]);
+        VehicleFrame();
         RenderStereo(fd);
         memcpy(fd->vieworg, raw, sizeof(raw));
     }
@@ -2966,7 +2987,7 @@ int VR_ScopedWeapon(void)
     const BYTE *d;
     const char *ov;
     int w;
-    if (g_mode != MODE_VR || !InLevel() || BinocularsUp()) return 0;
+    if (g_mode != MODE_VR || !InLevel() || BinocularsUp() || VR_Vehicle()) return 0;
     __try {
         w = ViewWeaponIndex();
         if (w <= 0 || w > MEM(int, ADDR_bg_numWeapons)) return 0;
@@ -3046,7 +3067,7 @@ static void UpdateViewAngles(void)
         hand = g_aimHand;   // not a change of the aim's source
     } else if (hand) {
         float p[3];
-        for (i = 0; i < 3; i++) p[i] = gun.pos[i] + gun.axis[0][i] * cfg.converge;
+        for (i = 0; i < 3; i++) p[i] = gun.pos[i] + gun.axis[0][i] * (VR_Vehicle() ? VEHICLE_CONVERGE : cfg.converge);
         TrackingRel(p, dir);
     } else {
         for (i = 0; i < 3; i++) dir[i] = g_head.axis[0][i];
@@ -3069,8 +3090,20 @@ static void UpdateViewAngles(void)
         g_aimHand = hand;
     }
     if (!cfg.headAim) return;
-    va[YAW] += AngleNormalize180(yaw - g_aimYawPrev);
-    g_aimYawPrev = yaw;
+    if (!VR_Vehicle()) {
+        va[YAW] += AngleNormalize180(yaw - g_aimYawPrev);
+        g_aimYawPrev = yaw;
+    } else {
+        // the game keeps its angles as 1/65536ths of a turn: whole ones go in, and what is left over waits for the next frames (at a high
+        // frame rate a slow motion is less than one of them per frame: it was lost, and in a tank the body turned away from the aim bit by bit)
+        const float unit = 360.0f / 65536.0f;
+        float n = floorf(AngleNormalize180(yaw - g_aimYawPrev) / unit + 0.5f), at;
+        if (n != 0) {
+            at = floorf(fabsf(va[YAW]) / unit + 0.25f) * (va[YAW] < 0 ? -1.0f : 1.0f) + n;
+            va[YAW] = (at + (at < 0 ? -0.25f : 0.25f)) * unit;
+            g_aimYawPrev = AngleNormalize180(g_aimYawPrev + n * unit);
+        }
+    }
     if (g_pitchOffsetInit) va[PITCH] = pitch - g_pitchOffset;
 }
 
@@ -3569,6 +3602,15 @@ static void UpdateVignette(float dt)
     static int havePrev;
     float speed = 0, target = 0, tau, stick = Controls_MoveAmount(), turnRate = Controls_TurnRate();
     if (!g_lastWorld) havePrev = 0;   // menus and loading screens: no motion
+    {
+        // a tank's hull turning carries the view along: as the turn stick's turning
+        static float bodyWas, rate;
+        float body = BodyYaw(g_lastViewFwd), d = fabsf(AngleNormalize180(body - bodyWas));
+        if (!VR_Vehicle() || !havePrev || d > 15.0f) d = 0;   // (a snap turn is no turning)
+        if (dt > 0) rate += (d / dt - rate) * (1.0f - expf(-dt / 0.15f));
+        bodyWas = body;
+        if (rate > turnRate) turnRate = rate;
+    }
     if (havePrev && dt > 0) {
         float dx = g_lastViewOrg[0] - prev[0], dy = g_lastViewOrg[1] - prev[1];
         speed = sqrtf(dx * dx + dy * dy) / dt;
@@ -3632,7 +3674,7 @@ static void UpdatePhysicalCrouch(void)
 {
     static int crouched, owned;
     float drop = g_ref[2] - g_head.pos[2];
-    if (!cfg.physCrouch || !cfg.positional || !g_lastWorld || MenuActive() || !g_startCentred) {   // no standing height before that
+    if (!cfg.physCrouch || !cfg.positional || !g_lastWorld || MenuActive() || !g_startCentred || VR_Vehicle()) {   // no standing height before that
         crouched = 0;
         return;
     }
@@ -3664,6 +3706,8 @@ static void SetCrouchCorrection(const float *vieworg)
     g_crouchCorr = c;
 }
 
+#include "vehicle.h"
+
 // The crosshair. With the shots leaving the muzzle along the barrel (FireFromGun) it sits where that line meets the first
 // thing it would hit (traced as the shot is, MASK_SHOT, from the muzzle): a mark at a fixed distance on the barrel's line
 // is seen from the eye, which is above that line, higher than a hit farther away (the shots looked low) and lower than a
@@ -3675,6 +3719,7 @@ static void UpdateCrosshair(void)
     vr_pose_t gun;
     float c[3], right[3], o[3], dist = cfg.converge, seen[3];
     int i;
+    if (VR_Vehicle()) { VehicleMarks(); return; }
     if (!cfg.crosshair || !g_lastWorld || MenuActive() || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun) || BinocularsUp() || g_scopeDrawn) return;
     for (i = 0; i < 3; i++) col[i] = cfg.crossColor[i] * cfg.crossAlpha;
     col[3] = cfg.crossAlpha;
@@ -3733,9 +3778,10 @@ static void WorldToTracking(const float w[3], float body, float out[3])
 // hit (the entity, ENTITYNUM_WORLD for the map) when asked for. For the grenade line, head collision, teleport
 // and ladders.
 // ---------------------------------------------------------------------------
-// A box (mins / maxs around the point, NULL = a point); surf = the surface flags of what it hit.
-static float TraceBox(const float start[3], const float end[3], const float mins[3], const float maxs[3], int passEnt, int mask,
-                      float normal[3], int *hit, int *surf)
+// A box (mins / maxs around the point, NULL = a point); surf = the surface flags of what it hit; models = also the map's
+// models and the real shape of the entities (tanks), as the game's own bullets and its tank's aim ask for.
+static float TraceAll(const float start[3], const float end[3], const float mins[3], const float maxs[3], int passEnt, int mask,
+                      int models, float normal[3], int *hit, int *surf)
 {
     static const float zero[3] = { 0, 0, 0 };
     BYTE tr[64];
@@ -3745,9 +3791,9 @@ static float TraceBox(const float start[3], const float end[3], const float mins
     memset(tr, 0, sizeof(tr));
     __try {
         __asm {
+            push models
             push 0
-            push 0
-            push 0
+            push models
             push mask
             push passEnt
             push mx             // maxs
@@ -3767,6 +3813,12 @@ static float TraceBox(const float start[3], const float end[3], const float mins
     if (hit) *hit = MEM(WORD, tr + 0x1c);
     if (surf) *surf = MEM(int, tr + 0x10);
     return MEM(float, tr);
+}
+
+static float TraceBox(const float start[3], const float end[3], const float mins[3], const float maxs[3], int passEnt, int mask,
+                      float normal[3], int *hit, int *surf)
+{
+    return TraceAll(start, end, mins, maxs, passEnt, mask, 0, normal, hit, surf);
 }
 
 float VR_TraceItem(const float start[3], const float end[3], float half, float normal[3])
@@ -3913,7 +3965,7 @@ static void SwingMelee(float dt)
     vr_pose_t gun;
     DWORD now = GetTickCount();
     int i, j, k, nearEnt = 0;
-    if (cfg.meleeSpeed <= 0 || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun) ||
+    if (cfg.meleeSpeed <= 0 || VR_Vehicle() || !g_lastWorld || MenuActive() || !InLevel() || dt <= 0 || Controls_GunIn() >= GUN_AWAY || !GunPose(&gun) ||
         Controls_GrenadeHand() == Controls_DominantHand() || Reload_Open()) { prevValid = 0; return; }   // (a grenade in that hand: a throw is no blow)
     body = BodyYaw(g_lastViewFwd);
     for (k = 0; k < SWING_POINTS; k++) {
@@ -4182,7 +4234,7 @@ static void UpdateTeleport(float dt)
     float mx, my, *me;
     int hand, active;
     BYTE *cl = PlayerClient();
-    active = cfg.moveMode != MOVE_CONTINUOUS && cl && g_lastWorld && !MenuActive() && !g_ladderMove && !g_deathFrame &&
+    active = cfg.moveMode != MOVE_CONTINUOUS && cl && g_lastWorld && !MenuActive() && !g_ladderMove && !g_deathFrame && !VR_Vehicle() &&
              Controls_MoveStick(&mx, &my, &hand);
     g_tpOwnsStick = active || g_tpState != TP_IDLE;
     if (!active && g_tpState == TP_IDLE) { g_tpAiming = 0; g_tpFade = 0; return; }
@@ -4274,7 +4326,7 @@ static void UpdateLadder(void)
     float mx = 0, my = 0;
     int hand, on = 0, ahead = 0;
     BYTE *cl = PlayerClient();
-    if (!cl || !g_lastWorld || MenuActive()) { g_ladderMove = 0; return; }
+    if (!cl || !g_lastWorld || MenuActive() || VR_Vehicle()) { g_ladderMove = 0; return; }
     __try {
         on = (MEM(int, cl + PS_OFS_pmFlags) & PMF_LADDER) != 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -4298,7 +4350,7 @@ static void UpdateRoomScale(const float org[3], const float fwd[3])
     float body = BodyYaw(fwd), c[3], d[3], dl[3], len;
     int i;
     g_roomF = g_roomR = 0;
-    if (!cfg.roomScale || !cfg.positional || g_mode != MODE_VR || !InLevel()) { g_roomOrgValid = 0; return; }
+    if (!cfg.roomScale || !cfg.positional || g_mode != MODE_VR || !InLevel() || VR_Vehicle()) { g_roomOrgValid = 0; return; }
     if (Controls_MoveAmount() > 0.15f || g_tpState != TP_IDLE || g_ladderMove) { g_roomOrgValid = 0; return; }
     if (g_roomOrgValid) {
         for (i = 0; i < 2; i++) d[i] = org[i] - g_roomOrg[i];
@@ -4699,6 +4751,7 @@ static void SimShot(void)
         next = GetTickCount() + g_eyeShots;
         _snprintf(path, sizeof(path), "%s.%d.hud.bmp", g_userIni, n);
         if (g_hudSurf) SaveSurface(g_hudSurf, g_hudW, g_hudH, path);
+        if (g_fakeHands == 20 || g_fakeHands == 21) Log("picture %d", n);
     } else if (n >= SIM_SHOTS || Reload_SimTime() < g_simShots[n]) return;
     _snprintf(path, sizeof(path), "%s.%d.bmp", g_userIni, run * 100 + n);
     SaveSurface(g_eyeSurf[0], g_eyeW, g_eyeH, path);
@@ -4951,6 +5004,7 @@ static void AfterPresentWork(void)
         UpdatePhysicalCrouch();
         UpdateViewAngles();
     } else if (g_targetsVR == 2 && g_lastWorld && InLevel() && (g_fakeHands == 9 || g_fakeHands == 15 || Reload_SimAims())) UpdateViewAngles();   // the binoculars, the Panzerschreck: aimed as they point
+    if (g_targetsVR == 2 && (g_fakeHands == 20 || g_fakeHands == 21) && g_lastWorld && InLevel()) { UpdateViewAngles(); VehicleMarks(); }   // the scripted tank
 }
 
 void VR_BeforePresent(void) { RunOnBigStack(BeforePresentWork); }
@@ -5077,6 +5131,10 @@ static int InstallHooks(void)
     // the pieces of the game's HUD (compass.h; the same)
     if (MEM(BYTE, ADDR_CG_OwnerDraw_call) == 0xE8 && ADDR_CG_OwnerDraw_call + 5 + MEM(DWORD, ADDR_CG_OwnerDraw_call + 1) != (DWORD)hk_OwnerDraw)
         PatchCall(ADDR_CG_OwnerDraw_call, ADDR_CG_OwnerDraw, hk_OwnerDraw);
+    // a vehicle's sight in the middle of the HUD (the same)
+    if (MEM(BYTE, ADDR_CG_DrawVehicleReticle_call) == 0xE8 &&
+        ADDR_CG_DrawVehicleReticle_call + 5 + MEM(DWORD, ADDR_CG_DrawVehicleReticle_call + 1) != (DWORD)hk_VehicleReticle)
+        PatchCall(ADDR_CG_DrawVehicleReticle_call, ADDR_CG_DrawVehicleReticle, hk_VehicleReticle);
     // weapons picked up (the same)
     if (MEM(BYTE, ADDR_Pickup_Weapon_call) == 0xE8 && ADDR_Pickup_Weapon_call + 5 + MEM(DWORD, ADDR_Pickup_Weapon_call + 1) != (DWORD)hk_PickupWeapon)
         PatchCall(ADDR_Pickup_Weapon_call, ADDR_Pickup_Weapon, hk_PickupWeapon);

@@ -40,6 +40,7 @@ void Controls_SkipCinematic(void);        // the flat game's skip of a movie (th
 void Controls_ScreenPress(void);          // a press on a loading screen / video: a click and Enter (it goes on)
 void Controls_Command(const char *text);   // a console command line ("lowerstance\n")
 int  Controls_StanceChanged(void);         // a button changed the stance since the last call
+const char *Controls_HintText(const char *ref);   // the text of a reference made by the script's getKeyBinding(), NULL = not one
 int  Controls_Active(void);   // the controllers answer this frame (the headset is on, the game has the focus)
 void Controls_SetHead(const vr_pose_t *head);   // this frame's head, for the body zones and the watch gesture
 // The objectives are up (+scores held): their screen on the back of the off hand. 0 = not up / hand busy.

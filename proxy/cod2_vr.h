@@ -51,6 +51,8 @@ typedef struct { int first, tris; float x; } gunfront_t;   // some triangles of 
 void Proxy_SetScale(int verts, float scale, const gunfront_t *fronts);   // the gun's surface with so many vertices drawn at this size, about its bone, its hollow parts closed (tris 0 at the end); verts 0 = none
 void Proxy_SetLensPass(int on);   // the scope's picture is being drawn: without the view weapon
 void Proxy_SetMirrorGun(int on);   // d3d9_proxy.c: the view weapon is drawn mirrored this frame (its cull mode flipped)
+int  VR_Vehicle(void);           // the entity of the vehicle the player drives (a tank), 0 = on foot (vehicle.h)
+float VR_BodyYaw(void);         // the way the soldier's body faces in the world, degrees (vehicle.h)
 float VR_MoveYawOffset(void);    // degrees from the aim's yaw to the head's: the stick walks where you look
 int VR_FakeAim(float hand[3]);         // controls.c, tests: where the gun hand is with the left eye on the sights; 0 = one hand, 1 = both
 int VR_UsableNear(const float at[3]);

@@ -329,6 +329,41 @@
 #define CG_PLAYER_COMPASS          84           // .. 88: the face, the back, the pointers, the soldiers, the tanks
 #define CG_PLAYER_COMPASS_TANKS    88
 
+// Vehicles (libya, 88ridge: the script's useby(level.player) on a "crusader_player"). While the player drives one: ps.eFlags
+// (+0x7c) has 0x20000 (0x40000: the hull carries the view, 0x4aeb60, gone while +gostand is held; 0x80000: linked to one he does
+// not drive; the fixed turrets are 0x300) and ps+0x568 is its entity (0x7ff none). The server (0x510d30) takes the usercmd's
+// forwardmove as the throttle along the hull, rightmove as its steering and +gostand as "turn the hull to the view"; the turret
+// (0x5102e0) goes at its own speed to the view's yaw and to what the view points at (0x5108e0: 10240 units, mask 0x280e891); its
+// gun fires (button 1 -> "turret_fire" -> the script's fireturret, 0x514260) from tag_flash towards that point (vehicle +0x1bc, found
+// again each server frame), at most 10 degrees off the barrel in yaw and in pitch each; with +0x19c set (the line from the hull to
+// the muzzle is blocked) along the barrel, from +0x198 units behind the muzzle. No view weapon is drawn (0x4b6d80) but the binoculars.
+#define GENT_OFS_vehicle           0x108        // its vehicle (0 = none)
+#define VEH_OFS_blockedBack        0x198        // float
+#define VEH_OFS_blocked            0x19c        // int
+#define PS_OFS_eFlags              0x7c
+#define PS_OFS_vehicle             0x568
+#define EF_VEHICLE                 0x20000
+#define EF_VEHICLE_RIDER           0x80000
+// CG_DObjGetWorldTag: eax = the bone's name (script string id), ecx = the entity's DObj; cdecl (centity, float out[3]: where it
+// is in the world); 0 = no such bone. It works the skeleton out. The DObjs: 0x74c200 + index * 100, the index of entity n: short [0x77f480 + n * 2].
+#define ADDR_CG_DObjGetWorldTag    0x004abb20
+#define ADDR_cg_entities           0x00f7eb80
+#define CENT_SIZE                  0x184
+#define CENT_OFS_lerpAngles        0x154        // the place at +0x148
+#define ADDR_dobjs                 0x0074c200
+#define DOBJ_SIZE                  100
+#define ADDR_cg_dobjIndex          0x0077f480
+#define ADDR_tag_flash             0x01c7f14a   // u16 script string ids
+#define ADDR_tag_body              0x01c7f16c
+#define ADDR_tag_barrel            0x01c7f170
+// A vehicle's sight, in the middle of the HUD (no arguments).
+#define ADDR_CG_DrawVehicleReticle 0x004bd000
+#define ADDR_CG_DrawVehicleReticle_call 0x004bd7ac
+// The script's getKeyBinding() asks 0x4cdb30 (cdecl: command, char out[2][0x80]: the two keys' names, returns how many) and makes
+// localized string references of them. Called at 0x4ecdaa there, and by the key binding text at 0x4cdbfe.
+#define ADDR_Key_GetBindingNames   0x004cdb30
+#define ADDR_Key_GetBindingNames_call 0x004ecdaa
+
 // refexport_t offsets (re + offset)
 #define RE_RegisterModel    0x008
 #define RE_RegisterShader   0x010   // (name, ...): 80 callers

@@ -217,7 +217,7 @@ static float HandsApart(const vr_pose_t *a, const vr_pose_t *b)
 }
 
 // The free hand belongs to a manual reload. Not while a hand has a grenade: its throw and its pin come first.
-static int ReloadHand(void) { return g_grenadeHand < 0 && Reload_WantsOffHand(); }
+static int ReloadHand(void) { return g_grenadeHand < 0 && !VR_Vehicle() && Reload_WantsOffHand(); }
 
 // From the gun hand's controller to the point of the barrel's line the off hand holds.
 static void HoldLine(const vr_pose_t *d, const vr_pose_t *o, float f[3])
@@ -279,7 +279,7 @@ static void HoldGun(int dom, int off, float dt)
     // a grenade in the gun hand: there is no gun to hold (the other hand's grip is on the pin)
     if (g_grenadeHand == dom) { g_twoHand = g_support = 0; g_offGripWas = gripDown; }
     // taken at the press only: a grip pressed away from the gun is the off hand's own button (melee)
-    if (!ccfg.twoHanded || !g_in.handValid[off] || !gripDown || ReloadHand()) g_twoHand = g_support = 0;
+    if (!ccfg.twoHanded || VR_Vehicle() || !g_in.handValid[off] || !gripDown || ReloadHand()) g_twoHand = g_support = 0;
     else if (stay && !g_twoHand && !g_support && HoldMag(d, o)) ;
     else if (!g_offGripWas && !g_twoHand && !g_support && Reload_MagInReach() && HoldMag(d, o)) XR_Haptic(off, 0.4f, 30);
     else if (!g_offGripWas && !g_twoHand && !g_support && HandsApart(d, o) < SUPPORT_REACH) {
@@ -375,7 +375,7 @@ static void   GunTo(int where, const char *why);
 
 // [Controllers] GripHolds: the hands are empty until one takes a gun, and it has it only while its grip is closed. (the scenes of
 // the reload's simulation are written for a gun that stays in the hand)
-static int Holds(void) { return ccfg.gripHolds && !Reload_SimOn(); }
+static int Holds(void) { return ccfg.gripHolds && !Reload_SimOn() && !VR_Vehicle(); }   // (driving, the hand aims open or closed)
 
 void Controls_GunDrawn(void)
 {
@@ -521,7 +521,7 @@ int Controls_GunFell(void) { int f = g_gunFell; g_gunFell = 0; return f; }
 static int Toss(int h, float held)
 {
     float v[3];
-    if (!ccfg.throwGun || !ccfg.freeGunHand || Reload_SimOn() || held <= 0 || (!Holds() && held < TOSS_HELD) || g_grenadeHand >= 0 || g_gripUseHand == h || Reload_HandBusy()) return 0;
+    if (!ccfg.throwGun || !ccfg.freeGunHand || Reload_SimOn() || held <= 0 || (!Holds() && held < TOSS_HELD) || g_grenadeHand >= 0 || g_gripUseHand == h || Reload_HandBusy() || VR_Vehicle()) return 0;
     if ((MEM(int, ADDR_cls_keyCatchers) & KEYCATCH_UI) || GetTickCount() - g_drawnAt > 200) return 0;   // (a turret, a vehicle: no gun in the hands)
     if (VR_BinocHand() >= 0 || g_zoneGrip[h] == ZA_BINOC) return 0;   // it opens to put the binoculars away
     ThrowVelocity(h, v);
@@ -627,6 +627,11 @@ static void UpdateGunPose(int dom, int off, float dt)
         if (!g_in.handValid[i]) continue;
         if (g_in.grip[i] > (g_closedT[i] > 0 ? 0.35f : 0.65f)) g_closedT[i] += dt > 0 ? dt : 1e-4f;
         else { opened[i] = g_closedT[i]; g_closedT[i] = 0; }
+    }
+    if (VR_Vehicle()) {   // the hand aims the vehicle's gun, its grip closed or not: the usual hand, as no hand has a weapon
+        if (g_gunIn != GUN_DOM) GunTo(GUN_DOM, "in a vehicle");
+        g_unseen = 1;     // on foot again: in no hand
+        if (g_gunRight != ccfg.rightHanded) Controls_SetGunHand(ccfg.rightHanded, "in a vehicle");
     }
     if (Holds() && !ps) { GunTo(GUN_AWAY, "no level: the hands are empty"); g_notDrawn = 0; }
     else if (g_gunIn != GUN_DOM) {
@@ -848,9 +853,10 @@ static void RunCommand(const char *bind, int down)
         if (GetTickCount() - told > 1000) { told = GetTickCount(); Log("gun: %s, the gun hand is not on it", bind); }
         return;
     }
+    if (down && VR_Vehicle() && (strstr(bind, "stance") || strstr(bind, "prone") || strstr(bind, "crouch"))) return;   // the driver has none
     if (down && g_gunIn == GUN_AIR && (!_stricmp(bind, "+frag") || !_stricmp(bind, "+smoke"))) return;   // the grenade would be drawn in the gun's place
-    if ((!_stricmp(bind, "+reload") || !_stricmp(bind, "+usereload")) && (g_grenadeHand < 0 || !down) && Reload_Button(down)) return;   // by hand (reload.c)
-    if (!_stricmp(bind, "+attack") && (g_grenadeHand < 0 || !down) && Reload_Trigger(down)) return;   // the slide let go, no shot
+    if (!VR_Vehicle() && (!_stricmp(bind, "+reload") || !_stricmp(bind, "+usereload")) && (g_grenadeHand < 0 || !down) && Reload_Button(down)) return;   // by hand (reload.c)
+    if (!VR_Vehicle() && !_stricmp(bind, "+attack") && (g_grenadeHand < 0 || !down) && Reload_Trigger(down)) return;   // the slide let go, no shot
     if (!_stricmp(bind, "+scores")) g_scoresHeld = down;
     if (!_strnicmp(bind, "vr:", 3)) {   // the mod's own commands; turning is done by the stick code
         if (down && !TurnOf(bind)) VR_Command(bind + 3);
@@ -983,7 +989,7 @@ static void UpdateAutoAds(const vr_pose_t *head)
 {
     float d[3], dist, c;
     int i, on = 0;
-    if (ccfg.autoAds && !VR_ScopeLens() && VR_BinocHand() < 0 && g_gunValid && head && g_gunIn < GUN_AWAY) {
+    if (ccfg.autoAds && !VR_Vehicle() && !VR_ScopeLens() && VR_BinocHand() < 0 && g_gunValid && head && g_gunIn < GUN_AWAY) {
         for (i = 0; i < 3; i++) d[i] = g_gun.pos[i] - head->pos[i];
         dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         c = g_gun.axis[0][0] * head->axis[0][0] + g_gun.axis[0][1] * head->axis[0][1] + g_gun.axis[0][2] * head->axis[0][2];
@@ -1411,7 +1417,11 @@ static int HandZone(int h)
     return ZONE_NONE;
 }
 
-static int ZoneAction(int zone) { return zone == ZONE_NONE ? ZA_NONE : ccfg.zoneAct[zone - 1]; }
+static int ZoneAction(int zone)
+{
+    int act = zone == ZONE_NONE ? ZA_NONE : ccfg.zoneAct[zone - 1];
+    return act != ZA_BINOC && VR_Vehicle() ? ZA_NONE : act;   // driving, the binoculars are all there is to take
+}
 
 // A hand took a weapon at a shoulder ([Holsters] TakeByHand): it keeps it and becomes the one that fires. The weapon held by
 // the other hand until then is put away first, in that hand: the new one is in the hand as it becomes the weapon in use
@@ -1934,6 +1944,64 @@ static void FakeThrows(vr_input_t *in, int dom)
     }
 }
 
+// FakeHands=20: a tank driven (libya): still, forward, the gun hand turned aside, steering, +gostand held, shots, backwards;
+// from the moment the player drives it, over and over. 21: the tank stays still and shoots at the targets of the tank's test map
+// (char.gsc), a little lower each time, to compare where the shells land with the mark.
+static void FakeTank(vr_input_t *in, int dom)
+{
+    // seconds (the end), the move stick (forward, right), the gun hand turned to the left and up (degrees), A, the trigger pulled now and then
+    static const struct { float t, f, r, yaw, up; int a, fire; } way[] = {
+        { 6, 0, 0, 0, 0, 0, 0 }, { 12, 1, 0, 0, 0, 0, 0 }, { 18, 1, 0, 60, 0, 0, 0 }, { 24, 1, 1, 60, 0, 0, 0 }, { 30, 0, 0, 60, 0, 1, 0 },
+        { 40, 0, 0, -30, 2, 0, 1 }, { 46, -1, 0, 0, 0, 0, 0 },
+    };
+    static double start;
+    static int was = -1;
+    const int steps = sizeof(way) / sizeof(way[0]);
+    vr_pose_t *g = &in->hand[dom], *o = &in->hand[1 - dom];
+    float t, yaw, up, s = dom ? -1.0f : 1.0f;
+    int i, k;
+    memset(in, 0, sizeof(*in));
+    in->active = in->handValid[0] = in->handValid[1] = 1;
+    for (i = 0; i < 3; i++) g->axis[i][i] = o->axis[i][i] = 1;
+    g->pos[0] = 0.40f; g->pos[1] = 0.15f * s; g->pos[2] = -0.20f;
+    // the free forearm across the chest, its inner side to the eyes (the compass)
+    o->pos[0] = 0.38f; o->pos[1] = -0.02f * s; o->pos[2] = -0.05f;
+    memset(o->axis, 0, sizeof(o->axis));
+    o->axis[0][1] = s; o->axis[2][0] = 0.6f; o->axis[2][2] = 0.8f;
+    Cross3(o->axis[2], o->axis[0], o->axis[1]);
+    if (!VR_Vehicle()) { start = 0; return; }
+    if (!start) start = Seconds();
+    t = fmodf((float)(Seconds() - start), way[steps - 1].t);
+    for (k = 0; k < steps - 1 && t > way[k].t; k++) ;
+    if (k != was && g_fakeHands == 20) { was = k; Log("fake tank: step %d, stick %.0f %.0f, hand %.0f deg left, %.0f up, A %d, trigger %d", k, way[k].f, way[k].r, way[k].yaw, way[k].up, way[k].a, way[k].fire); }
+    yaw = way[k].yaw * 0.0174533f; up = way[k].up * 0.0174533f;
+    g->axis[0][0] = cosf(yaw) * cosf(up); g->axis[0][1] = sinf(yaw) * cosf(up); g->axis[0][2] = sinf(up);
+    g->axis[1][0] = -sinf(yaw); g->axis[1][1] = cosf(yaw); g->axis[1][2] = 0;
+    Cross3(g->axis[0], g->axis[1], g->axis[2]);
+    in->stick[MoveHand()][1] = way[k].f;
+    in->stick[MoveHand()][0] = way[k].r;
+    if (way[k].a) in->buttons |= VRB_A;
+    in->trigger[dom] = way[k].fire && fmodf(t, 2.0f) < 0.3f ? 1.0f : 0.0f;
+    if (g_fakeHands == 21) {
+        // the targets seen from the start: to the left in the world (degrees; the body turns a little at each shot), then the first shot's
+        // height and the step down
+        static const struct { float yaw, up, step; } at[] = { { 0, -3.6f, 0.2f }, { 20.7f, -0.9f, 0.12f }, { 11.0f, -1.2f, 0.07f } };
+        static int shot = -1;
+        int n;
+        t = (float)(Seconds() - start) - 20.0f;   // the targets come and the words on the screen pass
+        n = t < 0 ? 0 : (int)(t / 4.0f);
+        k = n / 8 % 3;
+        yaw = (at[k].yaw - VR_BodyYaw()) * 0.0174533f; up = (at[k].up - at[k].step * (n % 8)) * 0.0174533f;
+        g->axis[0][0] = cosf(yaw) * cosf(up); g->axis[0][1] = sinf(yaw) * cosf(up); g->axis[0][2] = sinf(up);
+        g->axis[1][0] = -sinf(yaw); g->axis[1][1] = cosf(yaw); g->axis[1][2] = 0;
+        Cross3(g->axis[0], g->axis[1], g->axis[2]);
+        memset(in->stick, 0, sizeof(in->stick));
+        in->buttons = 0;
+        in->trigger[dom] = t > 0 && fmodf(t, 4.0f) > 3.0f && fmodf(t, 4.0f) < 3.3f ? 1.0f : 0.0f;
+        if (in->trigger[dom] > 0 && shot != n) { shot = n; Log("fake tank: shot %d, hand %.1f deg left, %.2f up", n, at[k].yaw, at[k].up - at[k].step * (n % 8)); }
+    }
+}
+
 // FakeHands=10: weapons taken at the shoulders by either hand, a shot after each: the hand that took it has to fire.
 // A step each: the hand, the shoulder (1 right, 2 left, 0 none), the hand whose trigger is pressed, and 1 = the gun put on the
 // back before (the free hand takes the handguard, then both let go).
@@ -2255,6 +2323,7 @@ void Controls_Frame(float dt, const vr_pose_t *menuScreen, float w, float h)
     else if (g_fakeHands == 4) FakeGrips(&g_in, dom);
     else if (g_fakeHands == 8) FakeInput(&g_in, dom);
     else if (g_fakeHands == 7) FakeAim(&g_in, dom);
+    else if (g_fakeHands == 20 || g_fakeHands == 21) FakeTank(&g_in, dom);
     else if (g_fakeHands == 9) FakeBinoc(&g_in, dom);
     else if (g_fakeHands == 13) FakeToss(&g_in);
     else if (g_fakeHands == 14) FakeHold(&g_in);
@@ -2473,11 +2542,11 @@ static int __cdecl KeyBindingText(const char *cmd, char *out)
                 _snprintf(text + len, sizeof(text) - len, "%s%c + %c", n ? " or " : "", faces[m], faces[f]);
                 n++;
             }
-    if (!_stricmp(cmd, "+frag") || !_stricmp(cmd, "+smoke")) {
-        // the body zone that holds that grenade
+    if (!_stricmp(cmd, "+frag") || !_stricmp(cmd, "+smoke") || !_stricmp(cmd, "+binoculars") || !_stricmp(cmd, "+breath_binoculars")) {
+        // the body zone that holds that grenade, or the binoculars
         static const char *const where[7] = { "THE RIGHT SHOULDER", "THE LEFT SHOULDER", "THE LOWER BACK", "THE CHEST",
                                               "THE LEFT HIP", "THE RIGHT HIP", "THE FRONT OF THE WAIST" };
-        int z, want = !_stricmp(cmd, "+frag") ? ZA_GRENADE : ZA_SMOKE;
+        int z, want = !_stricmp(cmd, "+frag") ? ZA_GRENADE : !_stricmp(cmd, "+smoke") ? ZA_SMOKE : ZA_BINOC;
         for (z = 0; z < 7 && n < 3; z++)
             if (ccfg.zoneAct[z] == want) {
                 size_t len = strlen(text);
@@ -2517,11 +2586,48 @@ static __declspec(naked) void hk_KeyBinding(void)
     }
 }
 
+// The script's getKeyBinding(): what it gives is a reference to a localized text ("SPACE"), put in a hint's text ("Hold SPACE
+// to turn the base of your tank"). While the player drives, the reference is one of the mod's, whose text is the button.
+#define HINT_REFS 8
+static char g_hintText[HINT_REFS][64];
+static int  g_hintRefs;
+
+const char *Controls_HintText(const char *ref)
+{
+    int n;
+    if (strncmp(ref, "VR_KEY_", 7)) return NULL;
+    n = atoi(ref + 7);
+    return n >= 0 && n < g_hintRefs ? g_hintText[n] : NULL;
+}
+
+static int __cdecl hk_KeyNames(const char *cmd, char *out)
+{
+    char text[256];
+    int n;
+    if (VR_Vehicle() && KeyBindingText(cmd, text) > 0) {
+        text[sizeof(g_hintText[0]) - 1] = 0;
+        for (n = 0; n < g_hintRefs && strcmp(g_hintText[n], text); n++) ;
+        if (n < HINT_REFS) {
+            if (n == g_hintRefs) { strcpy(g_hintText[n], text); g_hintRefs++; }
+            _snprintf(out, 0x80, "VR_KEY_%d", n);
+            out[0x80] = 0;   // the second key: none
+            return 1;
+        }
+    }
+    return ((int (__cdecl *)(const char *, char *))ADDR_Key_GetBindingNames)(cmd, out);
+}
+
 static void InstallKeyHints(void)
 {
     static const BYTE pro[6] = { 0x81, 0xEC, 0x00, 0x01, 0x00, 0x00 };   // sub esp, 100h
     BYTE *p = (BYTE *)ADDR_KeyBindingText;
-    DWORD old;
+    DWORD old, site = ADDR_Key_GetBindingNames_call;
+    if (MEM(BYTE, site) == 0xE8 && site + 5 + MEM(DWORD, site + 1) == ADDR_Key_GetBindingNames) {
+        VirtualProtect((void *)site, 5, PAGE_EXECUTE_READWRITE, &old);
+        MEM(DWORD, site + 1) = (DWORD)hk_KeyNames - (site + 5);
+        VirtualProtect((void *)site, 5, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), (void *)site, 5);
+    } else if (site + 5 + MEM(DWORD, site + 1) != (DWORD)hk_KeyNames) Log("key hints: unexpected call in getKeyBinding, the scripts' hints kept");
     if (p[0] == 0xE9) return;   // done (a new device after vid_restart)
     if (memcmp(p, pro, 6)) { Log("key hints: unexpected bytes at the binding text function, keyboard names kept"); return; }
     VirtualProtect(p, 6, PAGE_EXECUTE_READWRITE, &old);
@@ -2570,6 +2676,12 @@ static void __cdecl AddVrMove(BYTE *cmd)
     VR_OnCreateCmd();
     // the binoculars held: walking as fast as without them. Lying down the button is left, the game goes by it there
     if (VR_BinocHand() >= 0 && !(MEM(int, ADDR_cg_ps + PS_OFS_pmFlags) & PMF_PRONE)) MEM(int, cmd + USERCMD_buttons) &= ~BUTTON_ADS;
+    if (VR_Vehicle()) {
+        // a vehicle: the stick is its throttle and its steering, along the hull whatever the head and the hand look at
+        cmd[USERCMD_forwardmove] = ClampMove((signed char)cmd[USERCMD_forwardmove] + (int)(g_moveF * 127.0f));
+        cmd[USERCMD_rightmove] = ClampMove((signed char)cmd[USERCMD_rightmove] + (int)(g_moveR * 127.0f));
+        return;
+    }
     if (!VR_StickWalks()) return;   // Blink / Shift: the stick aims a jump, it does not walk
     if (g_moveF == 0 && g_moveR == 0) {
         // lying down with the binoculars held: a move of the head is no crawl, which would put them down (BinocCrawl)
