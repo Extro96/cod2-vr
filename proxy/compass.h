@@ -13,7 +13,6 @@
 static float g_compUV[4];    // the compass's square in that texture: left, top, right, bottom (0 .. 1)
 static float g_compDial = 0.5f;   // the dial's share of that square
 static int   g_compFrame = -1000;   // g_frameNo when it was last drawn
-static int   g_hudNow;       // the HUD mode shown now (UpdateHudMode)
 static struct { int on; float p[4][3], alpha; } g_comp;   // its place this frame (world): top left, top right, bottom right, bottom left
 
 static int ArmCompassOn(void) { return cfg.armCompass && g_mode == MODE_VR && g_compSurf; }
@@ -42,6 +41,7 @@ static int IsPlayerState(int id)
     return id == CG_PLAYER_HEALTH || id == CG_PLAYER_BAR_HEALTH || id == CG_PLAYER_BAR_HEALTH_BACK || id == CG_PLAYER_STANCE
         || id == CG_PLAYER_AMMO_VALUE || id == CG_PLAYER_AMMO_BACKDROP || id == CG_PLAYER_AMMOCLIP_VALUE
         || (id >= CG_PLAYER_WEAPON_NAME && id <= CG_PLAYER_WEAPON_MODE_ICON)
+        || id == CG_TANK_BODY_DIR || id == CG_TANK_BARREL_DIR
         || (id >= CG_OFFHAND_WEAPON_ICON_FRAG && id <= CG_OFFHAND_WEAPON_SELECT_SMOKE);
 }
 

@@ -341,6 +341,8 @@
 #define CG_OFFHAND_WEAPON_SELECT_SMOKE 107
 #define CG_PLAYER_COMPASS          84           // .. 88: the face, the back, the pointers, the soldiers, the tanks
 #define CG_PLAYER_COMPASS_TANKS    88
+#define CG_TANK_BODY_DIR           90           // the tank the player drives, seen from above: its hull, its barrel
+#define CG_TANK_BARREL_DIR         91
 
 // Vehicles (libya, 88ridge: the script's useby(level.player) on a "crusader_player"). While the player drives one: ps.eFlags
 // (+0x7c) has 0x20000 (0x40000: the hull carries the view, 0x4aeb60, gone while +gostand is held; 0x80000: linked to one he does
@@ -351,6 +353,7 @@
 // again each server frame), at most 10 degrees off the barrel in yaw and in pitch each; with +0x19c set (the line from the hull to
 // the muzzle is blocked) along the barrel, from +0x198 units behind the muzzle. No view weapon is drawn (0x4b6d80) but the binoculars.
 #define GENT_OFS_vehicle           0x108        // its vehicle (0 = none)
+#define VEH_OFS_reload             0x184        // int, <= 0: its gun is loaded (the script's isTurretReady, 0x51494f)
 #define VEH_OFS_blockedBack        0x198        // float
 #define VEH_OFS_blocked            0x19c        // int
 #define PS_OFS_eFlags              0x7c
