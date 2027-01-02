@@ -67,11 +67,6 @@ inSight(v)
 	return isdefined(hit) && hit == v;
 }
 
-metres(at)
-{
-	return int(distance(level.player.origin, at) / 39.37 + .5);
-}
-
 // A Panzer II side on, back at its place 8 seconds after it is destroyed.
 target(name, x, y, yaw, path)
 {
@@ -131,7 +126,6 @@ target(name, x, y, yaw, path)
 		if (why == "death")
 		{
 			level.kills++;
-			iprintlnbold("Cible " + name + " detruite a " + metres(v.origin) + " m");
 			wait 8;
 		}
 		if (isdefined(v))
@@ -173,7 +167,6 @@ hits(name)
 		self waittill("damage", amount, attacker, direction, point);
 		level.hits++;
 		println("char: " + gettime() + " touche " + name + " degats " + amount + " point " + point + " cible " + self.origin + " reste " + self.health);
-		iprintln("Touche a " + metres(self.origin) + " m");
 	}
 }
 
@@ -208,7 +201,7 @@ course()
 			}
 			if (!i)
 				began = gettime();
-			iprintln("Porte " + (i + 1) + " sur " + level.gates.size);
+			println("char: porte " + (i + 1) + " sur " + level.gates.size);
 		}
 		iprintlnbold("Slalom fini en " + int((gettime() - began) / 1000) + " secondes");
 		wait 5;

@@ -42,6 +42,7 @@ static int IsPlayerState(int id)
     return id == CG_PLAYER_HEALTH || id == CG_PLAYER_BAR_HEALTH || id == CG_PLAYER_BAR_HEALTH_BACK || id == CG_PLAYER_STANCE
         || id == CG_PLAYER_AMMO_VALUE || id == CG_PLAYER_AMMO_BACKDROP || id == CG_PLAYER_AMMOCLIP_VALUE
         || (id >= CG_PLAYER_WEAPON_NAME && id <= CG_PLAYER_WEAPON_MODE_ICON)
+        || id == CG_TANK_BODY_DIR || id == CG_TANK_BARREL_DIR
         || (id >= CG_OFFHAND_WEAPON_ICON_FRAG && id <= CG_OFFHAND_WEAPON_SELECT_SMOKE);
 }
 

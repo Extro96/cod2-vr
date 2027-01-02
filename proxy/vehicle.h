@@ -200,23 +200,38 @@ static int VehicleSights(void)
 }
 
 // What the controllers feel of it ([Vehicles] Rumble): the tracks, quicker and stronger with the speed, the bumps of the ground, and
-// the shells that hit it. (the game's own "playrumble" does nothing on a PC)
+// the shells that hit it, longer and stronger the less armour is left; and the gun hand, its own gun loaded again. (the game's own "playrumble" does nothing on a PC)
+#define VEHICLE_HEALTH_SPARE 2000   // _tank.gsc's healthbuffer: the tank is destroyed below it, not below 0
 static void VehicleRumble(int ent)
 {
     static float last[3], speed, climb, bump;
     static DWORD at, next;
-    static int was, health;
+    static int was, health, whole, loading;
     DWORD now = GetTickCount();
     float here[3], fwd[3], dt = (now - at) / 1000.0f, v, amp;
-    int hp = MEM(int, ADDR_g_entities + ent * GENTITY_SIZE + GENT_OFS_health);
+    const BYTE *gent = (const BYTE *)ADDR_g_entities + ent * GENTITY_SIZE, *veh = MEM(const BYTE *, gent + GENT_OFS_vehicle);
+    int hp = MEM(int, gent + GENT_OFS_health), reload = veh ? MEM(int, veh + VEH_OFS_reload) : 0;
     if (cfg.vehicleRumble <= 0 || MenuActive()) { was = 0; return; }
     if (was == ent && hp < health && hp > 0) {
-        XR_Haptic(0, cfg.vehicleRumble / 0.6f, 260);
-        XR_Haptic(1, cfg.vehicleRumble / 0.6f, 260);
-        g_vehicleQuiet = now + 280;
-        if (cfg.fakeHmd) Log("vehicle: hit, %d", health - hp);
+        float left = whole > VEHICLE_HEALTH_SPARE ? (float)(hp - VEHICLE_HEALTH_SPARE) / (whole - VEHICLE_HEALTH_SPARE) : 1;
+        int ms;
+        left = min(1.0f, max(0.0f, left));
+        amp = min(1.0f, (1.0f - 0.4f * left) * cfg.vehicleRumble / 0.6f);
+        ms = (int)(600 - 400 * left);
+        XR_Haptic(0, amp, ms);
+        XR_Haptic(1, amp, ms);
+        g_vehicleQuiet = now + ms + 20;
+        if (cfg.fakeHmd) Log("vehicle: hit, %d, left %d of %d, rumble %.2f for %d ms", health - hp, hp, whole, amp, ms);
     }
     health = hp;
+    whole = was == ent ? max(whole, hp) : hp;
+    if (was != ent) loading = 0;
+    if (loading && reload <= 0 && hp > 0) {
+        XR_Haptic(Controls_DominantHand(), min(1.0f, 0.35f * cfg.vehicleRumble / 0.6f), 40);
+        g_vehicleQuiet = max(g_vehicleQuiet, now + 150);   // the tracks' rumble would cover it
+        if (cfg.fakeHmd) Log("vehicle: its gun is loaded");
+    }
+    loading = reload > 0;
     if (was == ent && dt < 0.05f) return;
     if (!EntityTag(ent, MEM(WORD, ADDR_tag_body), here, fwd)) return;
     if (was != ent || dt > 0.5f) {

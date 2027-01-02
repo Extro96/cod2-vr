@@ -3348,6 +3348,10 @@ static void __cdecl hk_StretchPic(float x, float y, float w, float h, float s0, 
         const char *n = MaterialName(material);
         if (n && !_stricmp(n, "binocular_overlay")) return;
     }
+    if (g_mode == MODE_VR && g_hudNow == HUD_NO_STATE && VR_Vehicle()) {   // the shell of _vehicledrive.gsc, there while the gun is loaded
+        const char *n = MaterialName(material);
+        if (n && !_stricmp(n, "tank_shell")) return;
+    }
     if (g_deathFrame) { orig_StretchPic(x, y, w, h, s0, t0, s1, t1, color, material); return; }   // to the HUD, not shown
     if (g_mode == MODE_VR && g_fullSurf && x <= 1 && y <= 1 &&
         ((x + w >= g_winW - 1 && y + h >= g_winH - 1) || (x + w >= 639 && y + h >= 479 && x + w <= 641))) {
